@@ -133,7 +133,8 @@ def _d(x: float) -> Decimal | None:
 
 
 def _py(ts: Any) -> datetime:
-    return pd.Timestamp(ts).to_pydatetime()
+    out: datetime = pd.Timestamp(ts).to_pydatetime()
+    return out
 
 
 def closed_only(df: pd.DataFrame, tf: Timeframe, now: datetime) -> pd.DataFrame:

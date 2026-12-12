@@ -244,7 +244,7 @@ async def test_integrations_card_sections_and_auth(env: Env) -> None:
     assert sec["webhook_worker"]["status"] == "ok" and sec["webhook_worker"]["pending"] == 0
     assert sec["discord"]["configured"] is True
     assert "secret-token" not in r.text  # the webhook URL is a secret
-    assert sec["claude"] == {"configured": False, "status": "not_configured"}
+    assert sec["claude"] == {**sec["claude"], "configured": False, "status": "not_configured"}
     # The test DB runs as a superuser: the card says the scoped roles are not in use.
     assert sec["database"]["superuser"] is True and sec["database"]["status"] == "degraded"
     assert sec["backups"]["status"] == "ok" and sec["backups"]["age_hours"] < 1

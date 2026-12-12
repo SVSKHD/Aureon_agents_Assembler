@@ -994,7 +994,7 @@ async def watch(
     finally:
         if pubsub is not None:
             with contextlib.suppress(Exception):
-                await pubsub.aclose()  # type: ignore[no-untyped-call]
+                await pubsub.aclose()
 
 
 # --- workers ------------------------------------------------------------------------------
