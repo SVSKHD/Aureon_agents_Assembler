@@ -432,7 +432,7 @@ class ResearchWorker:
             finally:
                 if pubsub is not None:
                     with contextlib.suppress(Exception):
-                        await pubsub.aclose()  # type: ignore[no-untyped-call]
+                        await pubsub.aclose()
 
     async def _store_bars(self, bars: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
         """Store finished bars; on a DB error keep them (bounded) for the next attempt."""

@@ -515,8 +515,9 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_ai_code_cannot_create_or_approve_intents() -> None:
-    """Only the paper service constructs OrderIntent rows, and only the paper API and the
-    scheduler import it. Nothing under the AI / research agents reaches either."""
+    """Only the paper service constructs OrderIntent rows, and only the paper API, the
+    scheduler and the admin-decided AI approvals import it. Nothing under the AI / research
+    agents reaches either."""
     builders = [
         p.relative_to(ROOT).as_posix()
         for p in (ROOT / "app").rglob("*.py")
@@ -528,7 +529,9 @@ def test_ai_code_cannot_create_or_approve_intents() -> None:
         for p in (ROOT / "app").rglob("*.py")
         if "app.services.paper" in _imports(p)
     )
-    assert users == ["app/api/v1/paper.py", "app/workers/scheduler.py"]
+    # app/ai/approvals.py: an approval an admin has already decided places a PAPER intent
+    # through paper.create_intent, and that intent still waits for the paper approval.
+    assert users == ["app/ai/approvals.py", "app/api/v1/paper.py", "app/workers/scheduler.py"]
     ai_modules = [
         *(ROOT / "app/agents/research").rglob("*.py"),
         ROOT / "app/api/v1/ai.py",

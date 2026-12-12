@@ -4,6 +4,8 @@ with coverage, and read-only tools that report the stored numbers."""
 
 from __future__ import annotations
 
+from datetime import datetime, tzinfo
+
 import numpy as np
 import pytest
 
@@ -89,7 +91,21 @@ async def test_signals_list_detail_and_rankings(make_env: EnvFactory) -> None:  
         assert two["total"] == 3 and len(two["items"]) == 2
 
 
-async def test_claude_tools_report_stored_numbers(make_env: EnvFactory) -> None:  # noqa: F811
+class _SeededClock(datetime):
+    """The tool's "now": just after the seeded session, so its 168 h window always holds the
+    seeded cross however long after the fixed test week the suite runs."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _SeededClock:
+        t = ist(DAYS[3], 10, 30)
+        return cls.fromtimestamp(t.timestamp(), tz)
+
+
+async def test_claude_tools_report_stored_numbers(
+    make_env: EnvFactory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tools, "datetime", _SeededClock)
     async with make_env(**SIGNALS, STOCK_SIGNALS_MIN_DAILY_TURNOVER=0) as env:
         await seeded(env)
         ctx = ToolContext(settings=env.settings, maker=env.maker, user_id=env.ids["user"],

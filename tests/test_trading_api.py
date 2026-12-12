@@ -490,8 +490,21 @@ async def test_every_trading_endpoint_requires_auth(make_env: EnvFactory) -> Non
         assert BrokerAccount.__table__.c.mode.server_default is not None
 
 
+async def _dhan_counts(env: Env) -> dict[str, Any]:
+    by = {b["broker"]: b for b in (await env.user.get("/api/trading/brokers")).json()}
+    page = (await env.user.get("/api/trading/instruments?broker=dhan&segment=NSE_FNO")).json()
+    return {
+        "total": by["dhan"]["instruments"],
+        "segments": {s["segment"]: s["instruments"] for s in by["dhan"]["segments"]},
+        "fno_page": page["total"],
+    }
+
+
 async def test_brokers_lists_instrument_counts_per_segment(make_env: EnvFactory) -> None:
     async with make_env() as env:
+        # Earlier modules leave instruments behind (db_clean keeps them), so this test checks
+        # what its own four rows add to the counts.
+        before = await _dhan_counts(env)
         async with env.maker() as db, db.begin():
             for n, (seg, active) in enumerate(
                 [("NSE_EQ", True), ("NSE_EQ", True), ("NSE_FNO", True), ("BSE_EQ", False)]
@@ -513,16 +526,15 @@ async def test_brokers_lists_instrument_counts_per_segment(make_env: EnvFactory)
         assert res.status_code == 200
         by = {b["broker"]: b for b in res.json()}
         assert set(by) == {"dhan", "mt5"}
+        after = await _dhan_counts(env)
         # Inactive (expired, delisted) instruments are not counted.
-        assert by["dhan"]["instruments"] == 3
-        assert by["dhan"]["segments"] == [
-            {"segment": "NSE_EQ", "instruments": 2},
-            {"segment": "NSE_FNO", "instruments": 1},
-        ]
+        assert after["total"] - before["total"] == 3
+        for seg, added in (("NSE_EQ", 2), ("NSE_FNO", 1), ("BSE_EQ", 0)):
+            assert after["segments"].get(seg, 0) - before["segments"].get(seg, 0) == added, seg
         assert by["mt5"]["instruments"] == 0 and by["mt5"]["segments"] == []
         # The server-side filters the browser now uses.
         page = (await env.user.get("/api/trading/instruments?broker=dhan&segment=NSE_FNO")).json()
-        assert page["total"] == 1
+        assert page["total"] == before["fno_page"] + 1
         anon = AsyncClient(transport=ASGITransport(app=env.app), base_url="https://test")
         async with anon:
             assert (await anon.get("/api/trading/brokers")).status_code == 401

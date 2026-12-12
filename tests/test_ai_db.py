@@ -48,14 +48,21 @@ def _events(body: str) -> list[tuple[str, dict[str, Any]]]:
 async def _seed_trading(env: Env) -> int:
     async with env.maker() as db, db.begin():
         uid = await db.scalar(select(User.id).where(User.email == "admin@spasta.online"))
-        inst = Instrument(
-            broker="dhan", broker_instrument_id="NSE_EQ:2885", symbol="RELIANCE",
-            trading_symbol="RELIANCE", segment="NSE_EQ", instrument_type="EQUITY",
-            currency="INR", lot_size=Decimal(1), tick_size=Decimal("0.05"),
-        )  # fmt: skip
+        # Earlier modules may have left this instrument behind (db_clean keeps instruments).
+        inst = await db.scalar(
+            select(Instrument).where(
+                Instrument.broker == "dhan", Instrument.broker_instrument_id == "NSE_EQ:2885"
+            )
+        )
+        if inst is None:
+            inst = Instrument(
+                broker="dhan", broker_instrument_id="NSE_EQ:2885", symbol="RELIANCE",
+                trading_symbol="RELIANCE", segment="NSE_EQ", instrument_type="EQUITY",
+                currency="INR", lot_size=Decimal(1), tick_size=Decimal("0.05"),
+            )  # fmt: skip
+            db.add(inst)
         db.add_all(
             [
-                inst,
                 BrokerAccount(
                     broker="dhan",
                     account_id="1100099999",

@@ -7,9 +7,7 @@ import os
 import subprocess
 import sys
 
-import httpx
 import pytest
-import respx
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -70,13 +68,9 @@ async def test_migrations_upgrade_downgrade_leave_existing_tables(require_db: st
         await asyncio.to_thread(_alembic, "upgrade", "head", url=require_db)
 
 
-@respx.mock
 async def test_readiness_all_green(require_db: str, client: AsyncClient) -> None:
-    respx.get("http://ollama.test:11434/api/tags").mock(
-        return_value=httpx.Response(200, json={"models": [{"name": "qwen2.5:7b"}]})
-    )
     r = await client.get("/api/health/ready")
     assert r.status_code == 200, r.json()
     checks = r.json()["checks"]
+    assert set(checks) == {"postgres", "redis", "data_root"}
     assert all(c["ok"] for c in checks.values())
-    assert checks["ollama"]["detail"] == "models=1"

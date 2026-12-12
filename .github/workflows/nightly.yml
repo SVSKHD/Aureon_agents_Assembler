@@ -40,7 +40,9 @@ jobs:
       - run: pytest -q -m "not db"
 
   db-test:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04: its archive carries postgresql-client-16 for the restore drill below
+    # (ubuntu-latest is 26.04, which does not).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -72,6 +74,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev]"
+      # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
+      # Postgres 16 service. The runner's own client is newer and writes settings 16 rejects
+      # (SET transaction_timeout), so use the 16 client, as the server does inside its container.
+      - name: Postgres 16 client tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - run: pytest -q -m db
 
   image:
