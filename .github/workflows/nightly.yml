@@ -40,7 +40,9 @@ jobs:
       - run: pytest -q -m "not db"
 
   db-test:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04: its archive carries postgresql-client-16 for the restore drill below
+    # (ubuntu-latest is 26.04, which does not).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
