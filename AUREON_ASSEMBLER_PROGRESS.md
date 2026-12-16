@@ -8,7 +8,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | Phase | Status | Commit | Notes |
 |---|---|---|---|
 | 1 Architecture audit | Done | see git log | `docs/40-orchestration-audit.md` |
-| 2 Identity and agent contracts | In progress | — | EdDSA access tokens, JWKS, scopes, revocation, replay |
+| 2 Identity and agent contracts | Done | see git log | EdDSA access tokens, JWKS, scopes, revocation, replay; `docs/41-identity-contract.md`. No refresh tokens yet (see doc) |
 | 3 Agent registry and health | Planned | — | Typed manifest, REST/internal/WebSocket/MCP adapters |
 | 4 Persistent task orchestration | **Deferred** | — | Needs a design decision (below) |
 | 5 Freefall adapter and mock | Planned | — | Contract from the brief; mock is labelled as mock |
@@ -16,6 +16,10 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 7 Gemini usage and quota | **Deferred** | — | Blocked by the Gemini decision (below) |
 | 8 SPASTA API contracts | **Deferred** | — | Written after registry and task shapes are stable |
 | 9 Security and regression | Ongoing | — | Full suite run before each commit |
+
+## Test results
+
+- After Phase 2: 1444 passed, 481 skipped, 2 failed (the same two environmental failures). New: 47 identity tests.
 
 ## Test baseline
 

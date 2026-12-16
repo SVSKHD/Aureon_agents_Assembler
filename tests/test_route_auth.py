@@ -27,6 +27,9 @@ PUBLIC = {
     ("POST", "/api/v1/github/webhooks"),
     # MT5 bot push: machine-to-machine, bearer MT5_INGEST_TOKEN instead (docs/12 §3).
     ("POST", "/api/trading/mt5/ingest"),
+    # Orchestrator: the JWKS is public keys only; whoami verifies its own bearer token (docs/41).
+    ("GET", "/api/v1/orchestrator/jwks"),
+    ("GET", "/api/v1/orchestrator/whoami"),
     # MT5 records API writes (1.7.x bot): bearer MT5_RECORDS_TOKEN instead (docs/36).
     ("POST", "/api/trading/mt5/records"),
     ("POST", "/api/trading/mt5/bars"),

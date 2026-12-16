@@ -33,6 +33,7 @@ from app.core.prod_checks import assert_production_ready
 from app.db.session import build_engine, build_sessionmaker
 from app.integrations.claude_cli import ClaudeCLI
 from app.integrations.github import build_github_client
+from app.orchestrator.identity import build_identity
 from app.services import app_settings, app_settings_runtime, incidents, live_hub
 from app.services.claude_review import ReviewRunner
 from app.services.health import HealthService
@@ -65,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         live = await app_settings.effective(app.state.sessionmaker, settings)
         app_settings.install(live)
         app.state.settings = live
+        # Central orchestrator identity (docs/41): None unless ORCH_SIGNING_KEY is set.
+        app.state.identity = build_identity(live, redis)
         # What this process loaded, for /settings/diagnostics: in the background, never
         # holding up startup (Redis may be slow or down), re-sent every few minutes.
         settings_report = asyncio.create_task(
