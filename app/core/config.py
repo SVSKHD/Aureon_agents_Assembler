@@ -501,6 +501,9 @@ class Settings(BaseSettings):
     # Base URL of the independently deployed Freefall service. Blank = the adapter is off.
     FREEFALL_BASE_URL: str = ""
     FREEFALL_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+    # Additional agents for the registry (docs/42-agent-registry.md). Each entry is a manifest
+    # (app/orchestrator/registry.py), validated at startup. Never put a credential in an entry.
+    ORCH_EXTERNAL_AGENTS: list[dict[str, Any]] = Field(default_factory=list)
 
     # --- MT5 records API (aureon.mt5.records/v1 + aureon.mt5.bars/v1, docs/36-mt5-records.md) ---
     # Bearer token the bot (aureon_mt5_2026 1.7.x) sends to POST /api/trading/mt5/records and

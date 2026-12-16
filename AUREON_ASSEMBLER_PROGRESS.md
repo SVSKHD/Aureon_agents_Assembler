@@ -9,7 +9,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 |---|---|---|---|
 | 1 Architecture audit | Done | see git log | `docs/40-orchestration-audit.md` |
 | 2 Identity and agent contracts | Done | see git log | EdDSA access tokens, JWKS, scopes, revocation, replay; `docs/41-identity-contract.md`. No refresh tokens yet (see doc) |
-| 3 Agent registry and health | Planned | — | Typed manifest, REST/internal/WebSocket/MCP adapters |
+| 3 Agent registry and health | Done | see git log | Typed manifests, REST and internal adapters, WebSocket/MCP declared (`unknown`); `docs/42-agent-registry.md` |
 | 4 Persistent task orchestration | **Deferred** | — | Needs a design decision (below) |
 | 5 Freefall adapter and mock | Planned | — | Contract from the brief; mock is labelled as mock |
 | 6 Voice and Sound Studio interfaces | Planned | — | Interfaces and licence validation only |
@@ -20,6 +20,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 ## Test results
 
 - After Phase 2: 1444 passed, 481 skipped, 2 failed (the same two environmental failures). New: 47 identity tests.
+- After Phase 3: 39 registry tests added, all passing; route-auth and UI-manifest invariants pass.
 
 ## Test baseline
 

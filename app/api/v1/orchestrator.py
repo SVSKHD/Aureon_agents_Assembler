@@ -14,16 +14,20 @@ All endpoints answer 503 while ORCH_SIGNING_KEY is unset. Writes are audited wit
 
 from __future__ import annotations
 
+import asyncio
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.api.ui import ui_module
-from app.auth.deps import CsrfProtected, DbSession
+from app.auth.deps import CsrfProtected, Current, DbSession
+from app.models.agents import AgentRun
 from app.orchestrator import tokens
 from app.orchestrator.identity import Identity, verify_bearer
+from app.orchestrator.registry import CentralRegistry, Manifest
 from app.orchestrator.revocation import MAX_TOKEN_LIFETIME_SECONDS
 from app.orchestrator.scopes import scopes_for_role
 from app.services import audit
@@ -206,3 +210,130 @@ async def whoami(
         "expires_at": principal.expires_at,
         "device_id": principal.device_id,
     }
+
+
+# --- agent registry (docs/42) -----------------------------------------------------------------
+
+
+def _registry_or_503(request: Request) -> CentralRegistry:
+    registry: CentralRegistry | None = getattr(request.app.state, "orch_registry", None)
+    if registry is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "agent registry is not ready")
+    return registry
+
+
+RegistryDep = Annotated[CentralRegistry, Depends(_registry_or_503)]
+
+
+def _manifest_out(m: Manifest, *, admin: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": m.id,
+        "name": m.name,
+        "description": m.description,
+        "version": m.version,
+        "capabilities": list(m.capabilities),
+        "actions": list(m.actions),
+        "required_scopes": list(m.required_scopes),
+        "required_role": m.required_role,
+        "adapter": m.adapter,
+        "auth": m.auth,
+        "audience": m.audience,
+        "constraints": m.constraints.model_dump(),
+        "enabled": m.enabled,
+        "builtin": m.builtin,
+        "internal_ids": list(m.internal_ids),
+        # The address of a service is operational detail: admins only.
+        "endpoint": m.endpoint if admin else None,
+    }
+    return out
+
+
+def _health_out(report: Any) -> dict[str, Any]:
+    return {
+        "status": report.status,
+        "checked_at": report.checked_at.isoformat(),
+        "latency_ms": report.latency_ms,
+        "detail": report.detail,
+        "members": [{"id": mid, "status": st} for mid, st in report.members],
+    }
+
+
+async def _runs_last_day(db: Any, ids: list[str]) -> dict[str, dict[str, int]]:
+    """Run counts in the last 24 h per internal agent. Counts only; no run content."""
+    if not ids:
+        return {}
+    from sqlalchemy import func, select
+
+    since = datetime.now(UTC) - timedelta(days=1)
+    rows = await db.execute(
+        select(AgentRun.agent_id, AgentRun.status, func.count())
+        .where(AgentRun.agent_id.in_(ids), AgentRun.started_at >= since)
+        .group_by(AgentRun.agent_id, AgentRun.status)
+    )
+    usage: dict[str, dict[str, int]] = {}
+    for agent_id, status_name, count in rows.all():
+        bucket = usage.setdefault(agent_id, {"runs_24h": 0, "failed_24h": 0})
+        bucket["runs_24h"] += int(count)
+        if status_name == "failed":
+            bucket["failed_24h"] += int(count)
+    return usage
+
+
+@router.get("/agents")
+async def list_agents(
+    request: Request,
+    response: Response,
+    current: Current,
+    db: DbSession,
+    registry: RegistryDep,
+) -> dict[str, Any]:
+    """Every registered agent with its health and 24-hour run counts. Read-only."""
+    _no_store(response)
+    admin = current.user.role.name == "admin"
+    manifests = registry.list()
+    reports = await asyncio.gather(*(registry.health(m.id) for m in manifests))
+    usage = await _runs_last_day(db, [m.id for m in manifests if m.adapter == "internal"])
+    items = []
+    for m, report in zip(manifests, reports, strict=True):
+        item = _manifest_out(m, admin=admin)
+        item["health"] = _health_out(report)
+        item["resource_usage"] = usage.get(m.id) if m.adapter == "internal" else None
+        items.append(item)
+    return {"items": items, "generated_at": datetime.now(UTC).isoformat()}
+
+
+@router.get("/agents/{agent_id}")
+async def get_agent(
+    agent_id: str,
+    request: Request,
+    response: Response,
+    current: Current,
+    db: DbSession,
+    registry: RegistryDep,
+) -> dict[str, Any]:
+    _no_store(response)
+    manifest = registry.get(agent_id)
+    if manifest is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
+    admin = current.user.role.name == "admin"
+    report = await registry.health(agent_id)
+    item = _manifest_out(manifest, admin=admin)
+    item["health"] = _health_out(report)
+    usage = await _runs_last_day(db, [agent_id] if manifest.adapter == "internal" else [])
+    item["resource_usage"] = usage.get(agent_id)
+    return item
+
+
+@router.get("/agents/{agent_id}/health")
+async def agent_health(
+    agent_id: str,
+    response: Response,
+    current: Current,
+    registry: RegistryDep,
+    fresh: bool = False,
+) -> dict[str, Any]:
+    """Health only. `fresh=true` bypasses the 15-second cache."""
+    _no_store(response)
+    if registry.get(agent_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
+    return _health_out(await registry.health(agent_id, fresh=fresh)) | {"agent_id": agent_id}
