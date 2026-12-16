@@ -257,6 +257,22 @@ ADMIN = {
     ("GET", "/api/v1/reviews"),
     ("GET", "/api/v1/reviews/{review_id}"),
     ("POST", "/api/v1/reviews/{review_id}/publish"),
+    # Freefall relay (docs/43): admin only, every write CSRF-protected and audited.
+    ("GET", "/api/v1/orchestrator/freefall/health"),
+    ("GET", "/api/v1/orchestrator/freefall/capabilities"),
+    ("GET", "/api/v1/orchestrator/freefall/devices"),
+    ("POST", "/api/v1/orchestrator/freefall/devices/pairing/approve"),
+    ("DELETE", "/api/v1/orchestrator/freefall/devices/{device_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions"),
+    ("GET", "/api/v1/orchestrator/freefall/sessions/{session_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions/{session_id}/authorize"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions/{session_id}/stop"),
+    ("POST", "/api/v1/orchestrator/freefall/tasks"),
+    ("GET", "/api/v1/orchestrator/freefall/tasks/{task_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/tasks/{task_id}/cancel"),
+    ("GET", "/api/v1/orchestrator/freefall/tasks/{task_id}/events"),
+    ("POST", "/api/v1/orchestrator/freefall/emergency-stop"),
+    ("GET", "/api/v1/orchestrator/freefall/screen"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}

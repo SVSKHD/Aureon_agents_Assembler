@@ -15,17 +15,22 @@ All endpoints answer 503 while ORCH_SIGNING_KEY is unset. Writes are audited wit
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
+from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.api.ui import ui_module
-from app.auth.deps import CsrfProtected, Current, DbSession
+from app.auth.deps import AdminRequired, CsrfProtected, Current, DbSession
 from app.models.agents import AgentRun
 from app.orchestrator import tokens
+from app.orchestrator.freefall.client import EVENT_SCHEMA, FreefallClient, FreefallError
 from app.orchestrator.identity import Identity, verify_bearer
 from app.orchestrator.registry import CentralRegistry, Manifest
 from app.orchestrator.revocation import MAX_TOKEN_LIFETIME_SECONDS
@@ -337,3 +342,328 @@ async def agent_health(
     if registry.get(agent_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not found")
     return _health_out(await registry.health(agent_id, fresh=fresh)) | {"agent_id": agent_id}
+
+
+# --- Freefall (docs/43): admin-only relay of the Freefall adapter ------------------------------
+
+
+def _freefall_or_503(request: Request) -> FreefallClient:
+    client: FreefallClient | None = getattr(request.app.state, "freefall", None)
+    if client is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "freefall adapter is off (set FREEFALL_BASE_URL and ORCH_SIGNING_KEY)",
+        )
+    return client
+
+
+FreefallDep = Annotated[FreefallClient, Depends(_freefall_or_503)]
+FF_UPSTREAM_STATUS = {"unreachable": 502, "timeout": 504, "bad_response": 502, "invalid_id": 422}
+
+
+async def _relay[T](call: Awaitable[T]) -> T:
+    """Await a Freefall call and turn its failures into honest HTTP answers. Never the URL."""
+    try:
+        return await call
+    except FreefallError as exc:
+        if exc.status is not None and 400 <= exc.status < 500:
+            raise HTTPException(
+                exc.status, detail={"code": exc.code, "message": exc.message}
+            ) from exc
+        code = FF_UPSTREAM_STATUS.get(exc.code, 502)
+        raise HTTPException(code, detail={"code": exc.code}) from exc
+
+
+def _audit_ff(db: Any, request: Request, admin: Any, event: str, details: dict[str, Any]) -> None:
+    audit.record(
+        db,
+        event,
+        ClientInfo.from_request(request),
+        actor_user_id=admin.user.id,
+        details=details,
+    )
+
+
+class FfPairing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pairing_code: str = Field(min_length=4, max_length=64)
+
+
+class FfSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_id: str = Field(min_length=1, max_length=64)
+    mode: Literal["observe", "control", "background"]
+
+
+class FfAuthorize(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    duration_seconds: int = Field(ge=60, le=3600)
+    scopes: list[Literal["observe", "control", "background"]] = Field(min_length=1, max_length=3)
+
+
+class FfStop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(default="stopped by an admin", max_length=200)
+
+
+class FfTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=64)
+    instruction: str = Field(min_length=1, max_length=2000)
+    background: bool = False
+
+
+class FfEmergencyStop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_ids: list[str] = Field(min_length=1, max_length=50)
+    reason: str = Field(default="emergency stop", max_length=200)
+
+
+@router.get("/freefall/health")
+async def ff_health(_: AdminRequired, adapter: FreefallDep) -> dict[str, Any]:
+    return await _relay(adapter.health())
+
+
+@router.get("/freefall/capabilities")
+async def ff_capabilities(admin: AdminRequired, adapter: FreefallDep) -> dict[str, Any]:
+    return await _relay(adapter.capabilities(on_behalf_of=str(admin.user.id)))
+
+
+@router.get("/freefall/devices")
+async def ff_devices(admin: AdminRequired, adapter: FreefallDep) -> dict[str, Any]:
+    return await _relay(adapter.list_devices(on_behalf_of=str(admin.user.id)))
+
+
+@router.post("/freefall/devices/pairing/approve")
+async def ff_approve(
+    body: FfPairing,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    out = await _relay(
+        adapter.approve_pairing(
+            body.pairing_code, user_id=str(admin.user.id), on_behalf_of=str(admin.user.id)
+        )
+    )
+    _audit_ff(db, request, admin, "freefall_pairing_approved", {"device_id": out.get("id")})
+    await db.commit()
+    return out
+
+
+@router.delete("/freefall/devices/{device_id}", status_code=204)
+async def ff_revoke_device(
+    device_id: str,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> Response:
+    await _relay(adapter.revoke_device(device_id, on_behalf_of=str(admin.user.id)))
+    _audit_ff(db, request, admin, "freefall_device_revoked", {"device_id": device_id})
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/freefall/sessions", status_code=201)
+async def ff_create_session(
+    body: FfSession,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    out = await _relay(
+        adapter.create_session(body.device_id, mode=body.mode, on_behalf_of=str(admin.user.id))
+    )
+    _audit_ff(
+        db,
+        request,
+        admin,
+        "freefall_session_created",
+        {"device_id": body.device_id, "session_id": out.get("id"), "mode": body.mode},
+    )
+    await db.commit()
+    return out
+
+
+@router.get("/freefall/sessions/{session_id}")
+async def ff_get_session(
+    session_id: str, admin: AdminRequired, adapter: FreefallDep
+) -> dict[str, Any]:
+    return await _relay(adapter.get_session(session_id, on_behalf_of=str(admin.user.id)))
+
+
+@router.post("/freefall/sessions/{session_id}/authorize")
+async def ff_authorize(
+    session_id: str,
+    body: FfAuthorize,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    out = await _relay(
+        adapter.authorize_session(
+            session_id,
+            duration_seconds=body.duration_seconds,
+            scopes=list(body.scopes),
+            on_behalf_of=str(admin.user.id),
+        )
+    )
+    _audit_ff(
+        db,
+        request,
+        admin,
+        "freefall_session_authorized",
+        {
+            "session_id": session_id,
+            "scopes": list(body.scopes),
+            "duration_seconds": body.duration_seconds,
+        },
+    )
+    await db.commit()
+    return out
+
+
+@router.post("/freefall/sessions/{session_id}/stop")
+async def ff_stop_session(
+    session_id: str,
+    body: FfStop,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    out = await _relay(
+        adapter.stop_session(session_id, reason=body.reason, on_behalf_of=str(admin.user.id))
+    )
+    _audit_ff(db, request, admin, "freefall_session_stopped", {"session_id": session_id})
+    await db.commit()
+    return out
+
+
+@router.post("/freefall/tasks", status_code=201)
+async def ff_submit_task(
+    body: FfTask,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)],
+) -> dict[str, Any]:
+    out = await _relay(
+        adapter.submit_task(
+            body.session_id,
+            instruction=body.instruction,
+            background=body.background,
+            idempotency_key=idempotency_key,
+            on_behalf_of=str(admin.user.id),
+        )
+    )
+    # The instruction is the person's words: audited by length and digest, never by content.
+    digest = hashlib.sha256(body.instruction.encode()).hexdigest()[:16]
+    _audit_ff(
+        db,
+        request,
+        admin,
+        "freefall_task_submitted",
+        {
+            "session_id": body.session_id,
+            "task_id": out.get("id"),
+            "background": body.background,
+            "instruction_sha256_16": digest,
+        },
+    )
+    await db.commit()
+    return out
+
+
+@router.get("/freefall/tasks/{task_id}")
+async def ff_get_task(task_id: str, admin: AdminRequired, adapter: FreefallDep) -> dict[str, Any]:
+    return await _relay(adapter.get_task(task_id, on_behalf_of=str(admin.user.id)))
+
+
+@router.post("/freefall/tasks/{task_id}/cancel")
+async def ff_cancel_task(
+    task_id: str,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    out = await _relay(adapter.cancel_task(task_id, on_behalf_of=str(admin.user.id)))
+    _audit_ff(db, request, admin, "freefall_task_cancelled", {"task_id": task_id})
+    await db.commit()
+    return out
+
+
+@router.get("/freefall/tasks/{task_id}/events")
+async def ff_task_events(
+    task_id: str, admin: AdminRequired, adapter: FreefallDep
+) -> StreamingResponse:
+    """Structured events as server-sent events. Each event is `aureon.freefall.event/v1`."""
+    events = adapter.stream_task_events(task_id, on_behalf_of=str(admin.user.id))
+
+    async def relay() -> Any:
+        try:
+            async for event in events:
+                payload = json.dumps(event.as_dict(), separators=(",", ":"))
+                yield f"id: {event.seq}\nevent: {event.type}\ndata: {payload}\n\n"
+        except FreefallError as exc:
+            payload = json.dumps({"schema": EVENT_SCHEMA, "error": exc.code})
+            yield f"event: error\ndata: {payload}\n\n"
+
+    return StreamingResponse(
+        relay(), media_type="text/event-stream", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.post("/freefall/emergency-stop")
+async def ff_emergency_stop(
+    body: FfEmergencyStop,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    adapter: FreefallDep,
+) -> dict[str, Any]:
+    """Stop every listed session. One failure never stops the rest; each result is reported.
+
+    Freefall's local safety controls still apply: a session it refuses stays refused here.
+    """
+    results: list[dict[str, Any]] = []
+    for session_id in dict.fromkeys(body.session_ids):  # de-duplicated, order kept
+        try:
+            out = await adapter.stop_session(
+                session_id, reason=body.reason, on_behalf_of=str(admin.user.id)
+            )
+            results.append({"session_id": session_id, "ok": True, "status": out.get("status")})
+        except FreefallError as exc:
+            results.append({"session_id": session_id, "ok": False, "code": exc.code})
+    _audit_ff(
+        db,
+        request,
+        admin,
+        "freefall_emergency_stop",
+        {
+            "requested": len(results),
+            "stopped": sum(r["ok"] for r in results),
+            "failed": sum(not r["ok"] for r in results),
+        },
+    )
+    await db.commit()
+    return {"results": results}
+
+
+@router.get("/freefall/screen")
+async def ff_screen(_: AdminRequired) -> dict[str, Any]:
+    """Screen observation is not in the proposed Freefall contract (docs/43), so it is refused
+    explicitly instead of faked."""
+    raise HTTPException(
+        status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "code": "not_in_contract",
+            "message": "Freefall does not expose screen observation yet",
+        },
+    )

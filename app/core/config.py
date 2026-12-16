@@ -497,7 +497,7 @@ class Settings(BaseSettings):
     def orch_identity_enabled(self) -> bool:
         return bool(self.ORCH_SIGNING_KEY and self.ORCH_SIGNING_KEY.get_secret_value())
 
-    # --- Freefall adapter (docs/42-freefall-adapter.md) ---
+    # --- Freefall adapter (docs/43-freefall-adapter.md) ---
     # Base URL of the independently deployed Freefall service. Blank = the adapter is off.
     FREEFALL_BASE_URL: str = ""
     FREEFALL_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)

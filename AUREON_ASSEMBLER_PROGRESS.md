@@ -11,7 +11,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 2 Identity and agent contracts | Done | see git log | EdDSA access tokens, JWKS, scopes, revocation, replay; `docs/41-identity-contract.md`. No refresh tokens yet (see doc) |
 | 3 Agent registry and health | Done | see git log | Typed manifests, REST and internal adapters, WebSocket/MCP declared (`unknown`); `docs/42-agent-registry.md` |
 | 4 Persistent task orchestration | **Deferred** | — | Needs a design decision (below) |
-| 5 Freefall adapter and mock | Planned | — | Contract from the brief; mock is labelled as mock |
+| 5 Freefall adapter and mock | Done (mock only) | see git log | Typed client, admin routes, labelled MOCK; `docs/43-freefall-adapter.md`. Not connected to real Freefall |
 | 6 Voice and Sound Studio interfaces | Planned | — | Interfaces and licence validation only |
 | 7 Gemini usage and quota | **Deferred** | — | Blocked by the Gemini decision (below) |
 | 8 SPASTA API contracts | **Deferred** | — | Written after registry and task shapes are stable |
@@ -21,12 +21,22 @@ not modified here. Production is not touched. Each completed phase is a separate
 
 - After Phase 2: 1444 passed, 481 skipped, 2 failed (the same two environmental failures). New: 47 identity tests.
 - After Phase 3: 39 registry tests added, all passing; route-auth and UI-manifest invariants pass.
+- After Phase 5: 1537 passed (+45 Freefall contract, +9 Freefall route tests). Same 2 environmental failures.
 
 ## Test baseline
 
 - Before any change: `pytest -q` → 1397 passed, 481 skipped (DB tests need `TEST_DATABASE_URL`),
   2 failed. The failures are environmental: `tests/test_prod_hardening.py` runs the interpreter as
   uid 65534, which cannot execute a venv created under `/tmp/claude-0`.
+
+## Findings from the Freefall work
+
+- **Revocation does not cross services by itself.** Freefall must read Aureon's revocation store
+  or feed. Until it does, a revoked token works for up to 120 s. Recorded in docs/43 gap 1.
+- **Freefall's contract has no global emergency stop, no screen observation, and no device-initiated
+  pairing.** Aureon's emergency stop loops over sessions. Screen observation returns 501. Pairing
+  starts at the device, which the contract does not describe yet.
+- **The request and response bodies are Aureon's proposal.** Freefall must confirm them.
 
 ## Decisions needed from the owner
 

@@ -33,6 +33,7 @@ from app.core.prod_checks import assert_production_ready
 from app.db.session import build_engine, build_sessionmaker
 from app.integrations.claude_cli import ClaudeCLI
 from app.integrations.github import build_github_client
+from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import build_identity
 from app.orchestrator.registry import build_registry, db_internal_state
 from app.services import app_settings, app_settings_runtime, incidents, live_hub
@@ -69,6 +70,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = live
         # Central orchestrator identity (docs/41): None unless ORCH_SIGNING_KEY is set.
         app.state.identity = build_identity(live, redis)
+        # Freefall adapter (docs/43): needs a base URL and the identity that signs its tokens.
+        app.state.freefall = None
+        if live.FREEFALL_BASE_URL and app.state.identity is not None:
+            app.state.freefall = FreefallClient(
+                http,
+                live.FREEFALL_BASE_URL,
+                identity_minter(app.state.identity),
+                timeout_seconds=live.FREEFALL_TIMEOUT_SECONDS,
+            )
         # Central agent registry (docs/42): built-in agents plus ORCH_EXTERNAL_AGENTS.
         app.state.orch_registry = build_registry(
             live,

@@ -99,6 +99,25 @@ def generate_signing_key_pem() -> str:
     ).decode("ascii")
 
 
+def keys_from_jwks(doc: Mapping[str, Any]) -> dict[str, Ed25519PublicKey]:
+    """Verification keys from a JWKS document (Ed25519 OKP keys only; anything else is skipped).
+
+    This is how a verifier in another process (the Freefall mock, or Freefall itself) pins
+    Aureon's keys: fetch `{issuer}/jwks`, then call this."""
+    out: dict[str, Ed25519PublicKey] = {}
+    for jwk in doc.get("keys", []):
+        if jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519" or jwk.get("alg") != ALG:
+            continue
+        kid = str(jwk.get("kid", ""))
+        x = str(jwk.get("x", ""))
+        try:
+            raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+            out[kid] = Ed25519PublicKey.from_public_bytes(raw)
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
 def jwks(keys: Iterable[SigningKey]) -> dict[str, list[dict[str, str]]]:
     """The public JWKS document. Contains no private material."""
     return {"keys": [k.jwk() for k in keys]}
@@ -116,6 +135,7 @@ class Principal:
     expires_at: int
     device_id: str | None = None
     session_id: str | None = None
+    actor: str | None = None
 
     def has(self, scope: str) -> bool:
         return scope in self.scopes
@@ -151,8 +171,12 @@ def issue(
     now: datetime | None = None,
     device_id: str | None = None,
     session_id: str | None = None,
+    actor: str | None = None,
 ) -> tuple[str, Principal]:
-    """Mint one token. `now` is injectable so tests can mint already-expired tokens."""
+    """Mint one token. `now` is injectable so tests can mint already-expired tokens.
+
+    `actor` records delegation (RFC 8693 `act`): `sub` is the person the action is for, `actor`
+    is the service that performs it. Verifiers can then audit both."""
     wanted = _check_request(subject, audience, scopes, ttl_seconds, device_id)
     iat = int((now or datetime.now(UTC)).timestamp())
     exp = iat + ttl_seconds
@@ -172,6 +196,10 @@ def issue(
         claims["dev"] = device_id
     if session_id is not None:
         claims["sid"] = session_id
+    if actor is not None:
+        if not actor or len(actor) > SUBJECT_MAX_LEN or any(c.isspace() for c in actor):
+            raise TokenError("invalid_subject")
+        claims["act"] = {"sub": actor}
     token = jwt.encode(claims, key.private, algorithm=ALG, headers={"kid": key.kid, "typ": "JWT"})
     principal = Principal(
         subject=subject,
@@ -182,6 +210,7 @@ def issue(
         expires_at=exp,
         device_id=device_id,
         session_id=session_id,
+        actor=actor,
     )
     return token, principal
 
@@ -250,6 +279,8 @@ async def verify(
 
     device = claims.get("dev")
     session = claims.get("sid")
+    act = claims.get("act")
+    actor = act.get("sub") if isinstance(act, dict) else None
     return Principal(
         subject=subject,
         audience=str(claims["aud"]),
@@ -259,4 +290,5 @@ async def verify(
         expires_at=int(claims["exp"]),
         device_id=str(device) if device is not None else None,
         session_id=str(session) if session is not None else None,
+        actor=str(actor) if actor is not None else None,
     )

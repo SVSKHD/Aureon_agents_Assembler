@@ -141,7 +141,7 @@ def builtin_manifests(freefall_base_url: str = "") -> list[Manifest]:
             id="freefall",
             name="Freefall Computer Control",
             description="Authorized remote control of a paired computer, run by the independent "
-            "Freefall service (docs/42).",
+            "Freefall service (docs/43).",
             version="0.0.0",
             capabilities=("device.pair", "device.session", "screen.observe", "task.background"),
             actions=(
@@ -223,12 +223,12 @@ def builtin_manifests(freefall_base_url: str = "") -> list[Manifest]:
         _not_implemented(
             "voice-studio",
             "Voice Studio",
-            "Speech-to-text, text-to-speech and voice profiles (docs/43 interfaces only).",
+            "Speech-to-text, text-to-speech and voice profiles (docs/44 interfaces only).",
         ),
         _not_implemented(
             "sound-studio",
             "Sound Studio",
-            "Licensed music, sound effects and FFmpeg mixing for Reels (docs/43 interfaces only).",
+            "Licensed music, sound effects and FFmpeg mixing for Reels (docs/44 interfaces only).",
         ),
         _not_implemented("email", "Email Agent", "Reads and drafts email for the signed-in user."),
         _not_implemented("calendar", "Calendar Agent", "Reads and writes calendar appointments."),
