@@ -36,6 +36,7 @@ from app.integrations.github import build_github_client
 from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import build_identity
 from app.orchestrator.registry import build_registry, db_internal_state
+from app.orchestrator.task_store import register_task_approvals
 from app.services import app_settings, app_settings_runtime, incidents, live_hub
 from app.services.claude_review import ReviewRunner
 from app.services.health import HealthService
@@ -70,6 +71,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = live
         # Central orchestrator identity (docs/41): None unless ORCH_SIGNING_KEY is set.
         app.state.identity = build_identity(live, redis)
+        # Task engine (docs/45): the orch.step approval kind must exist before any approval.
+        register_task_approvals()
         # Freefall adapter (docs/43): needs a base URL and the identity that signs its tokens.
         app.state.freefall = None
         if live.FREEFALL_BASE_URL and app.state.identity is not None:

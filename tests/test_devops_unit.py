@@ -211,10 +211,11 @@ def test_stale_service_is_unknown(settings: Settings) -> None:
         status_since=NOW,
         last_seen_at=NOW - timedelta(seconds=settings.DEVOPS_RUNTIME_STALE_SECONDS + 1),
     )
-    out = devops_read.service_out(s, settings)
+    # Pin the clock: NOW is captured at import, and a long suite run would otherwise age it.
+    out = devops_read.service_out(s, settings, now=NOW)
     assert out.status == "UNKNOWN" and out.stale is True
     s.last_seen_at = NOW
-    assert devops_read.service_out(s, settings).status == "HEALTHY"
+    assert devops_read.service_out(s, settings, now=NOW).status == "HEALTHY"
 
 
 def test_parse_cursor() -> None:

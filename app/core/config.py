@@ -492,6 +492,13 @@ class Settings(BaseSettings):
     ORCH_TOKEN_ISSUER: str = ""
     ORCH_ACCESS_TOKEN_TTL_SECONDS: int = Field(default=900, ge=60, le=3600)
     ORCH_CLOCK_LEEWAY_SECONDS: int = Field(default=30, ge=0, le=120)
+    # Task engine (docs/45). Operational limits, tunable per deployment; not policy.
+    ORCH_TASK_LEASE_SECONDS: int = Field(default=120, ge=30, le=900)
+    ORCH_TASK_POLL_SECONDS: float = Field(default=2.0, ge=0.1, le=60.0)
+    ORCH_TASK_WORKER_CONCURRENCY: int = Field(default=4, ge=1, le=32)
+    ORCH_TASK_MAX_RUNNING_PER_USER: int = Field(default=2, ge=1, le=50)
+    ORCH_TASK_MAX_STEPS: int = Field(default=10, ge=1, le=50)
+    ORCH_TASK_RETRY_CAP_SECONDS: int = Field(default=3600, ge=1, le=86400)
 
     @property
     def orch_identity_enabled(self) -> bool:

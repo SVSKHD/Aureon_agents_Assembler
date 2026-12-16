@@ -1,7 +1,7 @@
 # 45. Persistent task engine: design (Phase 4)
 
-Status: **design only. No code yet.** It needs the owner decisions in section 9 before the
-schema is written. Nothing here is deployed.
+Status: **v1 implemented** on the owner's recommended defaults (section 9). Section 12 lists what
+was built and where it differs from this design. Nothing here is deployed to production.
 
 ## 1. Goal
 
@@ -158,3 +158,65 @@ replayed create with the same `Idempotency-Key` returns the same task (API).
 - Cross-agent streaming of step output (step output is a summary and an external reference).
 - Human-in-the-loop editing of a running task's graph.
 - Distributed locking beyond Postgres leases.
+
+## 12. Implemented in v1: what was built, and where it differs
+
+Owner decisions (section 9) were taken on the recommended defaults:
+
+1. New `orch` schema (migration 0036): `orch.tasks`, `orch.task_steps`, `orch.task_events`.
+   `agents.scheduled_jobs` is unchanged.
+2. v1 runs one step after another. Parallel fan-out and cron recurrence are not built. A task
+   is `now` or `at`.
+3. A non-idempotent step whose outcome is unknown is never retried. The catalogue (below) has
+   only idempotent actions today, so this rule is covered by store tests, not by a live action.
+4. Each step with approval gets a request in `audit.approval_requests` (kind `orch.step`).
+   Approval quorum, re-auth and expiry are the existing engine's. A denied, expired or
+   invalidated approval fails the step with `approval_<status>`. Live trading is excluded.
+5. Limits are settings, not constants: `ORCH_TASK_LEASE_SECONDS` (120),
+   `ORCH_TASK_POLL_SECONDS` (2), `ORCH_TASK_WORKER_CONCURRENCY` (4),
+   `ORCH_TASK_MAX_RUNNING_PER_USER` (2), `ORCH_TASK_MAX_STEPS` (10),
+   `ORCH_TASK_RETRY_CAP_SECONDS` (3600). These are operational defaults, to be tuned.
+
+Deviations from sections 3-4, and why:
+
+- **No `agent_runs` rows.** `agents.agent_runs.agent_id` references `agents.agents`, which holds
+  the internal agents only. Freefall is not there, so a run row would break the foreign key.
+  Step history is in `orch.task_events` instead.
+- **No `depends_on` column.** Steps are ordered by `ordinal`. A DAG column would be unused in
+  v1 and would need validation that is not yet written.
+- **Step input is stored.** A Freefall step needs its instruction to run, so `task_steps.input`
+  holds it. Only the owner and admins can read it through the API. Events and audit never
+  contain it. The approval artifact is the same input, and a change to it invalidates the
+  approval.
+- **One step per claim.** A worker leases a task only while it runs one step. A step's timeout
+  must end before the lease does (`timeout <= lease - 15 s`), so a lease is never taken while
+  the step is still running. A worker that loses its lease writes nothing (`lease_lost`).
+- **Per-owner cap is exact.** Claims lock the owner row, so two workers cannot both see room
+  under `ORCH_TASK_MAX_RUNNING_PER_USER`.
+
+Catalogue (`app/orchestrator/actions.py`), closed:
+
+| Action | Approval | Idempotent | Scope needed |
+|---|---|---|---|
+| `freefall.capabilities` | no | yes | `freefall:read` |
+| `freefall.task.submit` | yes | yes (Freefall keys submit by `Idempotency-Key = orch-<step id>`) | `freefall:tasks:manage` |
+| `freefall.task.cancel` | no | yes | `freefall:tasks:manage` |
+
+**Limit of v1:** every action is Freefall, and a user's token has only `agents:read`. So today
+only an admin can create a task. Actions for ordinary users are a follow-up that needs their own
+scope and review.
+
+API (`/api/v1/orchestrator/tasks`): `POST` (CSRF, `Idempotency-Key`; 201 new, 200 replay, 409
+conflicting key), `GET` (own; admins may pass `all=true`), `GET /{id}` (steps and events),
+`POST /{id}/cancel`, `/pause`, `/resume` (CSRF). Other people's tasks answer 404.
+
+Worker: `python -m app.workers.orchestrator`. Each pass recovers expired leases, claims due
+tasks, runs their steps with per-step timeouts, and writes results. The worker registers the
+`orch.step` approval kind at start, and so does the API at startup.
+
+Tests: `tests/test_orchestrator_tasks.py` (rules, catalogue, runner; no DB),
+`tests/test_orchestrator_tasks_db.py` (store and worker, against Postgres), and
+`tests/test_orchestrator_tasks_api_db.py` (routes).
+
+Not built, and still open: cron recurrence, parallel steps, cross-agent streaming, user-scope
+actions, and an operations checklist for running the worker in production.
