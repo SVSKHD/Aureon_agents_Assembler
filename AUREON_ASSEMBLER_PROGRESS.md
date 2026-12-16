@@ -12,7 +12,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 3 Agent registry and health | Done | see git log | Typed manifests, REST and internal adapters, WebSocket/MCP declared (`unknown`); `docs/42-agent-registry.md` |
 | 4 Persistent task orchestration | **Deferred** | — | Needs a design decision (below) |
 | 5 Freefall adapter and mock | Done (mock only) | see git log | Typed client, admin routes, labelled MOCK; `docs/43-freefall-adapter.md`. Not connected to real Freefall |
-| 6 Voice and Sound Studio interfaces | Planned | — | Interfaces and licence validation only |
+| 6 Voice and Sound Studio interfaces | Done (interfaces only) | see git log | Languages te/en/hi, provider interfaces, Gemini Live blocked, licence rule, Reel plans, FFmpeg argv; `docs/44-voice-sound-interfaces.md` |
 | 7 Gemini usage and quota | **Deferred** | — | Blocked by the Gemini decision (below) |
 | 8 SPASTA API contracts | **Deferred** | — | Written after registry and task shapes are stable |
 | 9 Security and regression | Ongoing | — | Full suite run before each commit |
