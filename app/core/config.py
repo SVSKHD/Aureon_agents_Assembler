@@ -484,6 +484,27 @@ class Settings(BaseSettings):
         """Budgets whose usage is recorded but never capped (none unless the owner opts in)."""
         return frozenset({"kratos"}) if self.KRATOS_AI_BUDGET_POLICY == "metered" else frozenset()
 
+    # --- Central orchestration identity (docs/41-identity-contract.md) ---
+    # Aureon issues short-lived EdDSA (Ed25519) access tokens for agents and devices. Unset key =
+    # the token endpoints answer 503 and the JWKS is empty. The issuer is the public base URL of
+    # the orchestrator API; Freefall pins it and fetches the JWKS from {issuer}/jwks.
+    ORCH_SIGNING_KEY: SecretStr | None = None
+    ORCH_TOKEN_ISSUER: str = ""
+    ORCH_ACCESS_TOKEN_TTL_SECONDS: int = Field(default=900, ge=60, le=3600)
+    ORCH_CLOCK_LEEWAY_SECONDS: int = Field(default=30, ge=0, le=120)
+
+    @property
+    def orch_identity_enabled(self) -> bool:
+        return bool(self.ORCH_SIGNING_KEY and self.ORCH_SIGNING_KEY.get_secret_value())
+
+    # --- Freefall adapter (docs/43-freefall-adapter.md) ---
+    # Base URL of the independently deployed Freefall service. Blank = the adapter is off.
+    FREEFALL_BASE_URL: str = ""
+    FREEFALL_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+    # Additional agents for the registry (docs/42-agent-registry.md). Each entry is a manifest
+    # (app/orchestrator/registry.py), validated at startup. Never put a credential in an entry.
+    ORCH_EXTERNAL_AGENTS: list[dict[str, Any]] = Field(default_factory=list)
+
     # --- MT5 records API (aureon.mt5.records/v1 + aureon.mt5.bars/v1, docs/36-mt5-records.md) ---
     # Bearer token the bot (aureon_mt5_2026 1.7.x) sends to POST /api/trading/mt5/records and
     # POST /api/trading/mt5/bars. Unset = both routes answer 503. Single purpose: it must differ
@@ -1226,6 +1247,17 @@ class Settings(BaseSettings):
         if self.TRADING_LIVE_ENABLED and self.PHASE_G_APPROVED != "yes":
             raise ValueError(
                 "TRADING_LIVE_ENABLED=true requires PHASE_G_APPROVED=yes (Phase G sign-off)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _orch_issuer_needs_key(self) -> Settings:
+        # A key without an issuer would mint tokens that no verifier can pin; refuse it at start.
+        if self.orch_identity_enabled and not self.ORCH_TOKEN_ISSUER.startswith(
+            ("https://", "http://")
+        ):
+            raise ValueError(
+                "ORCH_TOKEN_ISSUER must be the http(s) base URL when ORCH_SIGNING_KEY is set"
             )
         return self
 

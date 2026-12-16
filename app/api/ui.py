@@ -57,6 +57,7 @@ SAFETY_RULES: tuple[tuple[str, str, Danger, str], ...] = (
     ("*", r"^/api/trading/mt5/ingest$", "hidden", "machine endpoint (bearer)"),
     ("POST", r"^/api/trading/mt5/(records|bars)$", "hidden", "machine endpoint (bearer)"),
     ("*", r"^/api/v1/kratos/ai/(complete|config)$", "hidden", "machine endpoint (bearer)"),
+    ("*", r"^/api/v1/orchestrator/", "hidden", "agent identity API (tokens, JWKS; docs/41)"),
     (
         "*",
         r"^/api/v1/(ingest|admin/risk|admin/review|aureon|status$|signals|decisions|trades$|chart$|review|risk$)",

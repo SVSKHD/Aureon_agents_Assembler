@@ -27,6 +27,9 @@ PUBLIC = {
     ("POST", "/api/v1/github/webhooks"),
     # MT5 bot push: machine-to-machine, bearer MT5_INGEST_TOKEN instead (docs/12 §3).
     ("POST", "/api/trading/mt5/ingest"),
+    # Orchestrator: the JWKS is public keys only; whoami verifies its own bearer token (docs/41).
+    ("GET", "/api/v1/orchestrator/jwks"),
+    ("GET", "/api/v1/orchestrator/whoami"),
     # MT5 records API writes (1.7.x bot): bearer MT5_RECORDS_TOKEN instead (docs/36).
     ("POST", "/api/trading/mt5/records"),
     ("POST", "/api/trading/mt5/bars"),
@@ -254,6 +257,22 @@ ADMIN = {
     ("GET", "/api/v1/reviews"),
     ("GET", "/api/v1/reviews/{review_id}"),
     ("POST", "/api/v1/reviews/{review_id}/publish"),
+    # Freefall relay (docs/43): admin only, every write CSRF-protected and audited.
+    ("GET", "/api/v1/orchestrator/freefall/health"),
+    ("GET", "/api/v1/orchestrator/freefall/capabilities"),
+    ("GET", "/api/v1/orchestrator/freefall/devices"),
+    ("POST", "/api/v1/orchestrator/freefall/devices/pairing/approve"),
+    ("DELETE", "/api/v1/orchestrator/freefall/devices/{device_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions"),
+    ("GET", "/api/v1/orchestrator/freefall/sessions/{session_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions/{session_id}/authorize"),
+    ("POST", "/api/v1/orchestrator/freefall/sessions/{session_id}/stop"),
+    ("POST", "/api/v1/orchestrator/freefall/tasks"),
+    ("GET", "/api/v1/orchestrator/freefall/tasks/{task_id}"),
+    ("POST", "/api/v1/orchestrator/freefall/tasks/{task_id}/cancel"),
+    ("GET", "/api/v1/orchestrator/freefall/tasks/{task_id}/events"),
+    ("POST", "/api/v1/orchestrator/freefall/emergency-stop"),
+    ("GET", "/api/v1/orchestrator/freefall/screen"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}

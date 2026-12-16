@@ -27,6 +27,7 @@ from app.api.v1 import (
     market,
     mt5_push,
     mt5_records,
+    orchestrator,
     paper,
     public,
     repairs,
@@ -44,6 +45,7 @@ api_router.include_router(auth.router)
 api_router.include_router(finance.router)
 api_router.include_router(ai.router)  # /api/ai: Claude chat, approvals, usage (docs/26)
 api_router.include_router(kratos_ai.router)  # /api/v1/kratos/ai/complete (bearer; docs/39)
+api_router.include_router(orchestrator.router)  # /api/v1/orchestrator: tokens, JWKS (docs/41)
 api_router.include_router(images.router)
 api_router.include_router(agents.router)
 api_router.include_router(trading.router)
