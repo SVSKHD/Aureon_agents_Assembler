@@ -10,7 +10,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 1 Architecture audit | Done | see git log | `docs/40-orchestration-audit.md` |
 | 2 Identity and agent contracts | Done | see git log | EdDSA access tokens, JWKS, scopes, revocation, replay; `docs/41-identity-contract.md`. No refresh tokens yet (see doc) |
 | 3 Agent registry and health | Done | see git log | Typed manifests, REST and internal adapters, WebSocket/MCP declared (`unknown`); `docs/42-agent-registry.md` |
-| 4 Persistent task orchestration | **Deferred** | — | Needs a design decision (below) |
+| 4 Persistent task orchestration | **Design written, not built** | — | `docs/45-task-engine-design.md`; awaiting owner decisions 1–5 in that doc |
 | 5 Freefall adapter and mock | Done (mock only) | see git log | Typed client, admin routes, labelled MOCK; `docs/43-freefall-adapter.md`. Not connected to real Freefall |
 | 6 Voice and Sound Studio interfaces | Done (interfaces only) | see git log | Languages te/en/hi, provider interfaces, Gemini Live blocked, licence rule, Reel plans, FFmpeg argv; `docs/44-voice-sound-interfaces.md` |
 | 7 Gemini usage and quota | **Deferred** | — | Blocked by the Gemini decision (below) |
@@ -44,8 +44,9 @@ not modified here. Production is not touched. Each completed phase is a separate
    layer. `docs/26-ai-providers.md` says Gemini was removed on 2026-11-12 and the stack is
    Claude-only. This work uses the Claude gateway. To restore Gemini, the owner must reverse
    that decision explicitly.
-2. **Task engine (Phase 4).** Whether to build one general persistent task table, or extend
-   `agents.scheduled_jobs` and the existing queues. Existing queues are domain-specific.
+2. **Task engine (Phase 4).** Recommended in `docs/45`: a new `orch` schema (tasks, steps,
+   events) with a Postgres lease worker. `agents.scheduled_jobs` stays for system cron jobs. Decide
+   the five points in `docs/45` section 9 before the schema is written.
 3. **OIDC.** Whether Aureon should become an OIDC provider for SPASTA or only issue its own
    scoped agent tokens. This work implements the second.
 
