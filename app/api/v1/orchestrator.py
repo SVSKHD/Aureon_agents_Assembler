@@ -18,18 +18,21 @@ import asyncio
 import hashlib
 import json
 import time
+import uuid
 from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy.exc import IntegrityError
 
 from app.api.ui import ui_module
 from app.auth.deps import AdminRequired, CsrfProtected, Current, DbSession
 from app.models.agents import AgentRun
-from app.orchestrator import tokens
+from app.models.orch import OrchEvent, OrchStep, OrchTask
+from app.orchestrator import task_store, tokens
 from app.orchestrator.freefall.client import EVENT_SCHEMA, FreefallClient, FreefallError
 from app.orchestrator.identity import Identity, verify_bearer
 from app.orchestrator.registry import CentralRegistry, Manifest
@@ -667,3 +670,204 @@ async def ff_screen(_: AdminRequired) -> dict[str, Any]:
             "message": "Freefall does not expose screen observation yet",
         },
     )
+
+
+# --- persistent task engine (docs/45) ------------------------------------------------------
+# Owners see and change their own tasks. Admins see all. Anyone else gets 404, not 403, so the
+# existence of another person's task is not revealed. Steps and events never carry tokens.
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _task_out(
+    task: OrchTask,
+    steps: list[OrchStep] | None = None,
+    events: list[OrchEvent] | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": str(task.id),
+        "title": task.title,
+        "status": task.status,
+        "trigger": task.trigger,
+        "run_at": _iso(task.run_at),
+        "next_run_at": _iso(task.next_run_at),
+        "paused": task.paused,
+        "cancel_requested": task.cancel_requested,
+        "created_at": _iso(task.created_at),
+        "updated_at": _iso(task.updated_at),
+        "finished_at": _iso(task.finished_at),
+    }
+    if steps is not None:
+        out["steps"] = [
+            {
+                "id": str(s.id),
+                "ordinal": s.ordinal,
+                "name": s.name,
+                "agent_id": s.agent_id,
+                "action": s.action,
+                "input": s.input,
+                "status": s.status,
+                "attempt": s.attempt,
+                "max_attempts": s.max_attempts,
+                "approval_required": s.approval_required,
+                "approved": s.approved,
+                "approval_request_id": str(s.approval_request_id)
+                if s.approval_request_id
+                else None,
+                "error_code": s.error_code,
+                "output": s.output,
+                "started_at": _iso(s.started_at),
+                "finished_at": _iso(s.finished_at),
+            }
+            for s in steps
+        ]
+    if events is not None:
+        out["events"] = [
+            {
+                "id": e.id,
+                "event": e.event,
+                "actor": e.actor,
+                "step_id": str(e.step_id) if e.step_id else None,
+                "detail": e.detail,
+                "created_at": _iso(e.created_at),
+            }
+            for e in events
+        ]
+    return out
+
+
+async def _own_task(db: DbSession, current: Current, task_id: uuid.UUID) -> OrchTask:
+    task = await task_store.get_task(db, task_id)
+    is_admin = current.user.role.name == "admin"
+    if task is None or (not is_admin and task.owner_user_id != current.user.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "not_found"})
+    return task
+
+
+def _store_http(exc: task_store.TaskError) -> HTTPException:
+    return HTTPException(exc.status, {"code": exc.code, "detail": exc.message})
+
+
+@router.post("/tasks")
+async def create_task(
+    body: task_store.TaskIn,
+    request: Request,
+    response: Response,
+    current: CsrfProtected,
+    db: DbSession,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)],
+) -> dict[str, Any]:
+    """Create a task (202-style: it runs later, in the worker). Replaying the same key with
+    the same body returns the existing task (200); a new task is 201."""
+    _no_store(response)
+    settings = request.app.state.settings
+    scopes = scopes_for_role(current.user.role.name)
+    try:
+        task, created = await task_store.create_task(
+            db,
+            owner_user_id=current.user.id,
+            actor=f"user:{current.user.id}",
+            body=body,
+            idempotency_key=idempotency_key,
+            scopes=scopes,
+            settings=settings,
+        )
+    except task_store.TaskError as exc:
+        await db.rollback()
+        raise _store_http(exc) from exc
+    except IntegrityError as exc:
+        # Two identical requests raced past the lookup: the unique key decides.
+        await db.rollback()
+        raise HTTPException(409, {"code": "idempotency_conflict"}) from exc
+    if created:
+        audit.record(
+            db,
+            "orch_task_created",
+            ClientInfo.from_request(request),
+            actor_user_id=current.user.id,
+            details={"task_id": str(task.id), "steps": len(body.steps), "trigger": body.trigger},
+        )
+    await db.commit()
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    steps = await task_store.list_steps(db, task.id)
+    return _task_out(task, steps)
+
+
+@router.get("/tasks")
+async def list_tasks(
+    response: Response,
+    current: Current,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    all_owners: Annotated[bool, Query(alias="all")] = False,
+) -> dict[str, Any]:
+    _no_store(response)
+    admin = current.user.role.name == "admin"
+    owner = None if (admin and all_owners) else current.user.id
+    tasks = await task_store.list_tasks(db, owner_user_id=owner, limit=limit)
+    return {"tasks": [_task_out(t) for t in tasks]}
+
+
+@router.get("/tasks/{task_id}")
+async def get_task(
+    task_id: uuid.UUID, response: Response, current: Current, db: DbSession
+) -> dict[str, Any]:
+    _no_store(response)
+    task = await _own_task(db, current, task_id)
+    steps = await task_store.list_steps(db, task.id)
+    events = await task_store.list_events(db, task.id)
+    return _task_out(task, steps, events)
+
+
+async def _task_control(
+    task_id: uuid.UUID,
+    request: Request,
+    current: CsrfProtected,
+    db: DbSession,
+    action: str,
+) -> dict[str, Any]:
+    task = await _own_task(db, current, task_id)
+    actor = f"user:{current.user.id}"
+    try:
+        if action == "cancel":
+            task = await task_store.cancel_task(db, task.id, actor=actor)
+        elif action == "pause":
+            task = await task_store.pause_task(db, task.id, actor=actor)
+        else:
+            task = await task_store.resume_task(db, task.id, actor=actor)
+    except task_store.TaskError as exc:
+        await db.rollback()
+        raise _store_http(exc) from exc
+    audit.record(
+        db,
+        f"orch_task_{action}",
+        ClientInfo.from_request(request),
+        actor_user_id=current.user.id,
+        details={"task_id": str(task.id)},
+    )
+    await db.commit()
+    steps = await task_store.list_steps(db, task.id)
+    return _task_out(task, steps)
+
+
+@router.post("/tasks/{task_id}/cancel")
+async def cancel_task(
+    task_id: uuid.UUID, request: Request, current: CsrfProtected, db: DbSession
+) -> dict[str, Any]:
+    return await _task_control(task_id, request, current, db, "cancel")
+
+
+@router.post("/tasks/{task_id}/pause")
+async def pause_task(
+    task_id: uuid.UUID, request: Request, current: CsrfProtected, db: DbSession
+) -> dict[str, Any]:
+    return await _task_control(task_id, request, current, db, "pause")
+
+
+@router.post("/tasks/{task_id}/resume")
+async def resume_task(
+    task_id: uuid.UUID, request: Request, current: CsrfProtected, db: DbSession
+) -> dict[str, Any]:
+    return await _task_control(task_id, request, current, db, "resume")

@@ -1,0 +1,144 @@
+"""Task worker: runs persistent orchestration tasks (docs/45).
+
+    python -m app.workers.orchestrator
+
+Each pass does three things, in separate transactions:
+
+1. recover: tasks whose worker died mid-step lose their lease and are retried or failed,
+2. claim: due, unpaused tasks are leased (up to ORCH_TASK_WORKER_CONCURRENCY, at most
+   ORCH_TASK_MAX_RUNNING_PER_USER per owner), and their next step is prepared; a step that
+   needs approval files its request instead of running,
+3. run: each claimed step is called through its agent with its own timeout, then the result
+   is written back with the lease still checked.
+
+The worker holds no secrets of its own. Freefall calls use a token minted per call for the
+task's owner (docs/43). Without FREEFALL_BASE_URL and a signing key, Freefall steps fail with
+`not_configured` and nothing is sent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import signal
+import socket
+from datetime import UTC, datetime
+
+import httpx
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import Settings
+from app.core.logging import configure_logging, get_logger
+from app.db.session import build_engine, build_sessionmaker
+from app.orchestrator import task_store
+from app.orchestrator.freefall.client import FreefallClient, identity_minter
+from app.orchestrator.identity import Identity, build_identity
+from app.orchestrator.task_runner import run_action
+from app.services import app_settings
+from app.services.approvals import ApprovalGate
+
+log = get_logger("worker.orchestrator")
+
+
+def _worker_id() -> str:
+    return f"{socket.gethostname()[:32]}:{os.getpid()}"[:64]
+
+
+async def run_once(
+    sm: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    *,
+    worker_id: str,
+    freefall: FreefallClient | None,
+    now: datetime | None = None,
+) -> int:
+    """One pass. Returns the number of claims it ran."""
+    now = now or datetime.now(UTC)
+    task_store.register_task_approvals()  # idempotent; approvals need the kind registered
+    gate = ApprovalGate(sm, settings)
+
+    async with sm() as db:
+        recovered = await task_store.recover_expired(db, settings=settings, now=now)
+        await db.commit()
+    if recovered:
+        log.warning("orch_leases_recovered", count=recovered)
+
+    async with sm() as db:
+        claims = await task_store.claim_due(
+            db, worker_id=worker_id, settings=settings, gate=gate, now=now
+        )
+        await db.commit()
+
+    sem = asyncio.Semaphore(settings.ORCH_TASK_WORKER_CONCURRENCY)
+
+    async def _one(claim: task_store.Claim) -> None:
+        async with sem:
+            outcome = await run_action(claim, freefall=freefall)
+        async with sm() as db:
+            await task_store.finish_step(db, claim, outcome, settings=settings, now=now)
+            await db.commit()
+        log.info(
+            "orch_step_finished",
+            task_id=str(claim.task_id),
+            step=claim.ordinal,
+            action=claim.action,
+            ok=outcome.ok,
+            code=outcome.error_code,
+        )
+
+    await asyncio.gather(*(_one(c) for c in claims))
+    return len(claims)
+
+
+def _freefall_client(
+    settings: Settings, http: httpx.AsyncClient, identity: Identity | None
+) -> FreefallClient | None:
+    if not settings.FREEFALL_BASE_URL or identity is None:
+        return None
+    return FreefallClient(
+        http,
+        settings.FREEFALL_BASE_URL,
+        identity_minter(identity),
+        timeout_seconds=settings.FREEFALL_TIMEOUT_SECONDS,
+    )
+
+
+async def main() -> int:
+    settings = await app_settings.worker_settings()
+    configure_logging(settings.LOG_LEVEL)
+    engine = build_engine(settings)
+    maker = build_sessionmaker(engine)
+    redis = Redis.from_url(settings.REDIS_URL)
+    identity = build_identity(settings, redis)
+
+    task_store.register_task_approvals()
+    worker_id = _worker_id()
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stopping.set)
+
+    log.info("orch_worker_started", worker_id=worker_id, freefall=bool(settings.FREEFALL_BASE_URL))
+    async with httpx.AsyncClient() as http:
+        freefall = _freefall_client(settings, http, identity)
+        while not stopping.is_set():
+            try:
+                ran = await run_once(maker, settings, worker_id=worker_id, freefall=freefall)
+            except Exception as exc:
+                # Log the class only: messages can carry connection details.
+                log.error("orch_pass_failed", error=type(exc).__name__)
+                ran = 0
+            if ran == 0:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stopping.wait(), settings.ORCH_TASK_POLL_SECONDS)
+    await engine.dispose()
+    await redis.aclose()
+    log.info("orch_worker_stopped", worker_id=worker_id)
+    return 0
+
+
+if __name__ == "__main__":
+    app_settings.run_worker(main, "app.workers.orchestrator")

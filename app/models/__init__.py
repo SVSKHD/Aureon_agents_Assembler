@@ -38,6 +38,7 @@ from app.models.github import (
 )
 from app.models.imaging import GeneratedAsset, ImageJob
 from app.models.model_calls import ModelCall
+from app.models.orch import OrchEvent, OrchStep, OrchTask
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 
@@ -74,6 +75,9 @@ __all__ = [
     "ModelInventory",
     "NotificationPrefs",
     "NotificationRead",
+    "OrchEvent",
+    "OrchStep",
+    "OrchTask",
     "RepairTask",
     "RepoEvent",
     "Review",
