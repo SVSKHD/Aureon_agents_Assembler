@@ -22,6 +22,7 @@ WORKERS = {
     "coding-worker",
     "imaging-worker",
     "github-webhook-worker",
+    "music-worker",
 }
 
 
@@ -41,6 +42,7 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["market-live"] == ("dhan",)
     assert profiles["research-worker"] == ("research",)
     assert profiles["github-webhook-worker"] == ("github",)
+    assert profiles["music-worker"] == ("music",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):
         assert profiles[core] == (), core
 
@@ -140,7 +142,7 @@ def test_docker_compose_config_validates(tmp_path: Path) -> None:
         shutil.copy(ROOT / f, tmp_path / f)
     (tmp_path / ".env").write_text((ROOT / ".env.example").read_text())
     profiles = ["--profile", "imaging", "--profile", "coding", "--profile", "dhan"]
-    profiles += ["--profile", "research", "--profile", "github"]
+    profiles += ["--profile", "research", "--profile", "github", "--profile", "music"]
     r = subprocess.run(
         ["docker", "compose", *profiles, "config", "-q"],
         cwd=tmp_path,
@@ -226,3 +228,22 @@ def test_migrate_reads_the_migrator_url_from_its_own_env_file(
     # The scheduler sees the HDD read-only (backup status for alerts), nothing else does new.
     vols = services["scheduler"]["volumes"]
     assert vols[0]["read_only"] is True and vols[0]["target"] == "/mnt/spasta-data"
+
+
+def test_music_worker_is_opt_in_bounded_and_unpublished(
+    services: dict[str, dict[str, Any]],
+) -> None:
+    s = services["music-worker"]
+    assert s["build"]["target"] == "music"
+    assert s["image"].startswith("aureon-music:")
+    assert s["command"] == ["python", "-m", "app.workers.music"]
+    assert set(s["networks"]) == {"aureon", "private-ai"}  # Redis + Postgres, no Docker proxy
+    assert "ports" not in s and s["pids_limit"] == 256
+    assert s["tmpfs"] == ["/tmp:size=1g"] and s["mem_limit"] == "2g" and s["cpus"] == "2.0"
+    assert s["volumes"][0]["target"] == "/mnt/spasta-data"
+    assert "read_only" not in s["volumes"][0]  # writes the library, previews and renders
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    stage = dockerfile.split("FROM runtime AS music", 1)[1]
+    assert "--no-install-recommends ffmpeg" in stage and "rm -rf /var/lib/apt/lists/*" in stage
+    assert 'CMD ["python", "-m", "app.workers.music"]' in stage
+    assert stage.index("USER aureon") > stage.index("apt-get install")

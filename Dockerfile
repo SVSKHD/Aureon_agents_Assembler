@@ -70,3 +70,15 @@ RUN if [ "$IMAGE_AGENT_PIP" = "true" ]; then \
  && rm /tmp/image-agent-requirements.txt
 USER aureon
 CMD ["python", "-m", "app.workers.imaging"]
+
+# --- music worker (opt-in) ---------------------------------------------------------------
+# docker compose --profile music build music-worker
+# FFmpeg/FFprobe for the Aureon Music library and CPU renders (docs/46-music.md). Every tool
+# run is sandboxed by app/music/media.py (no shell, minimal env, rlimits, process-group kill).
+FROM runtime AS music
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+USER aureon
+CMD ["python", "-m", "app.workers.music"]

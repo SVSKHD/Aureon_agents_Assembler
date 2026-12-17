@@ -168,6 +168,37 @@ services:
     profiles: [imaging]
     restart: unless-stopped
 
+  # Aureon Music worker (docs/46-music.md): validates/analyses uploaded tracks, makes previews
+  # and runs CPU FFmpeg renders claimed from music.render_jobs. Opt-in:
+  # `docker compose --profile music up -d --build`. Built from the `music` Dockerfile target
+  # (runtime + ffmpeg). Library and renders live on the HDD under DATA_ROOT/music.
+  music-worker:
+    build:
+      context: .
+      target: music
+    image: aureon-music:${IMAGE_TAG:-dev}
+    container_name: aureon-music
+    env_file: .env
+    environment:
+      ENV: ${ENV:-prod}
+    command: ["python", "-m", "app.workers.music"]
+    volumes: [*data-root]
+    # Redis + Postgres. Outbound HTTPS only to MUSIC_FETCH_HOSTS / MUSIC_DELIVERY_HOSTS /
+    # MUSIC_IMPORT_HOSTS, through the SSRF-guarded fetcher (app/music/fetch.py).
+    networks: [aureon, private-ai]
+    # NO ports. MUSIC_RENDER_CONCURRENCY renders at a time; FFmpeg is capped per process
+    # (MUSIC_FFMPEG_MEMORY_MB) and the container leaves cores for Postgres/API/Ollama.
+    cpus: "2.0"
+    mem_limit: 2g
+    pids_limit: 256
+    <<: *hardened
+    tmpfs: ["/tmp:size=1g"]
+    healthcheck: *worker-health
+    stop_grace_period: 60s   # SIGTERM: time for the running render to stop and be re-queued
+    depends_on: *after-api
+    profiles: [music]
+    restart: unless-stopped
+
   # Scheduler worker (Phase 5): cron jobs from agents.scheduled_jobs, retries + backoff.
   scheduler:
     image: aureon-agentic:${IMAGE_TAG:-dev}
