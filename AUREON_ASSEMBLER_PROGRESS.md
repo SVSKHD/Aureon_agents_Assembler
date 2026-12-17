@@ -16,6 +16,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 7 Gemini usage and quota | **Deferred** | — | Blocked by the Gemini decision (below) |
 | 8 SPASTA API contracts | **Deferred** | — | Written after registry and task shapes are stable |
 | 9 Security and regression | Ongoing | — | Full suite run before each commit |
+| Music | **Done (not deployed)** | see git log | Library, providers, analysis, recommendations, renders, worker; `docs/46-music.md`, `docs/47-aquakart-music-integration.md`. 0 tracks imported (needs an administrator) |
 
 ## Test results
 

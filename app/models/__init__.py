@@ -38,6 +38,13 @@ from app.models.github import (
 )
 from app.models.imaging import GeneratedAsset, ImageJob
 from app.models.model_calls import ModelCall
+from app.models.music import (
+    MusicApiKey,
+    MusicClient,
+    MusicRenderJob,
+    MusicTrack,
+    MusicTrackUsage,
+)
 from app.models.orch import OrchEvent, OrchStep, OrchTask
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
@@ -73,6 +80,11 @@ __all__ = [
     "Message",
     "ModelCall",
     "ModelInventory",
+    "MusicApiKey",
+    "MusicClient",
+    "MusicRenderJob",
+    "MusicTrack",
+    "MusicTrackUsage",
     "NotificationPrefs",
     "NotificationRead",
     "OrchEvent",

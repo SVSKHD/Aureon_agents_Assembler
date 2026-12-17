@@ -64,6 +64,7 @@ SAFETY_RULES: tuple[tuple[str, str, Danger, str], ...] = (
         "hidden",
         "Aureon V1.6.3 machine API (role bearer tokens)",
     ),
+    ("*", r"^/api/v1/music/(?!admin/)", "hidden", "music machine API (API keys)"),
     ("*", r"^/api/auth/", "hidden", "authentication flow"),
     ("*", r"^/api/v1/dhan/auth/callback", "hidden", "OAuth-style callback"),
     # Secrets and settings: handcrafted pages only.

@@ -1,0 +1,58 @@
+{
+  "_comment": "EXAMPLE ONLY. Both rows are fake placeholders, not real tracks. An administrator downloads each track on the provider's site under its licence, puts the file in DATA_ROOT/music/inbox, checks the licence terms and records the evidence below. Run: python scripts/music_import.py <manifest> --dry-run, then without --dry-run.",
+  "tracks": [
+    {
+      "_comment": "Placeholder: a provider track. licence_status 'allowed' needs evidence (document_url or reference).",
+      "file": "EXAMPLE-placeholder-track-one.mp3",
+      "title": "EXAMPLE Placeholder Track One",
+      "artist": "EXAMPLE Placeholder Artist",
+      "provider": "pixabay",
+      "provider_track_id": "EXAMPLE-000001",
+      "source_url": "https://pixabay.com/music/EXAMPLE-placeholder-000001/",
+      "licence_name": "Pixabay Content License",
+      "licence_url": "https://pixabay.com/service/license-summary/",
+      "licence_status": "allowed",
+      "commercial_use": true,
+      "attribution_required": false,
+      "licence_evidence": {
+        "document_url": "https://pixabay.com/service/license-summary/",
+        "captured_at": "2026-01-01T00:00:00Z",
+        "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "reference": "EXAMPLE-download-receipt-0001",
+        "notes": "EXAMPLE: licence page read and saved by <admin> on the capture date."
+      },
+      "instrumental": true,
+      "genre": "ambient",
+      "moods": ["calm", "elegant"],
+      "categories": ["luxury", "ambient"],
+      "tags": ["example", "placeholder"]
+    },
+    {
+      "_comment": "Placeholder: a manually licensed file. Provider 'manual' needs rights_confirmed true.",
+      "file": "EXAMPLE-placeholder-track-two.wav",
+      "title": "EXAMPLE Placeholder Track Two",
+      "artist": "EXAMPLE Placeholder Composer",
+      "provider": "manual",
+      "licence_name": "EXAMPLE commissioned music agreement",
+      "licence_status": "allowed",
+      "commercial_use": true,
+      "attribution_required": true,
+      "attribution_text": "Music: EXAMPLE Placeholder Composer",
+      "licence_expires_at": "2030-12-31T23:59:59Z",
+      "rights_confirmed": true,
+      "licence_evidence": {
+        "captured_at": "2026-01-01T00:00:00Z",
+        "reference": "EXAMPLE-CONTRACT-0002",
+        "notes": "EXAMPLE: signed agreement stored in the company document system.",
+        "rights_confirmed_by": "admin:EXAMPLE"
+      },
+      "instrumental": true,
+      "genre": "corporate",
+      "moods": ["confident"],
+      "categories": ["corporate", "motivational"],
+      "bpm": 110,
+      "energy": 0.6,
+      "visibility": "shared"
+    }
+  ]
+}

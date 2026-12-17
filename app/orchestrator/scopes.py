@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from app.music.scopes import SCOPES as MUSIC_SCOPES
+
 # The audiences Aureon mints tokens for. `aureon` is this API; `freefall` is the Freefall agent.
 # Future external agents get their own audience when they are registered.
 AUDIENCES: frozenset[str] = frozenset({"aureon", "freefall"})
@@ -22,6 +24,8 @@ SCOPES: Mapping[str, str] = MappingProxyType(
         "freefall:sessions:manage": "Create, authorize and stop device sessions.",
         "freefall:tasks:manage": "Submit and cancel background tasks.",
         "freefall:emergency_stop": "Stop every listed Freefall session at once.",
+        # Aureon Music (docs/46): an `aureon` token with these acts on /api/v1/music.
+        **MUSIC_SCOPES,
     }
 )
 

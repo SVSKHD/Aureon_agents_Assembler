@@ -42,6 +42,8 @@ PUBLIC = {
     ("GET", "/api/v1/dhan/auth/callback/"),
     # Aureon V1.6.3 liveness for the Windows box / deploy checks: {"ok": true} or 503 only.
     ("GET", "/api/v1/aureon/healthz"),
+    # Music render downloads: short-lived HMAC-signed URLs instead, rate-limited per IP (docs/46).
+    ("GET", "/api/v1/music/renders/{job_id}/file"),
 }
 # Aureon V1.6.3 machine API (docs/34): no session and no CSRF; each route instead carries
 # the role bearer-token dependency `aureon_role` (app/aureon/auth.py), checked below.
@@ -83,6 +85,25 @@ AUREON_MACHINE = {
     ("POST", "/api/v1/ingest/risk_event"),
     ("POST", "/api/v1/ingest/trade"),
     ("POST", "/api/v1/ingest/trade_event"),
+}
+# Aureon Music machine API (docs/46): no session and no CSRF; each route carries the API-key /
+# Aureon-token dependency `music_key` (app/music/auth.py), checked below.
+MUSIC_MACHINE = {
+    ("GET", "/api/v1/music/health"),
+    ("GET", "/api/v1/music/tracks"),
+    ("GET", "/api/v1/music/tracks/{track_id}"),
+    ("GET", "/api/v1/music/tracks/{track_id}/preview"),
+    ("POST", "/api/v1/music/tracks/upload"),
+    ("POST", "/api/v1/music/tracks/import"),
+    ("PATCH", "/api/v1/music/tracks/{track_id}"),
+    ("DELETE", "/api/v1/music/tracks/{track_id}"),
+    ("POST", "/api/v1/music/tracks/{track_id}/usage"),
+    ("GET", "/api/v1/music/categories"),
+    ("POST", "/api/v1/music/recommend"),
+    ("POST", "/api/v1/music/render"),
+    ("GET", "/api/v1/music/jobs/{job_id}"),
+    ("DELETE", "/api/v1/music/jobs/{job_id}"),
+    ("GET", "/api/v1/music/stats"),
 }
 # Public routes that change state, each with its own authentication.
 PUBLIC_UNSAFE = {
@@ -273,6 +294,13 @@ ADMIN = {
     ("GET", "/api/v1/orchestrator/freefall/tasks/{task_id}/events"),
     ("POST", "/api/v1/orchestrator/freefall/emergency-stop"),
     ("GET", "/api/v1/orchestrator/freefall/screen"),
+    # Aureon Music clients and API keys (docs/46): admin session + CSRF, every write audited.
+    ("GET", "/api/v1/music/admin/clients"),
+    ("POST", "/api/v1/music/admin/clients"),
+    ("PATCH", "/api/v1/music/admin/clients/{client_id}"),
+    ("GET", "/api/v1/music/admin/clients/{client_id}/keys"),
+    ("POST", "/api/v1/music/admin/clients/{client_id}/keys"),
+    ("DELETE", "/api/v1/music/admin/clients/{client_id}/keys/{key_id}"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}
@@ -292,7 +320,7 @@ def test_every_route_requires_auth_except_the_public_allowlist(settings: Setting
     unauthenticated = sorted(
         (m, p)
         for m, p, deps in pairs
-        if (m, p) not in PUBLIC | AUREON_MACHINE and "get_current" not in deps
+        if (m, p) not in PUBLIC | AUREON_MACHINE | MUSIC_MACHINE and "get_current" not in deps
     )
     assert unauthenticated == [], unauthenticated
     # The allowlist itself stays unauthenticated (login must work signed out).
@@ -304,7 +332,12 @@ def test_every_route_requires_auth_except_the_public_allowlist(settings: Setting
             assert "rate_limited" in deps, (m, p)
         if (m, p) in AUREON_MACHINE:
             assert "aureon_role" in deps and "get_current" not in deps, (m, p)
+        if (m, p) in MUSIC_MACHINE:
+            assert "music_key" in deps and "get_current" not in deps, (m, p)
+        if p.startswith("/api/v1/music/") and not p.startswith("/api/v1/music/admin/"):
+            assert (m, p) in MUSIC_MACHINE | PUBLIC, f"unpinned music route: {(m, p)}"
     assert found >= AUREON_MACHINE, f"aureon routes missing: {AUREON_MACHINE - found}"
+    assert found >= MUSIC_MACHINE, f"music routes missing: {MUSIC_MACHINE - found}"
 
 
 def test_every_unsafe_route_requires_csrf(settings: Settings) -> None:
@@ -314,6 +347,7 @@ def test_every_unsafe_route_requires_csrf(settings: Settings) -> None:
         if m not in SAFE
         and (m, p) not in PUBLIC
         and not ((m, p) in AUREON_MACHINE and "aureon_role" in deps)
+        and not ((m, p) in MUSIC_MACHINE and "music_key" in deps)
         and "require_csrf" not in deps
     )
     assert missing == [], f"state-changing routes without CSRF: {missing}"
