@@ -273,7 +273,8 @@ class Viewer:
 #                  source_has_audio: bool = False) -> RenderPlan
 #   def validate_output(probe: MediaProbe, spec: RenderIn) -> list[str]   # [] = valid
 #   async def execute(settings, plan: RenderPlan, *, on_progress: Callable[[int], None],
-#                     cancel: asyncio.Event) -> None                       # RenderError
+#                     cancel: asyncio.Event, timeout_s: float | None = None) -> None
+#       RenderError; timeout_s defaults to MUSIC_RENDER_TIMEOUT_SECONDS (the job's own value)
 #
 # app/music/jobs.py
 #   async def submit(db, settings, viewer: Viewer, body: RenderIn) -> tuple[MusicRenderJob, bool]
