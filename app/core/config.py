@@ -512,6 +512,57 @@ class Settings(BaseSettings):
     # (app/orchestrator/registry.py), validated at startup. Never put a credential in an entry.
     ORCH_EXTERNAL_AGENTS: list[dict[str, Any]] = Field(default_factory=list)
 
+    # --- Aureon Music: library, recommendations, rendering (docs/46-music.md) ---
+    # Off = every /api/v1/music route answers 503. The library lives on the HDD under
+    # DATA_ROOT/music (permanent masters, previews, waveforms) and DATA_ROOT/music/renders
+    # (temporary outputs, removed after MUSIC_RENDER_TTL_HOURS).
+    MUSIC_ENABLED: bool = True
+    MUSIC_MAX_UPLOAD_BYTES: int = Field(default=60 * 1024 * 1024, ge=1024, le=500 * 1024 * 1024)
+    MUSIC_MIN_TRACK_SECONDS: float = Field(default=5.0, ge=1.0, le=600.0)
+    MUSIC_MAX_TRACK_SECONDS: float = Field(default=900.0, ge=10.0, le=7200.0)
+    # Hosts an admin may import a track from by URL (https only, SSRF-guarded). Empty = URL
+    # import is off; files are imported from DATA_ROOT/music/inbox or uploaded instead.
+    MUSIC_IMPORT_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Requests per minute per API client (a client's own value, when set, wins).
+    MUSIC_RATE_PER_MINUTE: int = Field(default=120, ge=1, le=10_000)
+    # Failed authentications per client IP per minute before 429.
+    MUSIC_FAILED_AUTH_PER_MINUTE: int = Field(default=30, ge=1, le=1000)
+    # Rendering (CPU FFmpeg in the music worker).
+    MUSIC_RENDER_CONCURRENCY: int = Field(default=1, ge=1, le=8)
+    MUSIC_RENDER_QUEUE_MAX: int = Field(default=20, ge=1, le=1000)
+    MUSIC_RENDER_MAX_ACTIVE_PER_CLIENT: int = Field(default=5, ge=1, le=100)
+    MUSIC_RENDER_TIMEOUT_SECONDS: int = Field(default=300, ge=10, le=3600)
+    MUSIC_RENDER_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
+    MUSIC_RENDER_THREADS: int = Field(default=2, ge=1, le=16)
+    MUSIC_RENDER_MAX_SECONDS: float = Field(default=180.0, ge=1.0, le=600.0)
+    MUSIC_RENDER_MAX_INPUTS: int = Field(default=20, ge=1, le=100)
+    MUSIC_RENDER_TTL_HOURS: int = Field(default=24, ge=1, le=24 * 30)
+    # Hosts render inputs (images, videos) may be fetched from: https only, SSRF-guarded.
+    MUSIC_FETCH_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    MUSIC_FETCH_MAX_BYTES: int = Field(default=100 * 1024 * 1024, ge=1024, le=2 * 1024**3)
+    # Hosts a finished render may be PUT to (pre-signed upload URLs), https only.
+    MUSIC_DELIVERY_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Lifetime of a signed download URL for a finished render.
+    MUSIC_URL_TTL_SECONDS: int = Field(default=3600, ge=60, le=7 * 86400)
+    # Public base URL used to build absolute render URLs, e.g. https://api.spasta.online.
+    # Blank = relative URLs (/api/v1/music/renders/...).
+    MUSIC_PUBLIC_BASE_URL: str = ""
+    # Recommendations avoid tracks a client used within this many days.
+    MUSIC_RECENT_USE_DAYS: int = Field(default=14, ge=0, le=365)
+    # Optional Claude re-ranking of the deterministic shortlist (off: no LLM call is made).
+    MUSIC_RECOMMEND_AI: bool = False
+    # Storage guards: new uploads/renders are refused below this free space on DATA_ROOT,
+    # and renders are refused while the render area is above its cap.
+    MUSIC_MIN_FREE_GB: float = Field(default=5.0, ge=0.0)
+    MUSIC_RENDER_STORAGE_MAX_GB: float = Field(default=20.0, ge=0.1)
+    MUSIC_JOB_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
+    MUSIC_POLL_SECONDS: float = Field(default=2.0, gt=0, le=60)
+    MUSIC_QUEUE_KEY: str = "aureon:music:wake"
+    MUSIC_FFMPEG_PATH: str = "ffmpeg"
+    MUSIC_FFPROBE_PATH: str = "ffprobe"
+    # Address-space limit for each FFmpeg/FFprobe child process (MiB).
+    MUSIC_FFMPEG_MEMORY_MB: int = Field(default=1536, ge=128, le=16384)
+
     # --- MT5 records API (aureon.mt5.records/v1 + aureon.mt5.bars/v1, docs/36-mt5-records.md) ---
     # Bearer token the bot (aureon_mt5_2026 1.7.x) sends to POST /api/trading/mt5/records and
     # POST /api/trading/mt5/bars. Unset = both routes answer 503. Single purpose: it must differ
@@ -1234,6 +1285,9 @@ class Settings(BaseSettings):
         "CF_ACCESS_AUD",
         "CF_ACCESS_BYPASS_PATHS",
         "DEVOPS_ONESHOT_SERVICES",
+        "MUSIC_IMPORT_HOSTS",
+        "MUSIC_FETCH_HOSTS",
+        "MUSIC_DELIVERY_HOSTS",
         mode="before",
     )
     @classmethod
