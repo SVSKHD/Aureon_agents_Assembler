@@ -1,0 +1,3531 @@
+{
+  "components": {
+    "schemas": {
+      "Body_upload_track_api_v1_music_tracks_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "metadata": {
+            "maxLength": 20000,
+            "title": "Metadata",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "metadata"
+        ],
+        "title": "Body_upload_track_api_v1_music_tracks_upload_post",
+        "type": "object"
+      },
+      "CategoryList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CategoryList",
+        "type": "object"
+      },
+      "CategoryOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "track_count": {
+            "title": "Track Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "track_count"
+        ],
+        "title": "CategoryOut",
+        "type": "object"
+      },
+      "DeliverySpec": {
+        "additionalProperties": false,
+        "description": "Default: a signed, temporary download URL. \"put\": the worker PUTs the MP4 to a\npre-signed https URL on a host in MUSIC_DELIVERY_HOSTS (S3/R2/GCS style).",
+        "properties": {
+          "content_type": {
+            "const": "video/mp4",
+            "default": "video/mp4",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "type": {
+            "default": "signed_url",
+            "enum": [
+              "signed_url",
+              "put"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "DeliverySpec",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JobAccepted": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "job": {
+            "$ref": "#/components/schemas/app__schemas__music__JobOut"
+          }
+        },
+        "required": [
+          "job",
+          "created"
+        ],
+        "title": "JobAccepted",
+        "type": "object"
+      },
+      "LicenceEvidenceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "document_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Url"
+          },
+          "evidence_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sha256"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "rights_confirmed_by": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Confirmed By"
+          }
+        },
+        "title": "LicenceEvidenceIn",
+        "type": "object"
+      },
+      "LicenceOut": {
+        "properties": {
+          "attribution_required": {
+            "title": "Attribution Required",
+            "type": "boolean"
+          },
+          "attribution_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Text"
+          },
+          "commercial_use": {
+            "title": "Commercial Use",
+            "type": "boolean"
+          },
+          "eligible_for_commercial_use": {
+            "title": "Eligible For Commercial Use",
+            "type": "boolean"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "status",
+          "commercial_use",
+          "attribution_required",
+          "attribution_text",
+          "expires_at",
+          "evidence",
+          "eligible_for_commercial_use",
+          "problems"
+        ],
+        "title": "LicenceOut",
+        "type": "object"
+      },
+      "MediaInput": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "url": {
+            "maxLength": 2048,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "MediaInput",
+        "type": "object"
+      },
+      "MusicSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "fade_in_seconds": {
+            "default": 0.5,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fade In Seconds",
+            "type": "number"
+          },
+          "fade_out_seconds": {
+            "default": 1.0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fade Out Seconds",
+            "type": "number"
+          },
+          "loop": {
+            "default": true,
+            "title": "Loop",
+            "type": "boolean"
+          },
+          "mix_with_source": {
+            "default": false,
+            "title": "Mix With Source",
+            "type": "boolean"
+          },
+          "source_volume": {
+            "default": 1.0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Source Volume",
+            "type": "number"
+          },
+          "start_seconds": {
+            "anyOf": [
+              {
+                "maximum": 7200.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Seconds"
+          },
+          "track_id": {
+            "format": "uuid",
+            "title": "Track Id",
+            "type": "string"
+          },
+          "volume": {
+            "default": 1.0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "type": "number"
+          }
+        },
+        "required": [
+          "track_id"
+        ],
+        "title": "MusicSpec",
+        "type": "object"
+      },
+      "OutputSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_bitrate_kbps": {
+            "default": 128,
+            "maximum": 128.0,
+            "minimum": 32.0,
+            "title": "Audio Bitrate Kbps",
+            "type": "integer"
+          },
+          "background": {
+            "default": "black",
+            "pattern": "^(black|white|#[0-9a-fA-F]{6})$",
+            "title": "Background",
+            "type": "string"
+          },
+          "crf": {
+            "default": 23,
+            "maximum": 35.0,
+            "minimum": 16.0,
+            "title": "Crf",
+            "type": "integer"
+          },
+          "duration_seconds": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 600.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "fit": {
+            "default": "cover",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "fps": {
+            "default": 30,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "height": {
+            "default": 1920,
+            "maximum": 3840.0,
+            "minimum": 160.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "preset": {
+            "default": "veryfast",
+            "enum": [
+              "ultrafast",
+              "veryfast",
+              "faster",
+              "fast",
+              "medium"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "width": {
+            "default": 1080,
+            "maximum": 3840.0,
+            "minimum": 160.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "title": "OutputSpec",
+        "type": "object"
+      },
+      "ProbeOut": {
+        "properties": {
+          "audio_bitrate_kbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Bitrate Kbps"
+          },
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "audio_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Profile"
+          },
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "faststart": {
+            "title": "Faststart",
+            "type": "boolean"
+          },
+          "format_name": {
+            "title": "Format Name",
+            "type": "string"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "pix_fmt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pix Fmt"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "duration_seconds",
+          "width",
+          "height",
+          "fps",
+          "video_codec",
+          "pix_fmt",
+          "audio_codec",
+          "audio_profile",
+          "sample_rate",
+          "audio_bitrate_kbps",
+          "format_name",
+          "faststart"
+        ],
+        "title": "ProbeOut",
+        "type": "object"
+      },
+      "RecommendIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_tone": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Tone"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 2200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Categories",
+            "type": "array"
+          },
+          "commercial_only": {
+            "default": true,
+            "title": "Commercial Only",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "exclude_recent": {
+            "default": true,
+            "title": "Exclude Recent",
+            "type": "boolean"
+          },
+          "instrumental_only": {
+            "default": true,
+            "title": "Instrumental Only",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mood"
+          },
+          "previously_used": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Previously Used",
+            "type": "array"
+          },
+          "product_category": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Category"
+          },
+          "target_duration_seconds": {
+            "default": 10.0,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Target Duration Seconds",
+            "type": "number"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "use_ai": {
+            "default": false,
+            "title": "Use Ai",
+            "type": "boolean"
+          }
+        },
+        "title": "RecommendIn",
+        "type": "object"
+      },
+      "RecommendOut": {
+        "properties": {
+          "excluded_recent": {
+            "title": "Excluded Recent",
+            "type": "integer"
+          },
+          "inferred_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inferred Categories",
+            "type": "array"
+          },
+          "inferred_moods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inferred Moods",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "strategy": {
+            "enum": [
+              "deterministic",
+              "deterministic+ai"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "inferred_categories",
+          "inferred_moods",
+          "strategy",
+          "excluded_recent"
+        ],
+        "title": "RecommendOut",
+        "type": "object"
+      },
+      "RecommendationOut": {
+        "properties": {
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/Segment"
+          },
+          "track": {
+            "$ref": "#/components/schemas/TrackOut"
+          }
+        },
+        "required": [
+          "rank",
+          "score",
+          "track",
+          "segment",
+          "reasons"
+        ],
+        "title": "RecommendationOut",
+        "type": "object"
+      },
+      "RenderIn": {
+        "additionalProperties": false,
+        "properties": {
+          "commercial": {
+            "default": true,
+            "title": "Commercial",
+            "type": "boolean"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliverySpec"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "idempotency_key": {
+            "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/MediaInput"
+            },
+            "maxItems": 100,
+            "title": "Images",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "image",
+              "slideshow",
+              "video"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MusicSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output": {
+            "$ref": "#/components/schemas/OutputSpec"
+          },
+          "video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "mode"
+        ],
+        "title": "RenderIn",
+        "type": "object"
+      },
+      "RenderOutputOut": {
+        "properties": {
+          "probe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProbeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "url_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Expires At"
+          }
+        },
+        "required": [
+          "url",
+          "url_expires_at",
+          "size_bytes",
+          "sha256",
+          "probe"
+        ],
+        "title": "RenderOutputOut",
+        "type": "object"
+      },
+      "Segment": {
+        "properties": {
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "end_ms": {
+            "minimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          },
+          "start_ms": {
+            "minimum": 0.0,
+            "title": "Start Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_ms",
+          "end_ms",
+          "duration_ms",
+          "score",
+          "label"
+        ],
+        "title": "Segment",
+        "type": "object"
+      },
+      "StatsOut": {
+        "properties": {
+          "renders": {
+            "additionalProperties": true,
+            "title": "Renders",
+            "type": "object"
+          },
+          "scope": {
+            "enum": [
+              "client",
+              "global"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage"
+          },
+          "tracks": {
+            "additionalProperties": true,
+            "title": "Tracks",
+            "type": "object"
+          },
+          "usage": {
+            "additionalProperties": true,
+            "title": "Usage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "scope",
+          "tracks",
+          "renders",
+          "usage",
+          "storage"
+        ],
+        "title": "StatsOut",
+        "type": "object"
+      },
+      "TrackImportIn": {
+        "additionalProperties": false,
+        "description": "Admin-managed import: a file an administrator placed in DATA_ROOT/music/inbox, or an\nhttps URL on a host in MUSIC_IMPORT_HOSTS. Exactly one of the two.",
+        "properties": {
+          "inbox_file": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbox File"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/TrackMetadataIn"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "metadata"
+        ],
+        "title": "TrackImportIn",
+        "type": "object"
+      },
+      "TrackIngestOut": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "track": {
+            "$ref": "#/components/schemas/TrackOut"
+          }
+        },
+        "required": [
+          "track",
+          "created"
+        ],
+        "title": "TrackIngestOut",
+        "type": "object"
+      },
+      "TrackMetadataIn": {
+        "additionalProperties": false,
+        "description": "Metadata an admin or client supplies when uploading or importing a track.",
+        "properties": {
+          "artist": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Artist",
+            "type": "string"
+          },
+          "attribution_required": {
+            "default": true,
+            "title": "Attribution Required",
+            "type": "boolean"
+          },
+          "attribution_text": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Text"
+          },
+          "bpm": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 20.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpm"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Categories",
+            "type": "array"
+          },
+          "commercial_use": {
+            "default": false,
+            "title": "Commercial Use",
+            "type": "boolean"
+          },
+          "energy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy"
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genre"
+          },
+          "instrumental": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumental"
+          },
+          "licence_evidence": {
+            "$ref": "#/components/schemas/LicenceEvidenceIn"
+          },
+          "licence_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Expires At"
+          },
+          "licence_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Name"
+          },
+          "licence_status": {
+            "default": "unknown",
+            "enum": [
+              "allowed",
+              "prohibited",
+              "unknown"
+            ],
+            "title": "Licence Status",
+            "type": "string"
+          },
+          "licence_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Url"
+          },
+          "moods": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Moods",
+            "type": "array"
+          },
+          "provider": {
+            "default": "manual",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_track_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Track Id"
+          },
+          "rights_confirmed": {
+            "default": false,
+            "title": "Rights Confirmed",
+            "type": "boolean"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shared",
+                  "private"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "required": [
+          "title",
+          "artist"
+        ],
+        "title": "TrackMetadataIn",
+        "type": "object"
+      },
+      "TrackOut": {
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "audio_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Format"
+          },
+          "bitrate_kbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bitrate Kbps"
+          },
+          "bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpm"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "energy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy"
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genre"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instrumental": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumental"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "licence": {
+            "$ref": "#/components/schemas/LicenceOut"
+          },
+          "loudness_db": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loudness Db"
+          },
+          "moods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Moods",
+            "type": "array"
+          },
+          "owned_by_you": {
+            "title": "Owned By You",
+            "type": "boolean"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Track Id"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "usage_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Count"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          },
+          "waveform": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waveform"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "artist",
+          "provider",
+          "provider_track_id",
+          "source_url",
+          "licence",
+          "instrumental",
+          "genre",
+          "moods",
+          "categories",
+          "tags",
+          "bpm",
+          "energy",
+          "loudness_db",
+          "duration_ms",
+          "audio_format",
+          "codec",
+          "bitrate_kbps",
+          "sample_rate",
+          "channels",
+          "size_bytes",
+          "sha256",
+          "segments",
+          "status",
+          "status_reason",
+          "visibility",
+          "owned_by_you",
+          "preview_url",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TrackOut",
+        "type": "object"
+      },
+      "TrackPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrackOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "TrackPage",
+        "type": "object"
+      },
+      "TrackUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artist"
+          },
+          "attribution_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Required"
+          },
+          "attribution_text": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Text"
+          },
+          "bpm": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 20.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpm"
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "commercial_use": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commercial Use"
+          },
+          "energy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy"
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genre"
+          },
+          "instrumental": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrumental"
+          },
+          "licence_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LicenceEvidenceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licence_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Expires At"
+          },
+          "licence_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Name"
+          },
+          "licence_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "prohibited",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Status"
+          },
+          "licence_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Url"
+          },
+          "moods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moods"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ready",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shared",
+                  "private"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "title": "TrackUpdateIn",
+        "type": "object"
+      },
+      "UsageIn": {
+        "additionalProperties": false,
+        "description": "Optional: record that a track was used outside a render (e.g. picked manually).",
+        "properties": {
+          "context": {
+            "const": "selected",
+            "default": "selected",
+            "title": "Context",
+            "type": "string"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          }
+        },
+        "title": "UsageIn",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "app__schemas__music__HealthOut": {
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "queue": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Queue",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "storage": {
+            "additionalProperties": true,
+            "title": "Storage",
+            "type": "object"
+          },
+          "worker": {
+            "additionalProperties": true,
+            "title": "Worker",
+            "type": "object"
+          }
+        },
+        "required": [
+          "status",
+          "enabled",
+          "database",
+          "storage",
+          "worker",
+          "queue"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "app__schemas__music__JobOut": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "cancel_requested": {
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivery": {
+            "additionalProperties": true,
+            "title": "Delivery",
+            "type": "object"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderOutputOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "progress",
+          "attempts",
+          "max_attempts",
+          "cancel_requested",
+          "mode",
+          "track_id",
+          "error_code",
+          "error",
+          "output",
+          "delivery",
+          "external_ref",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "expires_at"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "musicApiKey": {
+        "description": "A music API key (`amk_...`) issued by an Aureon administrator, or an Aureon orchestrator token carrying music:* scopes. Each operation's description names the scope it needs; missing scope is 403 `insufficient_scope`.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Licensed music library, recommendations and CPU FFmpeg renders for external applications. See docs/46-music.md and docs/47-aquakart-music-integration.md.",
+    "title": "Aureon Music API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/music/categories": {
+      "get": {
+        "operationId": "categories_api_v1_music_categories_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Categories",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": [
+            "id",
+            "label",
+            "track_count"
+          ],
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "list",
+          "label": "Categories",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": "label"
+        }
+      }
+    },
+    "/api/v1/music/health": {
+      "get": {
+        "operationId": "health_api_v1_music_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__schemas__music__HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Health",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "detail",
+          "label": "Health",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/jobs/{job_id}": {
+      "delete": {
+        "description": "Queued: cancelled. Running: cancel requested. Finished: output removed (expired).",
+        "operationId": "cancel_job_api_v1_music_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__schemas__music__JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Cancel Job",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "action",
+          "label": "Cancel job",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      },
+      "get": {
+        "operationId": "get_job_api_v1_music_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__schemas__music__JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Get Job",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "detail",
+          "label": "Get job",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/recommend": {
+      "post": {
+        "operationId": "recommend_tracks_api_v1_music_recommend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Recommend Tracks",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": [
+            "rank",
+            "score",
+            "reasons"
+          ],
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "form",
+          "label": "Recommend tracks",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/render": {
+      "post": {
+        "operationId": "submit_render_api_v1_music_render_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "replay of an earlier submission (created: false)"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Submit Render",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "form",
+          "label": "Submit render",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/renders/{job_id}/file": {
+      "get": {
+        "description": "The rendered MP4, for whoever holds an unexpired signed URL (no API key).",
+        "operationId": "download_render_api_v1_music_renders__job_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exp",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Exp",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 16,
+              "title": "Sig",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [],
+        "summary": "Download Render",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "detail",
+          "label": "Download render",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/stats": {
+      "get": {
+        "operationId": "stats_api_v1_music_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Stats",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "detail",
+          "label": "Stats",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/tracks": {
+      "get": {
+        "operationId": "list_tracks_api_v1_music_tracks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mood",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mood"
+            }
+          },
+          {
+            "in": "query",
+            "name": "genre",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Genre"
+            }
+          },
+          {
+            "in": "query",
+            "name": "instrumental",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Instrumental"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commercial_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Commercial Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_duration_s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Duration S"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_duration_s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Duration S"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_bpm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Bpm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_bpm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Bpm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_energy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Energy"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_energy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Energy"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "created",
+              "pattern": "^(created|title|duration|bpm|energy|usage)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "pattern": "^(asc|desc)$",
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "List Tracks",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": [
+            "id",
+            "title",
+            "artist",
+            "provider",
+            "provider_track_id",
+            "source_url"
+          ],
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "list",
+          "label": "List tracks",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": "title"
+        }
+      }
+    },
+    "/api/v1/music/tracks/import": {
+      "post": {
+        "description": "An inbox file (admins only) or an https URL on a MUSIC_IMPORT_HOSTS host.",
+        "operationId": "import_track_api_v1_music_tracks_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the same audio already exists (created: false)"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackIngestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Import Track",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "form",
+          "label": "Import track",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/tracks/upload": {
+      "post": {
+        "description": "Multipart: `file` (the audio) and `metadata` (JSON, TrackMetadataIn).",
+        "operationId": "upload_track_api_v1_music_tracks_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_track_api_v1_music_tracks_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the same audio already exists (created: false)"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackIngestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Upload Track",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "form",
+          "label": "Upload track",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/tracks/{track_id}": {
+      "delete": {
+        "description": "Archive (files kept); `purge=true` (admins) deletes the row, master and preview.",
+        "operationId": "delete_track_api_v1_music_tracks__track_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "purge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Purge",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Delete Track",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "action",
+          "label": "Delete track",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      },
+      "get": {
+        "operationId": "get_track_api_v1_music_tracks__track_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Get Track",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "detail",
+          "label": "Get track",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": "title"
+        }
+      },
+      "patch": {
+        "operationId": "update_track_api_v1_music_tracks__track_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Update Track",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": "id",
+          "kind": "form",
+          "label": "Update track",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": "title"
+        }
+      }
+    },
+    "/api/v1/music/tracks/{track_id}/preview": {
+      "get": {
+        "description": "The low-bitrate MP3 preview (never the master), with HTTP Range.",
+        "operationId": "preview_api_v1_music_tracks__track_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Preview",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "detail",
+          "label": "Preview",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    },
+    "/api/v1/music/tracks/{track_id}/usage": {
+      "post": {
+        "description": "Record a manual pick (e.g. Aquakart chose a track without a render): feeds the\n\"recently used\" rule of recommendations.",
+        "operationId": "record_usage_api_v1_music_tracks__track_id__usage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "musicApiKey": []
+          }
+        ],
+        "summary": "Record Usage",
+        "tags": [
+          "music"
+        ],
+        "x-ui": {
+          "columns": null,
+          "danger": "hidden",
+          "danger_reason": "music machine API (API keys)",
+          "group": "media",
+          "icon": "music",
+          "id_field": null,
+          "kind": "form",
+          "label": "Record usage",
+          "module": "music",
+          "order": 47,
+          "roles": [
+            "public",
+            "user",
+            "admin"
+          ],
+          "title_field": null
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased: Aureon Music (library, recommendations, CPU rendering)
+
+- Centralized licensed music library and media renderer for external applications
+  ([docs/46-music.md](docs/46-music.md)); Aquakart is the first consumer
+  ([docs/47-aquakart-music-integration.md](docs/47-aquakart-music-integration.md)).
+- New schema `music` (migration 0037: clients, hashed scoped API keys, tracks, usage, render
+  jobs). No existing table changed; downgrade refuses while tracks or jobs exist.
+  `deploy/sql/roles.sql` now grants the app role on `music`: re-run it after migrating.
+- API `/api/v1/music`: health, tracks (list/filter/paginate, get, Range preview, upload,
+  admin-managed import, patch, archive/purge, usage), categories, deterministic recommendations
+  (optional Claude re-rank, off by default), asynchronous renders with idempotency, status,
+  cancellation and short-lived HMAC-signed download URLs (or PUT delivery), stats. Admin routes
+  `/api/v1/music/admin/*` (session + CSRF) manage clients and keys. Every write is audited.
+- Providers: Pixabay, Mixkit (admin-managed import with recorded licence evidence; no
+  automated downloads), manual licensed uploads; one entry adds a future provider. SHA-256
+  deduplication. Commercial use is refused unless the licence record says so with evidence.
+- New opt-in `music-worker` (compose profile `music`, Dockerfile stage `music` with FFmpeg):
+  validation, BPM/energy/waveform/segment analysis, previews, sandboxed FFmpeg renders
+  (rlimits, protocol and demuxer whitelists), retries, timeouts, leases, cleanup of temporary
+  renders (never the library), storage capacity guards. SSRF-guarded input fetch.
+- No licensed tracks are included: the library starts empty until an administrator imports them.
+
 ## Unreleased: Live market (quotes, live candles, movers, WebSocket)
 
 - Real-time NSE/BSE data on the existing single Dhan feed ([docs/38-live-market.md](docs/38-live-market.md)).

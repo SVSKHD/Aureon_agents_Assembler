@@ -1,0 +1,205 @@
+### Aureon Music API: example requests (docs/46-music.md, docs/47-aquakart-music-integration.md)
+### For the VS Code REST Client / JetBrains HTTP client. Placeholders only: never commit a real key.
+### Drop the two CF-Access headers when Cloudflare Access does not protect the host.
+
+@base = https://api.spasta.online/api/v1/music
+@key = amk_xxxxxxxx_REPLACE_WITH_THE_ISSUED_KEY
+@cfId = REPLACE_WITH_CF_SERVICE_TOKEN_ID.access
+@cfSecret = REPLACE_WITH_CF_SERVICE_TOKEN_SECRET
+@trackId = 00000000-0000-0000-0000-000000000000
+@jobId = 00000000-0000-0000-0000-000000000000
+
+### Health (music:read)
+GET {{base}}/health
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### Categories with track counts (music:read)
+GET {{base}}/categories
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### List tracks: filters and pagination (music:read)
+GET {{base}}/tracks?category=nature-water&commercial_only=true&max_energy=0.6&sort=title&order=asc&page=1&page_size=20
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### One track with waveform and this client's usage (music:read)
+GET {{base}}/tracks/{{trackId}}
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### Preview MP3, first 64 KiB (music:preview)
+GET {{base}}/tracks/{{trackId}}/preview
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Range: bytes=0-65535
+
+### Recommend for a product post (music:recommend)
+POST {{base}}/recommend
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{
+  "title": "RO+UV water purifier",
+  "description": "7-stage purification with mineral cartridge for safe drinking water",
+  "product_category": "Water purifier",
+  "caption": "Clean water, calm mind.",
+  "brand_tone": "premium, calm, trustworthy",
+  "target_duration_seconds": 10,
+  "limit": 5
+}
+
+### Render: one image, 9:16, 10 s, with music (music:render). Replays return the same job.
+POST {{base}}/render
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+Idempotency-Key: aq-post-1234-v1
+
+{
+  "idempotency_key": "aq-post-1234-v1",
+  "mode": "image",
+  "images": [{"url": "https://cdn.example.com/products/1234.jpg"}],
+  "music": {"track_id": "{{trackId}}", "fade_in_seconds": 0.5, "fade_out_seconds": 1.5},
+  "output": {"width": 1080, "height": 1920, "fps": 30, "duration_seconds": 10},
+  "external_ref": "post-1234"
+}
+
+### Render: slideshow with per-image durations, delivered by PUT to a pre-signed URL
+POST {{base}}/render
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{
+  "idempotency_key": "aq-post-1235-v1",
+  "mode": "slideshow",
+  "images": [
+    {"url": "https://cdn.example.com/products/1235-a.jpg", "duration_seconds": 4},
+    {"url": "https://cdn.example.com/products/1235-b.jpg", "duration_seconds": 4},
+    {"url": "https://cdn.example.com/products/1235-c.jpg"}
+  ],
+  "music": {"track_id": "{{trackId}}"},
+  "output": {"duration_seconds": 12, "fit": "contain", "background": "#ffffff"},
+  "delivery": {"type": "put", "url": "https://uploads.example.com/renders/1235.mp4?X-Signature=REPLACE", "content_type": "video/mp4"},
+  "external_ref": "post-1235"
+}
+
+### Render: a product video with music mixed under its own sound
+POST {{base}}/render
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{
+  "idempotency_key": "aq-video-0042-v1",
+  "mode": "video",
+  "video": {"url": "https://cdn.example.com/videos/0042.mp4"},
+  "music": {"track_id": "{{trackId}}", "mix_with_source": true, "volume": 0.6, "source_volume": 1.0},
+  "output": {"duration_seconds": 15}
+}
+
+### Silent render (no music, no audio stream)
+POST {{base}}/render
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{
+  "idempotency_key": "aq-silent-0001",
+  "mode": "image",
+  "images": [{"url": "https://cdn.example.com/products/1234.jpg"}],
+  "output": {"duration_seconds": 6}
+}
+
+### Job status: poll with backoff; output.url is the signed download link (music:render)
+GET {{base}}/jobs/{{jobId}}
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### Download: paste output.url from the job (no API key needed; CF headers while Access is on)
+GET https://api.spasta.online/api/v1/music/renders/{{jobId}}/file?exp=REPLACE&sig=REPLACE
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Range: bytes=0-1048575
+
+### Cancel a queued/running job, or remove a finished output (music:render)
+DELETE {{base}}/jobs/{{jobId}}
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### Record a manual pick (feeds "recently used") (music:render)
+POST {{base}}/tracks/{{trackId}}/usage
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{"context": "selected", "external_ref": "post-1236"}
+
+### This client's stats (music:read)
+GET {{base}}/stats
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+
+### --- Administration (Aureon admin key with music:upload / music:admin) ---
+
+### Upload a licensed track (multipart: file + metadata JSON)
+POST {{base}}/tracks/upload
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: multipart/form-data; boundary=AureonBoundary
+
+--AureonBoundary
+Content-Disposition: form-data; name="metadata"
+
+{"title": "EXAMPLE Calm Water", "artist": "EXAMPLE Composer", "provider": "manual", "licence_name": "EXAMPLE agreement", "licence_status": "allowed", "commercial_use": true, "rights_confirmed": true, "licence_evidence": {"reference": "EXAMPLE-CONTRACT-0001", "captured_at": "2026-12-01T00:00:00Z"}, "instrumental": true, "categories": ["nature-water", "ambient"], "moods": ["calm"]}
+--AureonBoundary
+Content-Disposition: form-data; name="file"; filename="track.mp3"
+Content-Type: audio/mpeg
+
+< ./track.mp3
+--AureonBoundary--
+
+### Import a file an administrator placed in DATA_ROOT/music/inbox (music:admin)
+POST {{base}}/tracks/import
+Authorization: Bearer {{key}}
+CF-Access-Client-Id: {{cfId}}
+CF-Access-Client-Secret: {{cfSecret}}
+Content-Type: application/json
+
+{
+  "inbox_file": "EXAMPLE-placeholder-track-one.mp3",
+  "metadata": {
+    "title": "EXAMPLE Placeholder Track One",
+    "artist": "EXAMPLE Placeholder Artist",
+    "provider": "pixabay",
+    "licence_status": "allowed",
+    "commercial_use": true,
+    "attribution_required": false,
+    "licence_evidence": {"document_url": "https://pixabay.com/service/license-summary/", "captured_at": "2026-12-01T00:00:00Z", "reference": "EXAMPLE-receipt-0001"},
+    "instrumental": true,
+    "categories": ["luxury", "ambient"]
+  }
+}
+
+### Client and key management uses the Aureon admin session (cookie + x-csrf-token), e.g.
+### POST https://api.spasta.online/api/v1/music/admin/clients
+### {"slug": "aquakart", "name": "Aquakart", "scopes": ["music:read", "music:preview", "music:recommend", "music:render"]}
+### POST https://api.spasta.online/api/v1/music/admin/clients/<client_id>/keys   {"name": "prod", "expires_in_days": 365}
