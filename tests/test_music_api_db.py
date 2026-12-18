@@ -8,6 +8,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -159,6 +160,63 @@ async def test_admin_creates_a_key_once_and_lists_only_prefixes(env: Env) -> Non
     )
     assert {r[0] for r in rows} >= {"music_client_created", "music_key_created"}
     assert all(key not in r[1] for r in rows)
+
+
+async def test_admin_regenerates_a_key_and_lists_only_active_ones(env: Env) -> None:
+    cid, old_key = await make_client(env, "aquakart", ["music:read", "music:render"])
+    keys = (await env.get("admin", f"{ADMIN}/clients/{cid}/keys")).json()["items"]
+    old = keys[0]
+    assert old["active"] is True
+    url = f"{ADMIN}/clients/{cid}/keys/{old['id']}/regenerate"
+    # Admins only.
+    assert (await env.send("a", "POST", url)).status_code == 403
+    r = await env.send("admin", "POST", url)
+    assert r.status_code == 201, r.text
+    assert r.headers["cache-control"] == "no-store"
+    created = r.json()
+    new_key, new = created["api_key"], created["key"]
+    assert new_key != old_key and new_key.startswith(new["prefix"] + "_")
+    assert new["name"] == old["name"] and new["scopes"] == old["scopes"]
+    assert new["id"] != old["id"] and new["active"] is True
+    # Same 365-day lifetime as the key it replaces.
+    lifetime = datetime.fromisoformat(new["expires_at"]) - datetime.fromisoformat(new["created_at"])
+    assert abs(lifetime - timedelta(days=365)) < timedelta(minutes=1)
+    # The old key stops working at once; the new one works.
+    async with anon(env) as c:
+        assert (await c.get(f"{API}/categories", headers=_bearer(old_key))).status_code == 401
+        assert (await c.get(f"{API}/categories", headers=_bearer(new_key))).status_code == 200
+    # A revoked key cannot be regenerated again.
+    r = await env.send("admin", "POST", url)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "key_revoked"
+    # ?active=true hides revoked keys; the full list shows both.
+    every = (await env.get("admin", f"{ADMIN}/clients/{cid}/keys")).json()["items"]
+    assert {k["id"]: k["active"] for k in every} == {old["id"]: False, new["id"]: True}
+    live = (await env.get("admin", f"{ADMIN}/clients/{cid}/keys?active=true")).json()["items"]
+    assert [k["id"] for k in live] == [new["id"]]
+    # An explicit lifetime wins; a key of another client is 404.
+    r = await env.send(
+        "admin",
+        "POST",
+        f"{ADMIN}/clients/{cid}/keys/{new['id']}/regenerate",
+        json={"expires_in_days": 30},
+    )
+    assert r.status_code == 201, r.text
+    third = r.json()["key"]
+    lifetime = datetime.fromisoformat(third["expires_at"]) - datetime.fromisoformat(
+        third["created_at"]
+    )
+    assert abs(lifetime - timedelta(days=30)) < timedelta(minutes=1)
+    other, _ = await make_client(env, "other", ["music:read"])
+    r = await env.send("admin", "POST", f"{ADMIN}/clients/{other}/keys/{third['id']}/regenerate")
+    assert r.status_code == 404
+    # Audited with prefixes only, never a key.
+    rows = await env.sql(
+        "SELECT details::text FROM audit.audit_events WHERE event_type = 'music_key_regenerated'"
+    )
+    assert len(rows) == 2
+    for (details,) in rows:
+        assert old_key not in details and new_key not in details
+        assert "replaced_key_prefix" in details
 
 
 # --- authentication ------------------------------------------------------------------------

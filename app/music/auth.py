@@ -42,7 +42,7 @@ from app.music.contracts import MusicError, Viewer
 from app.music.scopes import ALL_SCOPES
 from app.orchestrator import tokens
 from app.orchestrator.identity import Identity, verify_bearer
-from app.schemas.music import ClientCreateIn, ClientUpdateIn, KeyCreateIn
+from app.schemas.music import ClientCreateIn, ClientUpdateIn, KeyCreateIn, KeyRegenerateIn
 from app.services.audit import ClientInfo, record
 
 log = get_logger(__name__)
@@ -389,3 +389,38 @@ async def revoke_key(db: AsyncSession, key: MusicApiKey) -> MusicApiKey:
         key.revoked_at = datetime.now(UTC)
         await db.flush()
     return key
+
+
+def key_is_active(key: MusicApiKey, now: datetime | None = None) -> bool:
+    now = now or datetime.now(UTC)
+    return key.revoked_at is None and (key.expires_at is None or key.expires_at > now)
+
+
+async def regenerate_key(
+    db: AsyncSession,
+    client: MusicClient,
+    old: MusicApiKey,
+    body: KeyRegenerateIn,
+    user_id: uuid.UUID | None,
+) -> tuple[MusicApiKey, str]:
+    """Replace `old` with a new key of the same name and scopes, then revoke `old`.
+
+    Scopes the client no longer holds are dropped (422 if none are left). The replacement
+    lives `body.expires_in_days` from now, else as long as the old key was issued for.
+    """
+    if old.revoked_at is not None:
+        raise MusicError("key_revoked", "a revoked key cannot be regenerated", 409)
+    scopes = sorted(set(old.scopes) & set(client.scopes))
+    if not scopes:
+        raise MusicError("no_scopes", "the client no longer grants any of this key's scopes", 422)
+    days = body.expires_in_days
+    if days is None:
+        days = 365
+        if old.expires_at is not None:
+            lived = (old.expires_at - old.created_at).days
+            days = min(max(lived, 1), 3650)
+    new, plaintext = await create_key(
+        db, client, KeyCreateIn(name=old.name, scopes=scopes, expires_in_days=days), user_id
+    )
+    await revoke_key(db, old)
+    return new, plaintext

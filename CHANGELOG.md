@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: Music API key regeneration
+
+- `POST /api/v1/music/admin/clients/{id}/keys/{key_id}/regenerate`: a replacement key with the same
+  name and scopes (plaintext once, `no-store`), the old key revoked in the same commit; audited as
+  `music_key_regenerated` with prefixes only. `GET .../keys?active=true` lists usable keys only, and
+  `KeyOut.active` says whether a key authenticates now. No migration.
+
 ## Unreleased: Aureon Music (library, recommendations, CPU rendering)
 
 - Centralized licensed music library and media renderer for external applications

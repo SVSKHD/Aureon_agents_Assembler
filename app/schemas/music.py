@@ -525,6 +525,13 @@ class KeyOut(BaseModel):
     revoked_at: datetime | None
     last_used_at: datetime | None
     created_at: datetime
+    # Neither revoked nor expired: the key authenticates right now.
+    active: bool = True
+
+
+class KeyRegenerateIn(_In):
+    # The replacement's lifetime from now; None keeps the old key's lifetime (365 if it had none).
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class KeyList(BaseModel):

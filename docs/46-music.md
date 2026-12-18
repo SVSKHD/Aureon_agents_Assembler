@@ -92,7 +92,7 @@ cannot block.
 
 ### Audit events (`audit.audit_events`)
 
-`music_client_created`, `music_client_updated`, `music_key_created`, `music_key_revoked` (actor: the admin user),
+`music_client_created`, `music_client_updated`, `music_key_created`, `music_key_revoked`, `music_key_regenerated` (actor: the admin user),
 `music_track_uploaded`, `music_track_imported`, `music_track_updated`, `music_track_archived`, `music_track_purged`,
 `music_render_submitted`, `music_render_cancelled` (actor: the client slug and key prefix, or the token subject).
 A key is never written to the log or the audit trail, only its prefix. Worker outcomes are in the job row and the
@@ -130,9 +130,13 @@ Admin routes (`/api/v1/music/admin`, admin session + `x-csrf-token`):
 | `GET /clients` | — | 200 `{items: [ClientOut]}` | 401/403 |
 | `POST /clients` | `{slug, name, scopes, rate_limit_per_minute?, max_active_renders?}` | 201 `ClientOut` | 409 `client_exists`, 422 |
 | `PATCH /clients/{id}` | `{name?, scopes?, rate_limit_per_minute?, max_active_renders?, active?}` | 200 | 404 |
-| `GET /clients/{id}/keys` | — | 200 `{items: [KeyOut]}` (prefixes only) | 404 |
+| `GET /clients/{id}/keys?active=` | `active=true`: only keys that authenticate now | 200 `{items: [KeyOut]}` (prefixes only; `active` per key) | 404 |
 | `POST /clients/{id}/keys` | `{name, scopes?, expires_in_days?}` | 201 `{key, api_key}` (plaintext once, `no-store`) | 422 `scope_not_allowed` |
 | `DELETE /clients/{id}/keys/{key_id}` | — | 200 `KeyOut` with `revoked_at` | 404 |
+| `POST /clients/{id}/keys/{key_id}/regenerate` | `{expires_in_days?}` (default: the old key's lifetime) | 201 `{key, api_key}` (plaintext once, `no-store`); the old key is revoked in the same commit | 404, 409 `key_revoked`, 422 `no_scopes` |
+
+The dashboard manages all of this under Settings → Music API: create a client, issue a key (shown once,
+copy-to-clipboard, then dropped from memory), list active keys, revoke, regenerate.
 
 ## 4. Providers and licence rules
 

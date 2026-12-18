@@ -27,7 +27,23 @@ contract the Aquakart team implements against.
     AUREON_MUSIC_TIMEOUT_SECONDS=30
 
 Store the key and the CF secret in Aquakart's secret store. The key is shown once when it is issued; if it is lost, an
-Aureon admin issues a new one and revokes the old one.
+Aureon admin regenerates it (Settings → Music API → Regenerate), which revokes the old one at once.
+
+Issuing it (Aureon admin, dashboard Settings → Music API): client slug `aquakart`, name `Aquakart CRM`, scopes
+`music:read music:preview music:recommend music:render`; key `aquakart-music`, 365 days.
+
+Checking it without putting it in shell history, process lists or logs (the key file is `0600`, read by curl
+itself; only status codes are printed):
+
+    umask 077; printf 'Authorization: Bearer %s\n' "$(cat /path/to/secret)" > ~/.aureon-music.hdr
+    for p in health tracks; do
+      curl -s -o /dev/null -w "$p %{http_code}\n" -H @"$HOME/.aureon-music.hdr" \
+        -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" \
+        "https://api.spasta.online/api/v1/music/$p"
+    done
+    rm -f ~/.aureon-music.hdr
+
+Both should print `200`.
 
 ### Scopes Aquakart needs
 
