@@ -301,6 +301,7 @@ ADMIN = {
     ("GET", "/api/v1/music/admin/clients/{client_id}/keys"),
     ("POST", "/api/v1/music/admin/clients/{client_id}/keys"),
     ("DELETE", "/api/v1/music/admin/clients/{client_id}/keys/{key_id}"),
+    ("POST", "/api/v1/music/admin/clients/{client_id}/keys/{key_id}/regenerate"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}

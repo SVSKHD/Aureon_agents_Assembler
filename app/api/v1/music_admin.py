@@ -4,17 +4,22 @@
     PATCH     /api/v1/music/admin/clients/{client_id}
     GET/POST  /api/v1/music/admin/clients/{client_id}/keys
     DELETE    /api/v1/music/admin/clients/{client_id}/keys/{key_id}     revoke
+    POST      /api/v1/music/admin/clients/{client_id}/keys/{key_id}/regenerate
 
 Signed-in Aureon admins only (session cookie + CSRF). A new key is returned in plaintext exactly
-once, with Cache-Control: no-store; afterwards only its prefix is ever shown. A key's scopes
-must be within its client's (422). Every write is audited (music_client_*, music_key_*).
+once, with Cache-Control: no-store; afterwards only its prefix is ever shown. Regenerating
+issues a replacement with the same name and scopes and revokes the old key in one commit.
+`GET .../keys?active=true` lists only keys that authenticate now (neither revoked nor expired).
+A key's scopes must be within its client's (422). Every write is audited (music_client_*,
+music_key_*).
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +37,7 @@ from app.schemas.music import (
     KeyCreateIn,
     KeyList,
     KeyOut,
+    KeyRegenerateIn,
 )
 
 UI_MODULE = ui_module("music-admin", label="Music clients", group="admin", icon="key", order=47)
@@ -67,6 +73,7 @@ def key_out(k: MusicApiKey) -> KeyOut:
         revoked_at=k.revoked_at,
         last_used_at=k.last_used_at,
         created_at=k.created_at,
+        active=music_auth.key_is_active(k),
     )
 
 
@@ -130,16 +137,29 @@ async def update_client(
 
 
 @router.get("/clients/{client_id}/keys", response_model=KeyList)
-async def list_keys(client_id: uuid.UUID, current: AdminRequired, db: DbSession) -> KeyList:
+async def list_keys(
+    client_id: uuid.UUID,
+    current: AdminRequired,
+    db: DbSession,
+    active: bool | None = Query(default=None, description="true: only usable keys"),
+) -> KeyList:
     await _client(db, client_id)
-    rows = (
-        await db.scalars(
-            select(MusicApiKey)
-            .where(MusicApiKey.client_id == client_id)
-            .order_by(MusicApiKey.created_at.desc())
+    q = select(MusicApiKey).where(MusicApiKey.client_id == client_id)
+    if active:
+        now = datetime.now(UTC)
+        q = q.where(
+            MusicApiKey.revoked_at.is_(None),
+            (MusicApiKey.expires_at.is_(None)) | (MusicApiKey.expires_at > now),
         )
-    ).all()
+    rows = (await db.scalars(q.order_by(MusicApiKey.created_at.desc()))).all()
     return KeyList(items=[key_out(k) for k in rows])
+
+
+async def _key(db: AsyncSession, client: MusicClient, key_id: uuid.UUID) -> MusicApiKey:
+    key = await db.get(MusicApiKey, key_id)
+    if key is None or key.client_id != client.id:
+        raise HTTPException(404, detail={"code": "not_found", "message": "no such key"})
+    return key
 
 
 @router.post(
@@ -189,10 +209,7 @@ async def revoke_key(
     db: DbSession,
 ) -> KeyOut:
     client = await _client(db, client_id)
-    key = await db.get(MusicApiKey, key_id)
-    if key is None or key.client_id != client.id:
-        raise HTTPException(404, detail={"code": "not_found", "message": "no such key"})
-    key = await music_auth.revoke_key(db, key)
+    key = await music_auth.revoke_key(db, await _key(db, client, key_id))
     music_auth.audit(
         db,
         request,
@@ -206,3 +223,47 @@ async def revoke_key(
     )
     await db.commit()
     return key_out(key)
+
+
+@router.post(
+    "/clients/{client_id}/keys/{key_id}/regenerate",
+    response_model=KeyCreatedOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def regenerate_key(
+    client_id: uuid.UUID,
+    key_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    current: AdminRequired,
+    db: DbSession,
+    body: KeyRegenerateIn | None = None,
+) -> KeyCreatedOut:
+    """A replacement key (plaintext in this response only); the old key stops working now."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    client = await _client(db, client_id)
+    old = await _key(db, client, key_id)
+    try:
+        key, plaintext = await music_auth.regenerate_key(
+            db, client, old, body or KeyRegenerateIn(), current.user.id
+        )
+    except MusicError as exc:
+        raise _music_error(exc) from exc
+    music_auth.audit(
+        db,
+        request,
+        None,
+        "music_key_regenerated",
+        actor_user_id=current.user.id,
+        client=client.slug,
+        client_id=client.id,
+        key_id=key.id,
+        key_prefix=key.prefix,
+        replaced_key_id=old.id,
+        replaced_key_prefix=old.prefix,
+        scopes=sorted(key.scopes),
+        expires_at=key.expires_at,
+    )
+    await db.commit()
+    return KeyCreatedOut(key=key_out(key), api_key=plaintext)
