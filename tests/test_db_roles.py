@@ -366,4 +366,7 @@ def test_migrator_runs_migrations_and_grants_follow(cluster: Cluster, tmp_path: 
     env_app = {**os.environ, "DATABASE_URL": cluster.url("app"), "MIGRATIONS_DATABASE_URL": ""}
     r = subprocess.run([sys.executable, "-m", "alembic", "downgrade", "-1"], cwd=ROOT,
                        env=env_app, capture_output=True, text=True)  # fmt: skip
-    assert r.returncode != 0 and "must be owner" in r.stderr + r.stdout
+    out = r.stderr + r.stdout
+    # Refused either at the DDL ("must be owner") or, when the head migration's downgrade is a
+    # no-op (0038 keeps its grants), at the version table ("permission denied").
+    assert r.returncode != 0 and ("must be owner" in out or "permission denied" in out)

@@ -37,10 +37,13 @@ GitHub (merge)                 server (pulls; nothing pushes to it)
 2. `git fetch` + `git reset --hard origin/main`. Untracked server files (`.env`,
    `.env.migrate`, `compose.override.yaml`, `scripts/ops/ops.env`) are never touched; local
    edits to tracked files are stashed under a named stash first.
-3. `aureon-agentic:dev` (and `aureon-coding:dev`, `aureon-imaging:dev`) are tagged `:rollback`.
-   The profile workers are only built and updated when the server's `.env` names them in
-   `COMPOSE_PROFILES` (this server: `COMPOSE_PROFILES=coding,imaging`). Without it, they keep
-   running their old image after a deploy.
+3. `aureon-agentic:dev` (and `aureon-coding:dev`, `aureon-imaging:dev`, `aureon-music:dev`) are
+   tagged `:rollback`. The profile workers are only built and updated when the server's `.env`
+   names them in `COMPOSE_PROFILES` (this server: `COMPOSE_PROFILES=coding,imaging,dhan,music`).
+   Without it, they keep running their old image after a deploy (or, like `music-worker` before
+   2026-12-19, are never started at all). A profile worker that uses Postgres must also be
+   listed in the server's `compose.override.yaml` with the `spasta-db` network, or it cannot
+   resolve `private-ai-postgres-1` (`socket.gaierror: [Errno -3]`).
 4. `docker compose build`, `docker compose run --rm migrate` (upgrade, then it verifies the
    recorded revision is head), then `python -m app.workers.migrate --check` (read-only; exit 3
    = migrations pending, 4 = diverged: the database records a revision this build lacks).

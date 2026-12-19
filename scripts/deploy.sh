@@ -83,7 +83,7 @@ main() {
   # Keep the running images for rollback (each one that exists). Profile workers (coding,
   # imaging) are built and updated too when .env sets COMPOSE_PROFILES (docs/deploy-automation.md).
   local img
-  for img in aureon-agentic aureon-coding aureon-imaging; do
+  for img in aureon-agentic aureon-coding aureon-imaging aureon-music; do
     if docker image inspect "$img:dev" >/dev/null 2>&1; then
       docker tag "$img:dev" "$img:rollback"
     fi
@@ -117,7 +117,7 @@ main() {
   stage rolling_back running "to ${cur:0:12}"
   phase rollback_started
   git reset --quiet --hard "$cur"
-  for img in aureon-agentic aureon-coding aureon-imaging; do
+  for img in aureon-agentic aureon-coding aureon-imaging aureon-music; do
     if docker image inspect "$img:rollback" >/dev/null 2>&1; then
       docker tag "$img:rollback" "$img:dev"
     fi

@@ -334,12 +334,18 @@ suited to Aquakart (`nature-water`, `luxury`, `ambient`, `corporate`). **Importe
 
 1. Deploy the new API image as usual. Run migration **0037** through the `migrate` one-shot
    (`docker compose run --rm migrate`), which creates schema `music` and its five tables.
-2. `deploy/sql/roles.sql` now includes schema `music` in the application role's grants: **re-run it** (as the
-   Postgres superuser) after the migration, or the API cannot read the new tables.
+2. Migration **0038** grants schema `music` (and `orch`) to the existing app/readonly roles, so the API and the
+   worker can use the new tables right after `migrate`. `deploy/sql/roles.sql` lists `music` too; re-running it
+   (`scripts/ops/apply-db-roles.sh`) is still the way to reset ownership and grants. Symptom when grants are missing:
+   `permission denied for schema music`, the worker crash-loops and `/api/v1/music/admin/clients` answers 500.
 3. Set the `MUSIC_*` settings in `.env` (at least `MUSIC_PUBLIC_BASE_URL`, `MUSIC_FETCH_HOSTS`; optionally
    `MUSIC_DELIVERY_HOSTS`, `MUSIC_IMPORT_HOSTS`) and restart the API.
 4. Build and start the worker: `docker compose --profile music up -d --build music-worker`. It refuses to start
    without the `DATA_ROOT` marker file or working ffmpeg/ffprobe. Check `GET /api/v1/music/health` (worker `ok`).
+   On a server where Postgres sits on its own network (this one: `private-ai_spasta_internal`, joined through the
+   untracked `compose.override.yaml` as `spasta-db`), add `music-worker` to that override like the other DB
+   workers, or it cannot resolve the Postgres host (`socket.gaierror: [Errno -3]`). Add `music` to
+   `COMPOSE_PROFILES` in `.env` so the auto-deploy builds, updates and starts the worker (docs/deploy-automation.md).
 5. Reload nginx (the upload route has its own 61 MiB body limit in both vhost configs).
 6. As an admin, create the clients and keys (`POST /api/v1/music/admin/clients`, then `/keys`) and hand each key to
    its application's secret store.
