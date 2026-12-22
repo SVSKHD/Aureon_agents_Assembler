@@ -320,7 +320,12 @@ def check_eligible(
 ) -> list[str]:
     """Reasons this version may not execute for `permission` now ([] = eligible). Codes:
     `lifecycle_<state>`, `execution_mode_unavailable`, `permission_denied`, `approval_required`
-    (Phase 2 has no plugin approval flow, so it always refuses), `untrusted`."""
+    (Phase 2 has no plugin approval flow, so it always refuses), `untrusted`,
+    `trust_not_builtin`, `creation_method_not_builtin`.
+
+    Defense in depth: Phase 2 executes only built-in code in-process, so a `reviewed`
+    (imported/generated) or non-builtin-created version is refused even if its other fields
+    would allow it. Phase 3's sandbox is where those run."""
     reasons: list[str] = []
     if Lifecycle(row.lifecycle) not in EXECUTABLE_STATES:
         reasons.append(f"lifecycle_{row.lifecycle}")
@@ -332,6 +337,10 @@ def check_eligible(
         reasons.append("approval_required")
     if row.trust == Trust.untrusted.value:
         reasons.append("untrusted")
+    elif row.trust != Trust.builtin.value:
+        reasons.append("trust_not_builtin")
+    if row.creation_method != CreationMethod.builtin.value:
+        reasons.append("creation_method_not_builtin")
     return reasons
 
 

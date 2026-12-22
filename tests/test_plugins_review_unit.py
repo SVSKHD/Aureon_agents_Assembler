@@ -1,0 +1,101 @@
+"""Regression tests for the Phase 2 runtime review findings that need no database: the orch
+mapping of an unexpected plugin-step exception, redaction gaps (URL credentials, credential
+key words, U+0000), Phase 2 eligibility (builtin trust and creation method only)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.orchestrator import task_runner
+from app.orchestrator import tasks as rules
+from app.plugins import redact
+from app.plugins.contract import PermissionContext
+from app.plugins.registry import check_eligible
+
+# --- 1c. an exception from run_plugin_step is final -------------------------------------------
+
+
+async def test_unexpected_plugin_step_exception_is_a_final_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def boom(*a: Any, **k: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(task_runner, "run_plugin_step", boom)
+    claim: Any = SimpleNamespace(agent_id=task_runner.task_store.PLUGIN_AGENT_ID)
+    sm: Any = object()
+    out = await task_runner.run_action(claim, freefall=None, sm=sm, settings=None)
+    assert not out.ok and out.error_code == "plugin_internal_error"
+    assert out.error_code not in rules.TRANSIENT
+
+
+# --- 4. redaction gaps ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("profile", ["preview", "data"])
+def test_url_credentials_are_redacted_in_both_profiles(profile: Any) -> None:
+    text = "connect to postgresql://app:hunter2pass@db.internal:5432/main now"
+    out = redact.redact_text(text, profile)
+    assert "hunter2pass" not in out and "app:" not in out
+    assert "postgresql://" in out and "@db.internal:5432/main" in out
+    value = redact.redact({"note": "https://u:p4ssw0rd@example.com/x"}, profile=profile)
+    assert value == {"note": "https://[REDACTED]@example.com/x"}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["pwd", "db_pass", "passwd", "passcode", "dsn", "connection_string", "connectionString",
+     "private_key", "credential", "credentials"],
+)  # fmt: skip
+def test_preview_redacts_more_credential_keys(key: str) -> None:
+    assert redact.redact({key: "value-1234"}) == {key: redact.REDACTED}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["pwd", "passwd", "passcode", "dsn", "connection_string", "private_key", "credentials"],
+)
+def test_data_profile_redacts_credential_keys(key: str) -> None:
+    assert redact.redact({key: "value-1234"}, profile="data") == {key: redact.REDACTED}
+
+
+def test_data_profile_keeps_ordinary_keys() -> None:
+    value = {"passed": True, "pass_count": 3, "compass": "n", "sha256": "ab" * 32}
+    assert redact.redact(value, profile="data") == value
+
+
+def test_nul_helpers_and_previews() -> None:
+    v = {"a\x00": ["x\x00y", 1]}
+    assert redact.has_nul(v) and not redact.has_nul({"a": ["b"]})
+    assert redact.scrub_nul(v) == {"a\ufffd": ["x\ufffdy", 1]}
+    assert not redact.has_nul(redact.bounded_preview(v, 4096))
+    assert "\x00" not in redact.redact_text("a\x00b")
+
+
+# --- 8. Phase 2 executes builtin code only ----------------------------------------------------
+
+
+def _row(**kw: Any) -> Any:
+    base = dict(
+        lifecycle="active",
+        execution_mode="inproc",
+        permissions=[],
+        approval_required=False,
+        trust="builtin",
+        creation_method="builtin",
+    )
+    return SimpleNamespace(**{**base, **kw})
+
+
+def test_only_builtin_trust_and_creation_method_are_eligible() -> None:
+    perm = PermissionContext()
+    assert check_eligible(_row(), perm) == []
+    assert check_eligible(_row(trust="reviewed"), perm) == ["trust_not_builtin"]
+    assert check_eligible(_row(creation_method="imported"), perm) == ["creation_method_not_builtin"]
+    assert check_eligible(_row(trust="reviewed", creation_method="ai_generated"), perm) == [
+        "trust_not_builtin",
+        "creation_method_not_builtin",
+    ]

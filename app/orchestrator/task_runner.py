@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.models.orch import OrchStep
+from app.models.orch import OrchEvent, OrchStep
 from app.models.plugins import PluginExecution, PluginVersion
 from app.orchestrator import task_store
 from app.orchestrator.freefall.client import FreefallClient, FreefallError
@@ -86,7 +86,10 @@ async def run_action(
         try:
             return await run_plugin_step(claim, sm, settings)
         except Exception:  # never the message; the worker logs the class name only
-            return Outcome(ok=False, error_code="upstream_error")
+            # FINAL: only the executor's own retry-eligible result may produce the transient
+            # codes (it knows whether the plugin is retry-eligible and idempotent). Retrying
+            # an unexplained failure here would orphan one execution row per attempt.
+            return Outcome(ok=False, error_code=_FINAL_CODES[ErrorClass.internal_error])
     try:
         output = await asyncio.wait_for(_dispatch(claim, freefall), timeout=claim.timeout_seconds)
     except TimeoutError:
@@ -208,6 +211,24 @@ async def _owner_permission(
     )
 
 
+async def _finished_event_exists(
+    sm: async_sessionmaker[AsyncSession], claim: Claim, result: ExecutionResult
+) -> bool:
+    if result.replayed:
+        return False  # a replay is traced as such on this step
+    async with sm() as db:
+        found = await db.scalar(
+            select(OrchEvent.id)
+            .where(
+                OrchEvent.task_id == claim.task_id,
+                OrchEvent.execution_id == result.execution_id,
+                OrchEvent.event == "plugin_execution_finished",
+            )
+            .limit(1)
+        )
+    return found is not None
+
+
 async def run_plugin_step(
     claim: Claim, sm: async_sessionmaker[AsyncSession], settings: Settings | None
 ) -> Outcome:
@@ -302,8 +323,9 @@ async def run_plugin_step(
         result = await execute(
             sm, request, settings=settings, hooks=Hooks(started=started, finished=finished)
         )
-    if not finished_written:
-        # Replay or a refusal with no execution row: still leave the trace event.
+    if not finished_written and not await _finished_event_exists(sm, claim, result):
+        # Replay or a refusal with no execution row: still leave the trace event. (A late
+        # finish of an execution recovery already closed has its event: no second one.)
         async with sm() as db:
             await task_store.record_event(
                 db,

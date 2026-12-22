@@ -17,7 +17,12 @@
 7. output validation, output size limit, artifact drafts -> ai.artifacts (side_effect=artifact),
 8. the row is finished in one transaction with status, bounded/redacted output, digest,
    error class/code/safe message, retry eligibility, side effects, resource use and the AI
-   calls recorded against this execution id (`python_only = ai_calls == 0`).
+   calls recorded against this execution id (`python_only = ai_calls == 0`, the at-finish
+   snapshot; analytics recompute it from ai.usage). Only a row still `running` is finished:
+   if recovery closed it meanwhile, the late result is discarded (nothing persisted, no
+   finished hook) and recovery's verdict is returned. Output holding U+0000 (unstorable in
+   Postgres) fails as invalid_output/unstorable_output. If the finish transaction itself
+   fails, a fresh session closes the row as failed/internal_error/finish_failed.
 
 Exception text is never stored: only class names and PluginError codes/messages (which the
 contract requires to be data-free).
@@ -40,12 +45,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.attribution import ai_usage_for
 from app.core.config import Settings
+from app.core.logging import get_logger
 from app.models.ai import Artifact, ArtifactVersion, Usage
 from app.models.orch import OrchTask
 from app.models.plugins import PluginExecution, PluginVersion
@@ -63,8 +69,18 @@ from app.plugins.contract import (
     SideEffect,
     source_checksum,
 )
-from app.plugins.redact import bounded_preview, digest, json_bytes, redact
+from app.plugins.redact import (
+    bounded_preview,
+    digest,
+    has_nul,
+    json_bytes,
+    redact,
+    redact_text,
+    scrub_nul,
+)
 from app.plugins.registry import check_eligible
+
+log = get_logger(__name__)
 
 # Defaults when no Settings are passed (the same values as app/core/config.py).
 DEFAULT_PREVIEW_BYTES = 4096
@@ -129,6 +145,13 @@ class _Failure(Exception):
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _safe_message(message: str | None) -> str | None:
+    """Every stored error_message: preview-profile redaction, no U+0000, bounded."""
+    if not message:
+        return None
+    return redact_text(message, "preview")[:300] or None
 
 
 def _status_for(cls: ErrorClass) -> Literal["failed", "timed_out", "refused"]:
@@ -386,7 +409,7 @@ async def execute(
                 duration_ms=0,
                 error_class=ErrorClass.not_eligible,
                 error_code="unknown_plugin_version",
-                error_message=f"{ref} is not registered"[:300],
+                error_message=_safe_message(f"{ref} is not registered"),
             )
         existing = await db.scalar(
             select(PluginExecution).where(
@@ -471,7 +494,7 @@ async def execute(
         "idempotency_key": request.idempotency_key,
         "attempt": request.attempt,
         "input_digest": digest(merged),
-        "input_refs": dict(request.input_refs),
+        "input_refs": scrub_nul(dict(request.input_refs)),
         "input_preview": bounded_preview(merged, preview_cap),
         "config": bounded_preview(request.config, preview_cap),
         "started_at": started,
@@ -483,7 +506,7 @@ async def execute(
                 "status": _status_for(failure.cls),
                 "error_class": failure.cls.value,
                 "error_code": failure.code,
-                "error_message": failure.message or None,
+                "error_message": _safe_message(failure.message),
                 "retry_eligible": False,
                 "finished_at": _now(),
                 "duration_ms": int((time.monotonic() - t0) * 1000),
@@ -582,14 +605,67 @@ async def execute(
     run.side_effects = list(ctx.side_effects)
     wall_ms = int((time.monotonic() - t0) * 1000)
 
-    # 7/8. finish in one transaction
+    # 7/8. finish in one transaction. If that transaction fails for ANY reason the row must
+    # not stay `running`: it is closed as failed/finish_failed in a fresh session.
+    try:
+        return await _finish(
+            db_maker, request, spec, permission, run, hooks,
+            wall_ms=wall_ms, timeout_s=timeout, preview_cap=preview_cap, stored_cap=stored_cap,
+        )  # fmt: skip
+    except Exception as exc:  # class name only: messages can carry data
+        log.warning(
+            "plugin_execution_finish_failed",
+            execution_id=str(request.execution_id),
+            plugin=spec.ref,
+            error=type(exc).__name__,
+        )
+        return await _finish_failed(
+            db_maker, request, spec, hooks, wall_ms=wall_ms, timeout_s=timeout
+        )
+
+
+async def _finish(
+    db_maker: async_sessionmaker[AsyncSession],
+    request: ExecutionRequest,
+    spec: PluginSpec,
+    permission: PermissionContext,
+    run: _Run,
+    hooks: Hooks,
+    *,
+    wall_ms: int,
+    timeout_s: int,
+    preview_cap: int,
+    stored_cap: int,
+) -> ExecutionResult:
     async with db_maker() as db:
-        exec_row = await db.get(PluginExecution, request.execution_id, with_for_update=True)
+        exec_row = await db.get(
+            PluginExecution, request.execution_id, with_for_update=True, populate_existing=True
+        )
         assert exec_row is not None
+        if exec_row.status != "running":
+            # Recovery (lease expiry / stale idempotency hit) already closed this attempt while
+            # the handler was still running: its verdict stands. Discard this result, persist
+            # nothing (no artifacts), no finished hook (recovery wrote the trace event).
+            stored = result_from_row(exec_row)
+            await db.rollback()
+            log.warning(
+                "plugin_execution_late_finish",
+                execution_id=str(request.execution_id),
+                plugin=spec.ref,
+                stored_status=stored.status,
+            )
+            return stored
         artifact_refs: list[str] = []
         stored_output: dict[str, Any] | None = None
         output_digest: str | None = None
         output_bytes: int | None = None
+        if run.failure is None and run.output is not None and has_nul(run.output):
+            # Postgres text/JSONB cannot hold U+0000: refuse to store rather than fail the commit.
+            run.failure = _Failure(
+                ErrorClass.invalid_output,
+                "unstorable_output",
+                "the output contains a NUL character (U+0000), which cannot be stored",
+            )
         if run.failure is None and run.output is not None:
             try:
                 data = run.output
@@ -630,14 +706,14 @@ async def execute(
         exec_row.side_effects = redact(run.side_effects, profile="preview")
         exec_row.error_class = failure.cls.value if failure else None
         exec_row.error_code = failure.code if failure else None
-        exec_row.error_message = (failure.message or None) if failure else None
+        exec_row.error_message = _safe_message(failure.message) if failure else None
         exec_row.retry_eligible = bool(
             failure and failure.cls in RETRYABLE and spec.retry_eligible and spec.idempotent
         )
         exec_row.resource = {
             "wall_ms": wall_ms,
             **({"cpu_ms": run.cpu_ms} if run.cpu_ms is not None else {}),
-            "timeout_seconds": timeout,
+            "timeout_seconds": timeout_s,
         }
         exec_row.ai_calls = await ai_calls_for_execution(db, request.execution_id)
         exec_row.python_only = exec_row.ai_calls == 0
@@ -649,6 +725,90 @@ async def execute(
         await db.commit()
         result = result_from_row(exec_row)
     return replace_result(result, ai_usage_ids=ai_ids)
+
+
+async def _finish_failed(
+    db_maker: async_sessionmaker[AsyncSession],
+    request: ExecutionRequest,
+    spec: PluginSpec,
+    hooks: Hooks,
+    *,
+    wall_ms: int,
+    timeout_s: int,
+) -> ExecutionResult:
+    """The finish transaction failed: close the row (only if still `running`) as
+    failed/internal_error/finish_failed in a FRESH session, then write the finished trace
+    event if possible. The attempt is retry-eligible iff the plugin is retry-eligible and
+    idempotent (the handler ran; whether its result was good is unknown)."""
+    retry = bool(spec.retry_eligible and spec.idempotent)
+    now = _now()
+    try:
+        async with db_maker() as db:
+            ai_calls = await ai_calls_for_execution(db, request.execution_id)
+            closed = (
+                await db.execute(
+                    update(PluginExecution)
+                    .where(
+                        PluginExecution.id == request.execution_id,
+                        PluginExecution.status == "running",
+                    )
+                    .values(
+                        status="failed",
+                        error_class=ErrorClass.internal_error.value,
+                        error_code="finish_failed",
+                        error_message=None,
+                        retry_eligible=retry,
+                        output=None,
+                        output_digest=None,
+                        output_bytes=None,
+                        artifact_refs=[],
+                        resource={"wall_ms": wall_ms, "timeout_seconds": timeout_s},
+                        ai_calls=ai_calls,
+                        python_only=ai_calls == 0,
+                        finished_at=now,
+                        duration_ms=wall_ms,
+                    )
+                    .returning(PluginExecution.id)
+                    .execution_options(synchronize_session=False)
+                )
+            ).first()
+            await db.commit()
+            row = await db.get(PluginExecution, request.execution_id, populate_existing=True)
+            assert row is not None
+            result = result_from_row(row)
+    except Exception as exc:  # the database itself is unavailable: lease recovery closes it
+        log.warning(
+            "plugin_execution_finish_fallback_failed",
+            execution_id=str(request.execution_id),
+            plugin=spec.ref,
+            error=type(exc).__name__,
+        )
+        return ExecutionResult(
+            execution_id=request.execution_id,
+            status="failed",
+            started_at=now,
+            finished_at=now,
+            duration_ms=wall_ms,
+            error_class=ErrorClass.internal_error,
+            error_code="finish_failed",
+            retry_eligible=retry,
+        )
+    if closed is None:  # recovery closed it first: its verdict stands, no second event
+        return result
+    if hooks.finished:
+        try:
+            async with db_maker() as db:
+                row = await db.get(PluginExecution, request.execution_id)
+                assert row is not None
+                await hooks.finished(db, row)
+                await db.commit()
+        except Exception as exc:
+            log.warning(
+                "plugin_execution_finished_event_failed",
+                execution_id=str(request.execution_id),
+                error=type(exc).__name__,
+            )
+    return result
 
 
 def replace_result(result: ExecutionResult, **changes: Any) -> ExecutionResult:

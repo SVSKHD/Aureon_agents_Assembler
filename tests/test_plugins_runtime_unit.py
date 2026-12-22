@@ -132,6 +132,7 @@ def _row(**kw: Any) -> Any:
         permissions=[],
         approval_required=False,
         trust="builtin",
+        creation_method="builtin",
     )
     return SimpleNamespace(**{**base, **kw})
 
