@@ -1,0 +1,377 @@
+{
+  "report": "phase2-demo-workflows",
+  "environment": "local throwaway database",
+  "generated_at": "2026-12-22T20:28:25+00:00",
+  "alembic_head": "0043",
+  "model_call_guard": {
+    "attempts": 0,
+    "mode": "forbid_model_calls"
+  },
+  "workflows": [
+    {
+      "workflow_id": "demo.products_compare",
+      "workflow_version": 1,
+      "run_id": "5be85dcf-afff-4428-8fbf-6617afa89dbe",
+      "correlation_id": "2ac30261-20e9-4799-8618-941481a63e2b",
+      "status": "succeeded",
+      "steps": 10,
+      "executions": 10,
+      "executions_succeeded": 10,
+      "run_wall_ms": 2116,
+      "execution_ms_total": 320,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [],
+      "result": {
+        "products_kept": 5,
+        "cheapest_sku": "B200",
+        "cheapest_price_eur": 3.94
+      },
+      "plugins": [
+        "data.csv.parse@1.0.0",
+        "text.normalize@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.aggregate@1.0.0",
+        "data.table.join@1.0.0",
+        "analysis.compare.numeric@1.0.0",
+        "analysis.rank@1.0.0",
+        "report.json.result@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.flights_compare",
+      "workflow_version": 1,
+      "run_id": "c76e388a-1593-4b31-b7dd-64d22682cd93",
+      "correlation_id": "e2a9830e-ae46-423a-a328-46014c5afc09",
+      "status": "succeeded",
+      "steps": 8,
+      "executions": 8,
+      "executions_succeeded": 8,
+      "run_wall_ms": 1816,
+      "execution_ms_total": 292,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [
+        "artifact:313ddb13-d70b-45f5-841a-b5eb4d5cfca9"
+      ],
+      "result": {
+        "flights_ranked": 5,
+        "best_flight": "DL2",
+        "best_score": 0.941463,
+        "best_price_usd": 399.0
+      },
+      "plugins": [
+        "data.json.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "analysis.score.weighted@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.artifact.draft@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.flights_compare_xlsx",
+      "workflow_version": 1,
+      "run_id": "0adb1c12-d5e6-4ebd-b08f-026dfeac393b",
+      "correlation_id": "4fd1faac-1924-449b-958d-7ac7f8559a05",
+      "status": "succeeded",
+      "steps": 8,
+      "executions": 8,
+      "executions_succeeded": 8,
+      "run_wall_ms": 1900,
+      "execution_ms_total": 311,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [
+        "artifact:6b0857ef-3455-4e24-8152-99025b044c60"
+      ],
+      "result": {
+        "flights_ranked": 5,
+        "best_flight": "DL2",
+        "best_score": 0.941463,
+        "best_price_usd": 399.0
+      },
+      "plugins": [
+        "data.excel.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "analysis.score.weighted@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.artifact.draft@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.candles_daily",
+      "workflow_version": 1,
+      "run_id": "305cd985-78ec-4d50-b15e-f4a348319f1d",
+      "correlation_id": "35524393-3709-435d-9abb-3b36531fd3d8",
+      "status": "succeeded",
+      "steps": 7,
+      "executions": 7,
+      "executions_succeeded": 7,
+      "run_wall_ms": 1598,
+      "execution_ms_total": 251,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [],
+      "result": {
+        "ohlc_valid": true,
+        "candles_in": 72,
+        "daily_bars": [
+          {
+            "ts": "2026-01-05T00:00:00Z",
+            "open": 100.0,
+            "high": 105.87,
+            "low": 97.19,
+            "close": 103.56,
+            "volume": 10331.0
+          },
+          {
+            "ts": "2026-01-06T00:00:00Z",
+            "open": 103.56,
+            "high": 106.25,
+            "low": 94.51,
+            "close": 97.55,
+            "volume": 11241.0
+          },
+          {
+            "ts": "2026-01-07T00:00:00Z",
+            "open": 97.55,
+            "high": 109.97,
+            "low": 96.94,
+            "close": 109.35,
+            "volume": 13364.0
+          }
+        ]
+      },
+      "plugins": [
+        "data.csv.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "research.ohlc.validate@1.0.0",
+        "analysis.timeseries.resample@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.chart.data@1.0.0",
+        "report.json.result@1.0.0"
+      ]
+    }
+  ],
+  "totals": {
+    "runs": 4,
+    "runs_succeeded": 4,
+    "steps": 33,
+    "executions": 33,
+    "python_only_executions": 33,
+    "ai_calls": 0,
+    "ai_tokens": 0,
+    "artifacts": 2,
+    "ai_assisted_executions": 0,
+    "distinct_plugins": 19,
+    "plugins_used_by_2plus_workflows": 9,
+    "plugins_shared_by_definition": 9
+  },
+  "plugin_reuse": [
+    {
+      "plugin": "analysis.stats.summary@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.datetime.normalize@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.table.dedupe@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.table.filter@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.units.normalize@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "analysis.score.weighted@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "data.csv.parse@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.products_compare"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "report.artifact.draft@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "report.json.result@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.products_compare"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "analysis.compare.numeric@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "analysis.rank@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "analysis.timeseries.resample@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.excel.parse@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.json.parse@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.flights_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.table.aggregate@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.table.join@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "report.chart.data@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "research.ohlc.validate@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "text.normalize@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    }
+  ]
+}
