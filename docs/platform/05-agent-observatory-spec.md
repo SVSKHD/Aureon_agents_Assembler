@@ -52,3 +52,25 @@ gauge per workflow: AI cost / total, AI steps / steps.
 * 100 % of `ai.usage` rows created by workflows have `task_id`, `step_id`, `trace_id`, `purpose` (DB check + test).
 * Claude CLI calls produce usage rows. * A run detail page renders exclusively from API data (FE test with mocks that
   omit a field → shows "unknown", never "ok"). * SSE reconnect resumes from last `seq`.
+
+## 7. Phase 2 status (branch `feat/phase2-plugin-registry`)
+Implemented differently from §2: there is no `obs.spans` table and no `span_id`. The trace root is
+`orch.tasks.correlation_id`; `orch.task_events` gained `event_uuid` / `parent_event_uuid` /
+`correlation_id` / `execution_id` / plugin id+version / `status` / `duration_ms` (migration 0042), and
+`plugins.executions` is the per-attempt record. `ai.usage` gained provider, response_model,
+tokens_known / cost_known, trace ids, purpose / necessity / category (migration 0043); Claude CLI runs
+now write a usage row (record-only, not budgeted). Details: [EXECUTION_TRACING](EXECUTION_TRACING.md),
+[AI_INVOCATION_ATTRIBUTION](AI_INVOCATION_ATTRIBUTION.md).
+
+Implemented API subset (`app/api/v1/observatory.py`, read-only; own rows, admin sees all, else 404):
+
+| Planned (§4) | Implemented |
+|---|---|
+| `GET /runs?workflow=&status=&since=` | `GET /runs?workflow_id&status&all&limit&offset` (no `since`) |
+| `GET /runs/{task_id}` | `GET /runs/{run_id}`: steps, events, executions, AI calls + totals (no span tree, approvals inline only as events) |
+| `GET /runs/{task_id}/stream` (SSE) | not built |
+| `GET /ai/calls?trace_id=&purpose=` | `GET /ai-calls?purpose&category&provider&run_id&execution_id&correlation_id&since&until` |
+| `GET /ai/summary?group_by=` | `GET /analytics` (python-only vs AI-assisted, by purpose/category, known cost + unknown count, estimated avoided calls, failures, p50/p95) |
+| `GET /plugins/{id}/usage` | `GET /api/v1/plugins/usage?plugin_id=` |
+| `GET /ai/replacement-candidates` | not built (Phase 5) |
+| — | added: `GET /traces/{correlation_id}`, `GET /executions`, `GET /executions/{id}` |

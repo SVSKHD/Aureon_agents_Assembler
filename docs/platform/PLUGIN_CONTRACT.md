@@ -22,7 +22,7 @@ agents and workflows call.
 | Field | Meaning |
 |---|---|
 | `input_model`, `output_model`, `config_model` | pydantic models with `extra="forbid"` (refused otherwise). Their JSON schemas are stored per version and served by the API. |
-| `handler` | a plain function `(inputs, config, ctx: PluginContext) -> output`. Only for `creation_method=builtin`. |
+| `handler` | a plain sync function `(ctx: PluginContext, inputs, config) -> output` (`Handler`, contract.py:162; called at executor.py:364). Only for `creation_method=builtin`. |
 | `limits` (`ResourceLimits`) | `timeout_seconds` 1–900 (orch steps additionally cap at lease − 15 = 105 s), `max_input_bytes`, `max_output_bytes`, `memory_mb`, `cpu_seconds` |
 | `determinism` | `deterministic` = same input+config → same output, no clock/network/AI. Deterministic ⇒ `ai_usage="none"`. |
 | `idempotent`, `retry_eligible` | retry-eligible ⇒ idempotent |

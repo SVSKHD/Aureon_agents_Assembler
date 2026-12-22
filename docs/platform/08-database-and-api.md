@@ -34,3 +34,27 @@ All migrations additive, nullable columns, reversible downgrade; new tables adde
 Existing: roles admin/user (VERIFIED `alembic 0002:36`), orchestrator JWT scopes (user = `agents:read`, admin = all,
 `app/orchestrator/scopes.py:35-40`). Add scopes: `plugins:read`, `plugins:admin`, `workflows:read|write|run`,
 `observatory:read`, `research:read|write`, `builder:use`. Plugin approval, revocation, secret grants: admin + re-auth.
+
+## 4. Phase 2 status (branch `feat/phase2-plugin-registry`)
+The planned numbering above was not followed one-to-one. Actual migrations (all additive, reversible):
+
+| Actual | File | Content | Planned counterpart |
+|---|---|---|---|
+| 0041 | `alembic/versions/20261223_0041_plugin_registry.py` | schema `plugins`: `plugins`, `plugin_versions` (immutability trigger), `executions`; grants | 0041 (no `plugin_usage`; no `approved_by` / `approval_request_id` / `revoked_at` columns: lifecycle columns + audit events instead) |
+| 0042 | `alembic/versions/20261223_0042_orch_trace_workflows.py` | `orch.tasks` + workflow_id/version, correlation_id; `orch.task_steps` + plugin_id/version; `orch.task_events` + event_uuid, parent_event_uuid, correlation_id, execution_id, plugin id/version, status, duration_ms; `orch.workflows`, `orch.workflow_versions` (immutable) | 0042 tracing (no `obs.spans`, no hash chain) + the workflow tables planned for 0044 |
+| 0043 | `alembic/versions/20261223_0043_ai_usage_attribution.py` | `ai.usage` + provider, response_model, tokens_known, cost_known, correlation/workflow/run/step/execution ids, purpose, necessity, category, retry_count | 0043 (no user_id, prompt_hash, replayed_from) |
+
+0044–0048 remain PROPOSED (renumbering is expected). Implemented endpoints (all under `/api/v1`, mounted at
+`app/api/router.py:91-94`):
+
+| Route | Auth |
+|---|---|
+| `GET /plugins`, `/plugins/discover`, `/plugins/usage`, `/plugins/{id}`, `/plugins/{id}/versions`, `/plugins/{id}/versions/{v}` | signed in (usage and discovery reuse owner-scoped) |
+| `POST /plugins/{id}/versions/{v}/lifecycle` | admin + CSRF, audited (replaces the planned `/revoke`) |
+| `GET /workflows`, `/workflows/{id}`, `/workflows/{id}/versions`, `/workflows/{id}/versions/{v}` | signed in |
+| `POST /workflows/{id}/versions` | admin + CSRF, audited |
+| `POST /workflows/{id}/versions/{v}/runs` (Idempotency-Key) | signed in + CSRF; creates an ordinary `orch.tasks` row |
+| `GET /observatory/runs`, `/runs/{id}`, `/traces/{correlation_id}`, `/executions`, `/executions/{id}`, `/ai-calls`, `/analytics` | signed in, owner-scoped, admin sees all |
+
+No new scopes were added (§3 stays PROPOSED); access uses the existing admin/user roles and
+`scopes_for_role`. Details: [PLUGIN_REGISTRY](PLUGIN_REGISTRY.md), [EXECUTION_TRACING](EXECUTION_TRACING.md).

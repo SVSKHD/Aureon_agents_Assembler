@@ -108,3 +108,21 @@ the gateway; enforced by test: running a det-only workflow with `ClaudeGateway` 
 | D4 | AI emits JSON definitions, never runtime code, except via the generator + sandbox | humans/Python stay in control |
 | D5 | Tracing (05) ships before the builder | every AI call attributable from day one |
 | D6 | `trading.market_candles` canonical bars; research indicators canonical; frozen V1.6.3 untouched | 01 §4.5–4.6 |
+
+## 8. Phase 2 status (branch `feat/phase2-plugin-registry`)
+What now exists in code vs what stays planned. Details and `path:line` evidence:
+[PLUGIN_CONTRACT](PLUGIN_CONTRACT.md), [PLUGIN_REGISTRY](PLUGIN_REGISTRY.md),
+[EXECUTION_CONTRACT](EXECUTION_CONTRACT.md), [EXECUTION_TRACING](EXECUTION_TRACING.md),
+[AI_INVOCATION_ATTRIBUTION](AI_INVOCATION_ATTRIBUTION.md), [SHARED_CAPABILITY_CATALOG](SHARED_CAPABILITY_CATALOG.md).
+
+| Planned here | Phase 2 reality |
+|---|---|
+| §2.1 `PluginSpec` (pydantic, `kind`) | Exists as a frozen dataclass `app/plugins/contract.py:166` with determinism / side_effect / execution_mode / security / provenance instead of `kind`; invalid specs cannot be constructed (`contract_problems`, :211) |
+| §2.2 storage | `plugins.plugins`, `plugins.plugin_versions` (immutable, trigger), `plugins.executions` (migration 0041). No `plugin_usage` aggregate table: usage is computed from executions (`app/plugins/metrics.py`) |
+| §2.3 adapters | `ACTIONS` described as `orch.*` worker-mode plugins (registered `draft`, still run by the orch worker); research/document code wrapped as in-process built-ins (`app/plugins/adapters/`). Agent registry, scheduler `TASKS`, AI tool registry stay separate (PLUGIN_REGISTRY §10) |
+| §2.4 discovery | Deterministic filters + JSON-schema compatibility + total order (`app/plugins/discovery.py`); no embeddings, no LLM |
+| §3 declarative workflow | Minimal: a linear list of steps pinned to exact `active` versions, `step:<key>` refs to earlier steps (`app/plugins/workflows.py:45-73`); immutable `orch.workflow_versions` (migration 0042) |
+| §4 compiler (DAG, conditions, plan hash) | Not built (Phase 3). Phase 2 validates at publish time (`validate_definition`, workflows.py:85) and stores a sha256 of the canonical definition |
+| §5 AI builder | Not built (Phase 4) |
+| §6 runtime / `PluginDispatcher` | No dispatcher: `task_runner.run_action` sends `agent_id="plugins"` steps to the in-process executor (`task_runner.py:81-92`); `worker` and `sandbox` modes are not executable (`execution_mode_unavailable`) |
+| Generated/imported plugins | Contract allows them only as `sandbox` with no handler; never executable in Phase 2 |

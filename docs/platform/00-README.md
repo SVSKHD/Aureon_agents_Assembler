@@ -33,6 +33,23 @@ Frontend paths start with `src/` (ASTRA-FRONTEND).
 | 11 | [Eight-phase roadmap](11-roadmap.md) | per-phase scope, changes, migrations, tests, deploy, rollback |
 | 12 | [Testing & acceptance](12-testing-acceptance.md) | test strategy, gates, acceptance criteria |
 
+## Phase 2 documents (branch `feat/phase2-plugin-registry`)
+Written from the code; every claim cites `path:line`. Planning docs 03, 05 and 08 carry a short "Phase 2 status" section.
+
+| Document | Covers |
+|---|---|
+| [PLUGIN_CONTRACT](PLUGIN_CONTRACT.md) | plugin identity, execution and security declaration, lifecycle, provenance, creation methods |
+| [SHARED_CAPABILITY_CATALOG](SHARED_CAPABILITY_CATALOG.md) | generated list of built-in plugins and future contracts (test-checked) |
+| [PLUGIN_REGISTRY](PLUGIN_REGISTRY.md) | `plugins.*` tables, startup sync, lifecycle, eligibility, exact-version resolution, discovery, usage SQL, retention, integration with existing registries |
+| [EXECUTION_CONTRACT](EXECUTION_CONTRACT.md) | request/result, executor pipeline, refs, errors and retries, idempotency, timeouts, lease recovery, in-process limits |
+| [EXECUTION_TRACING](EXECUTION_TRACING.md) | request → run → step → execution → AI call → artifact chain, orch event fields, durability, redaction, observatory API |
+| [AI_INVOCATION_ATTRIBUTION](AI_INVOCATION_ATTRIBUTION.md) | `ai.usage` attribution columns, providers, known/unknown tokens and cost, call-site purposes, metrics |
+| PHASE_2_IMPLEMENTATION_REPORT | coordinator report (upcoming) |
+| ZERO_TOKEN_EXECUTION_REPORT | python-only execution evidence (upcoming) |
+| PHASE_2_TEST_REPORT | test run results (upcoming) |
+| PHASE_2_ACCEPTANCE_MATRIX | acceptance criteria vs evidence (upcoming) |
+| PHASE_3_HANDOVER | open items for Phase 3 (upcoming) |
+
 Existing docs are referenced, not repeated: `docs/23-approval-engine.md`, `docs/40-orchestration-audit.md`,
 `docs/42-agent-registry.md`, `docs/45-task-engine-design.md`, `docs/13-research-agents.md`, `docs/deploy-automation.md`.
 The Phase 0 audit (`/home/svskhd8/aureon-dynamic-agents/PHASE0_AUDIT.md`) is superseded by 01 + 02.
