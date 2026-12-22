@@ -401,3 +401,21 @@ def test_nginx_spa_lets_its_own_pages_use_the_microphone() -> None:
     assert "worker-src" not in csp and "media-src" not in csp
     # JSON API responses are not documents: they keep the mic off.
     assert "microphone=()" in _nginx_body("aureon-api.conf")
+
+
+@pytest.mark.parametrize("name", ["aureon-api.conf", "api-spasta-online.conf"])
+def test_nginx_body_limits_for_attachments_and_transcription(name: str) -> None:
+    """docs/48: chat attachments 11 MB, transcription 26 MB; every other /api/ request 2 MB."""
+    conf = (ROOT / "deploy" / "nginx" / name).read_text()
+    body = "\n".join(line.split("#", 1)[0] for line in conf.splitlines())
+    by = {
+        loc.strip(): blk for loc, blk in re.findall(r"location\s+([^{]+)\{(.*?)\n\s*\}", body, re.S)
+    }
+    assert "client_max_body_size 11m;" in by["= /api/ai/attachments"]
+    assert "client_max_body_size 26m;" in by["= /api/v1/voice/transcribe"]
+    assert "proxy_pass http://127.0.0.1:8000;" in by["= /api/v1/voice/transcribe"]
+    if name == "api-spasta-online.conf":
+        for loc in ("= /api/ai/attachments", "= /api/v1/voice/transcribe"):
+            assert "if ($aureon_cf_jwt_ok = 0) { return 403; }" in by[loc], loc
+    else:
+        assert "client_max_body_size 2m;" in by["/api/"]
