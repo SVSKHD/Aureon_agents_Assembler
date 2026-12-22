@@ -115,7 +115,7 @@ admin = `role.name == "admin"` (:54-55). Anything not visible answers 404 (exist
 | `GET /runs?workflow_id&status&all&limit&offset` | :190 | own tasks; `all=true` honoured for admins only |
 | `GET /runs/{run_id}` | :228 | owner or admin; steps, every event, executions, AI calls (`run_id` or one of its executions) with totals |
 | `GET /traces/{correlation_id}` | :291 | 404 unless the caller owns a task or execution in it (or is admin); a non-admin sees only their own tasks, executions and AI calls (:314-335); `parent_links_complete` = every parent uuid resolves and roots ≤ max(1, runs) (:336-340) |
-| `GET /executions?plugin_id&status&run_id&python_only` | :356 | own executions; `python_only` filters the at-finish snapshot column |
+| `GET /executions?plugin_id&status&run_id&python_only` | :356 | own executions; `python_only` uses the live definition (an `ai.usage` row references the execution), the same as `/analytics` |
 | `GET /executions/{id}` | :394 | owner or admin; redacted preview only, never raw inputs; `ai_usage_ids` |
 | `GET /ai-calls?purpose&category&provider&run_id&execution_id&correlation_id&since&until` | :428 | non-admin: calls whose `run_id` is an own task or `execution_id` an own execution (metrics.py:64-78); admin: all, incl. chat/devops |
 | `GET /analytics?since&until&workflow_id` | :473 | `scope = own | all`; see [AI_INVOCATION_ATTRIBUTION.md](AI_INVOCATION_ATTRIBUTION.md) §8 |

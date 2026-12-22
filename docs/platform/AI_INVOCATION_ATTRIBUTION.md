@@ -143,8 +143,8 @@ Evidence: `tests/test_ai_attribution_db.py:148`, `tests/test_ai_attribution_unit
 |---|---|---|
 | python-only execution | finished (`status NOT IN ('refused','running')`) and `NOT EXISTS (SELECT 1 FROM ai.usage u WHERE u.execution_id = e.id)` — recomputed at query time, not the at-finish `python_only` column | :81-85 |
 | AI-assisted | finished and `EXISTS` such a row | :85 |
-| AI dependency ratio | `ai_assisted / ran`, `ran = status <> 'refused'`; None when nothing ran | :115-118, :294 |
-| AI calls / tokens / cost by purpose, category (and provider) | rows with `outcome <> 'refused'`; tokens summed over `tokens_known`; cost summed over rows not unknown (`cost_known` false or `reserved`), unknown counted separately | :207-235 |
+| AI dependency ratio | `ai_assisted / ran`, `ran` = finished executions (`status NOT IN ('refused','running')`); None when nothing finished | :115-118, :294 |
+| AI calls / tokens / cost by purpose, category (and provider) | every row, including model refusals (`outcome = 'refused'` is a real, billed call); tokens summed over `tokens_known`; cost summed over rows not unknown (`cost_known` false or `reserved`), unknown counted separately | :207-235 |
 | User scope | `ai.usage` has no user column: a user sees rows whose `run_id` is an own task or `execution_id` an own execution | :64-78 |
 | **estimated_avoided_ai_calls** | `COUNT(*)` of `plugins.executions` joined to their version where `status = 'succeeded'`, no `ai.usage` row carries the execution id, and the version declares `replaces_ai_purpose IS NOT NULL`, within the scope (owner, `started_at` window, plugin, workflow). One avoided call per such execution. An **estimate**: it assumes each execution replaced exactly one call of that purpose | :238-256 |
 
