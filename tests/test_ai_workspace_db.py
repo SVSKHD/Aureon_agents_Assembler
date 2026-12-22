@@ -42,9 +42,11 @@ PRICES = {
 
 def _gemini_sse(text: str) -> bytes:
     events = [
-        {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
-         "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 10}},
-    ]  # fmt: skip
+        {
+            "candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 10},
+        },
+    ]
     return "".join(f"data: {json.dumps(e)}\n\n" for e in events).encode()
 
 
@@ -58,9 +60,17 @@ class Wire:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.method == "GET" and request.url.host == "generativelanguage.googleapis.com":
-            return httpx.Response(200, json={"models": [
-                {"name": "models/gemini-test-pro", "supportedGenerationMethods": [
-                    "generateContent"]}]})  # fmt: skip
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "models/gemini-test-pro",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                    ]
+                },
+            )
         if request.method == "GET":
             return httpx.Response(200, json={"data": [{"id": "gpt-test"}, {"id": "gpt-free"}]})
         return httpx.Response(200, content=self.answers.pop(0))
@@ -126,8 +136,9 @@ async def test_gemini_conversation_streams_saves_and_keeps_its_provider(
     async with make_env() as env:
         fake, wire = _install(env, [])
         wire.answers = [_gemini_sse("Bonjour."), _gemini_sse("Encore.")]
-        r, ev = await _chat(env, message="Customer: Ravi Kumar says hi", provider="google",
-                            model="gemini-test-pro")  # fmt: skip
+        r, ev = await _chat(
+            env, message="Customer: Ravi Kumar says hi", provider="google", model="gemini-test-pro"
+        )
         assert r.status_code == 200, r.text
         kinds = [k for k, _ in ev]
         assert kinds[0] == "meta" and kinds[-1] == "done", ev
@@ -148,8 +159,11 @@ async def test_gemini_conversation_streams_saves_and_keeps_its_provider(
         contents = json.loads(wire.requests[-1].content)["contents"]
         assert [c["role"] for c in contents] == ["user", "model", "user"]
         assert contents[1]["parts"][0]["text"] == "Bonjour."
-        bad = await env.post("admin", "/api/ai/chat", json={"conversation_id": conv,
-                             "message": "x", "provider": "openai"})  # fmt: skip
+        bad = await env.post(
+            "admin",
+            "/api/ai/chat",
+            json={"conversation_id": conv, "message": "x", "provider": "openai"},
+        )
         assert bad.status_code == 409 and bad.json()["detail"]["code"] == "provider_mismatch"
 
         detail = (await env.admin.get(f"/api/ai/conversations/{conv}")).json()
@@ -177,8 +191,13 @@ async def test_chat_validates_provider_model_attachments_and_turn_ids(
         assert r.status_code == 422 and r.json()["detail"]["code"] == "model_not_available"
         r, _ = await _chat(env, message="hi", model="claude-unknown-1")
         assert r.status_code == 422
-        r, _ = await _chat(env, message="hi", provider="google", model="gemini-test-pro",
-                           attachments=[str(uuid.uuid4())])  # fmt: skip
+        r, _ = await _chat(
+            env,
+            message="hi",
+            provider="google",
+            model="gemini-test-pro",
+            attachments=[str(uuid.uuid4())],
+        )
         assert r.status_code == 422 and r.json()["detail"]["code"] == "attachments_not_supported"
         r, _ = await _chat(env, message="hi", provider="mistral")
         assert r.status_code == 422
@@ -194,8 +213,10 @@ async def test_chat_validates_provider_model_attachments_and_turn_ids(
         }
         r, _ = await _chat(env, message="hi", provider="google", model="gemini-test-pro")
         assert r.status_code == 503
-        assert r.json()["detail"] == {"code": "provider_not_configured",
-                                      "message": "GEMINI_API_KEY is not set"}  # fmt: skip
+        assert r.json()["detail"] == {
+            "code": "provider_not_configured",
+            "message": "GEMINI_API_KEY is not set",
+        }
 
 
 async def test_tools_none_offers_no_tools_and_skips_the_router(
@@ -203,8 +224,12 @@ async def test_tools_none_offers_no_tools_and_skips_the_router(
 ) -> None:
     async with make_env() as env:
         fake, _ = _install(env, [text_reply("plain")])
-        r, ev = await env.post("user", "/api/ai/chat", json={"message": "compare this",
-                               "tools": "none"}), None  # fmt: skip
+        r, ev = (
+            await env.post(
+                "user", "/api/ai/chat", json={"message": "compare this", "tools": "none"}
+            ),
+            None,
+        )
         ev = _events(r.text)
         assert ev[-1][0] == "done" and ev[-1][1]["text"] == "plain"
         assert len(fake.calls) == 1  # no router call
@@ -287,8 +312,10 @@ async def test_cancel_saves_the_partial_answer_and_settles(
         detail = (await env.user.get(f"/api/ai/conversations/{data['conversation_id']}")).json()
         last = detail["messages"][-1]
         assert (last["id"], last["status"], last["content"]) == (
-            data["message_id"], "cancelled", "Partial answer"
-        )  # fmt: skip
+            data["message_id"],
+            "cancelled",
+            "Partial answer",
+        )
         usage = await env.scalar(select(Usage).where(Usage.error == "cancelled"))
         assert usage is not None and usage.cost_usd > 0  # the reserved worst case
 
@@ -320,8 +347,9 @@ async def test_old_conversations_continue_on_claude(make_env: EnvFactory) -> Non
         fake, _ = _install(env, [text_reply("still here")])
         async with env.maker() as db, db.begin():
             uid = (await env.user.get("/api/auth/me")).json()["id"]
-            conv = Conversation(user_id=uuid.UUID(uid), title="old", model="llama3.1",
-                                provider="ollama")  # fmt: skip
+            conv = Conversation(
+                user_id=uuid.UUID(uid), title="old", model="llama3.1", provider="ollama"
+            )
             db.add(conv)
             await db.flush()
             db.add(Message(conversation_id=conv.id, role="user", content="hello"))
@@ -359,8 +387,11 @@ async def test_search_archive_rename_and_delete(make_env: EnvFactory) -> None:  
 
         url = f"/api/ai/conversations/{ca}"
         assert (await env.user.patch(url, json={"archived": True})).status_code == 403  # CSRF
-        r = await env.user.patch(url, json={"archived": True, "title": "  Gold   notes "},
-                                 headers={"x-csrf-token": env.csrf["user"]})  # fmt: skip
+        r = await env.user.patch(
+            url,
+            json={"archived": True, "title": "  Gold   notes "},
+            headers={"x-csrf-token": env.csrf["user"]},
+        )
         assert r.status_code == 200, r.text
         assert r.json()["title"] == "Gold notes" and r.json()["archived_at"] is not None
         assert ids(await env.user.get("/api/ai/conversations")) == [cb]
@@ -369,8 +400,9 @@ async def test_search_archive_rename_and_delete(make_env: EnvFactory) -> None:  
         h = {"x-csrf-token": env.csrf["user"]}
         bad = await env.user.patch(url, json={"model": "claude-nope"}, headers=h)
         assert bad.status_code == 422 and bad.json()["detail"]["code"] == "model_not_available"
-        ok = await env.user.patch(url, json={"model": "claude-haiku-5-5", "archived": False},
-                                  headers=h)  # fmt: skip
+        ok = await env.user.patch(
+            url, json={"model": "claude-haiku-5-5", "archived": False}, headers=h
+        )
         assert ok.json()["model"] == "claude-haiku-5-5" and ok.json()["archived_at"] is None
         assert (await env.user.patch(url, json={"title": ""}, headers=h)).status_code == 422
         assert (await env.user.patch(url, json={"color": "red"}, headers=h)).status_code == 422
@@ -406,8 +438,12 @@ async def test_fork_before_and_through(make_env: EnvFactory) -> None:  # noqa: F
         await _chat(env, conversation_id=conv, message="second")
         detail = (await env.admin.get(f"/api/ai/conversations/{conv}")).json()
         msgs = detail["messages"]
-        assert [m["content"] for m in msgs] == ["first", "First answer.", "second",
-                                                 "Second answer."]  # fmt: skip
+        assert [m["content"] for m in msgs] == [
+            "first",
+            "First answer.",
+            "second",
+            "Second answer.",
+        ]
         url = f"/api/ai/conversations/{conv}/fork"
 
         # Regenerate: fork before the second question; the copy ends after the first answer.
@@ -460,10 +496,12 @@ async def test_correct_and_extract_routes(make_env: EnvFactory) -> None:  # noqa
         r = await env.post("user", "/api/ai/correct", json=body)
         assert r.status_code == 503 and r.json()["detail"]["code"] == "ai_not_configured"
         extraction = {
-            "tasks": [{"title": "Ship Astra", "date": "2026-12-23",
-                       "source_quote": "ship Astra tomorrow"}],
-            "notes": [], "questions": [],
-        }  # fmt: skip
+            "tasks": [
+                {"title": "Ship Astra", "date": "2026-12-23", "source_quote": "ship Astra tomorrow"}
+            ],
+            "notes": [],
+            "questions": [],
+        }
         fake, _ = _install(
             env,
             [
@@ -477,9 +515,16 @@ async def test_correct_and_extract_routes(make_env: EnvFactory) -> None:  # noqa
         out = r.json()
         assert out["text"] == "Hello world." and out["mode"] == "correct"
         assert out["model"] == "claude-haiku-5-5" and Decimal(out["cost_usd"]) > 0
-        r = await env.post("user", "/api/ai/extract", json={
-            "text": "ship Astra tomorrow", "source": "voice", "today": "2026-12-22",
-            "projects": [{"id": "p1", "name": "Astra"}]})  # fmt: skip
+        r = await env.post(
+            "user",
+            "/api/ai/extract",
+            json={
+                "text": "ship Astra tomorrow",
+                "source": "voice",
+                "today": "2026-12-22",
+                "projects": [{"id": "p1", "name": "Astra"}],
+            },
+        )
         assert r.status_code == 200, r.text
         task = r.json()["tasks"][0]
         assert task["date"] == "2026-12-23" and task["project_id"] is None
@@ -523,3 +568,139 @@ async def test_assist_is_rate_limited(make_env: EnvFactory) -> None:  # noqa: F8
         # The chat limit is a separate bucket.
         _, ev = await _chat(env, "user", message="hi")
         assert ev and ev[-1][0] == "done"
+
+
+# --- artifacts ----------------------------------------------------------------------------
+
+
+async def test_artifacts_versions_restore_and_ownership(make_env: EnvFactory) -> None:  # noqa: F811
+    from app.api.v1 import ai_artifacts
+
+    async with make_env() as env:
+        _install(env, [text_reply("Here is code.")])
+        _, ev = await _chat(env, "user", message="write code")
+        conv, mid = ev[-1][1]["conversation_id"], ev[-1][1]["message_id"]
+        h = {"x-csrf-token": env.csrf["user"]}
+        body = {
+            "kind": "code",
+            "title": " Fizz ",
+            "language": "python",
+            "content": "print(1)",
+            "conversation_id": conv,
+            "message_id": mid,
+        }
+        assert (await env.user.post("/api/ai/artifacts", json=body)).status_code == 403
+        r = await env.user.post("/api/ai/artifacts", json=body, headers=h)
+        assert r.status_code == 201, r.text
+        art = r.json()
+        aid = art["id"]
+        assert (art["version"], art["title"], art["size"], art["content"]) == (
+            1,
+            "Fizz",
+            8,
+            "print(1)",
+        )
+        assert art["versions"][0]["source"] == "ai"
+
+        url = f"/api/ai/artifacts/{aid}"
+        r = await env.user.post(
+            f"{url}/versions",
+            json={"content": "print(2)", "source": "user", "note": "edit"},
+            headers=h,
+        )
+        assert r.status_code == 201 and r.json()["version"] == 2
+        r = await env.user.post(f"{url}/restore", json={"version": 1}, headers=h)
+        restored = r.json()
+        assert restored["version"] == 3 and restored["content"] == "print(1)"
+        assert restored["versions"][-1]["note"] == "restored from version 1"
+        v2 = (await env.user.get(f"{url}/versions/2")).json()
+        assert v2["content"] == "print(2)" and v2["note"] == "edit"
+        assert (await env.user.get(f"{url}/versions/9")).status_code == 404
+        assert (
+            await env.user.post(f"{url}/restore", json={"version": 9}, headers=h)
+        ).status_code == 404
+        r = await env.user.patch(url, json={"title": "Renamed"}, headers=h)
+        assert r.status_code == 200 and r.json()["title"] == "Renamed" and r.json()["version"] == 3
+
+        listing = (await env.user.get(f"/api/ai/artifacts?conversation_id={conv}")).json()
+        assert listing["total"] == 1 and listing["items"][0]["size"] == 8
+        assert (await env.user.get(f"/api/ai/artifacts?conversation_id={uuid.uuid4()}")).json()[
+            "total"
+        ] == 0
+
+        # Another user sees nothing and can change nothing.
+        ah = {"x-csrf-token": env.csrf["admin"]}
+        assert (await env.admin.get(url)).status_code == 404
+        assert (await env.admin.get(f"{url}/versions/1")).status_code == 404
+        assert (await env.admin.patch(url, json={"title": "x"}, headers=ah)).status_code == 404
+        assert (await env.admin.delete(url, headers=ah)).status_code == 404
+        assert (await env.admin.get("/api/ai/artifacts")).json()["total"] == 0
+        # Linking someone else's conversation or a message of another conversation is 404.
+        other = {**body, "conversation_id": conv}
+        assert (
+            await env.admin.post("/api/ai/artifacts", json=other, headers=ah)
+        ).status_code == 404
+        r = await env.user.post("/api/ai/artifacts", json={**body, "message_id": 999999}, headers=h)
+        assert r.status_code == 404
+        r = await env.user.post(
+            "/api/ai/artifacts", json={**body, "conversation_id": None}, headers=h
+        )
+        assert r.status_code == 422
+
+        # Validation and limits.
+        for bad in (
+            {**body, "kind": "exe"},
+            {**body, "title": ""},
+            {**body, "language": "py thon"},
+            {**body, "extra": True},
+        ):
+            assert (
+                await env.user.post("/api/ai/artifacts", json=bad, headers=h)
+            ).status_code == 422
+        big = "é" * (ai_artifacts.ARTIFACT_MAX_BYTES // 2 + 1)  # under the char cap, over 1 MB
+        r = await env.user.post(
+            f"{url}/versions", json={"content": big, "source": "user"}, headers=h
+        )
+        assert r.status_code == 413
+        bad_source = await env.user.post(
+            f"{url}/versions", json={"content": "x", "source": "bot"}, headers=h
+        )
+        assert bad_source.status_code == 422
+
+        # Deleting the conversation keeps the artifact (link cleared); deleting it removes all.
+        assert (
+            await env.user.delete(f"/api/ai/conversations/{conv}", headers=h)
+        ).status_code == 204
+        kept = (await env.user.get(url)).json()
+        assert kept["conversation_id"] is None and kept["message_id"] is None
+        assert (await env.user.delete(url, headers=h)).status_code == 204
+        assert (await env.user.get(url)).status_code == 404
+
+
+async def test_artifact_version_cap(
+    make_env: EnvFactory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1 import ai_artifacts
+
+    monkeypatch.setattr(ai_artifacts, "ARTIFACT_MAX_VERSIONS", 3)
+    async with make_env() as env:
+        h = {"x-csrf-token": env.csrf["user"]}
+        r = await env.user.post(
+            "/api/ai/artifacts",
+            json={"kind": "markdown", "title": "N", "content": "# 1"},
+            headers=h,
+        )
+        url = f"/api/ai/artifacts/{r.json()['id']}"
+        assert r.json()["versions"][0]["source"] == "user"
+        codes = [
+            (
+                await env.user.post(
+                    f"{url}/versions", json={"content": f"# {i}", "source": "ai"}, headers=h
+                )
+            ).status_code
+            for i in range(3)
+        ]
+        assert codes == [201, 201, 409]
+        r = await env.user.post(f"{url}/restore", json={"version": 1}, headers=h)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "too_many_versions"
