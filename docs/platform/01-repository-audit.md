@@ -110,13 +110,25 @@ See 09 §2. Tests: vitest 236/236 (44 files), `vue-tsc -b` pass, `vite build` OK
 | `ai.usage.model` still records requested model | known, deferred | Phase 2 attribution (05) |
 | `POST /api/code/tasks` still accepts tasks while no model | known | PROPOSED 409 up front (Phase 2/3) |
 
-### 5.4 Test evidence (local)
-See §5.5 after final run. Migration: 0039→0040→0039→0040 OK on throwaway Postgres 17; `test_migrations_rollback.py` 9/9.
-Main-branch (01ee9ae) backtest code executed against the 0040 schema: claim + run OK, `attempts` defaults to 0, and its
-lease-less `running` rows are recovered by the new sweep → **image rollback after migration is safe**.
+### 5.4 Test evidence (local validation, re-run independently by the reviewer)
+| Check | Result |
+|---|---|
+| Backend unit `pytest -m "not db"` (branch) | **1834 passed, 72 skipped, 0 failed** (agent baseline on main: 1826/72/0) |
+| Backend db `pytest -m db` (branch, throwaway Postgres 17 + Redis 7.4) | **555 passed, 7 skipped, 18 failed, 1 error** |
+| Same 19 failing tests on unmodified `main` 01ee9ae | **18 failed, 1 error** → all pre-existing (TD-08), none introduced |
+| Lease/recovery/idempotency db tests (`test_backtest_leases_db.py` 7, `test_backtest_restart_e2e_db.py` 2, `test_orchestrator_tasks_db.py` incl. lease-lost, expired-lease retry, outcome_unknown) | pass |
+| Real crash: SIGKILL of claiming process → requeue → new worker completes once; stale write rejected | pass |
+| Concurrency: 40 concurrent claims over 20 queued runs | each run claimed exactly once |
+| Migration 0039→0040→0039→0040 (alembic, throwaway DB) + `test_migrations_rollback.py` | pass (9/9) |
+| `main` backtest code on 0040 schema (image-rollback compatibility) + legacy `running` rows recovered by new sweep | pass |
+| `ruff check`, `ruff format --check`, `mypy app` (branch) | pass |
+| FE `vue-tsc -b`, vitest (Node 22, `--network none`) | pass; **236/236** (44 files) |
+| FE↔BE contract: every FE `/api` literal vs regenerated OpenAPI (341 paths) | all match except TD-01 (2 writing endpoints) |
+| Test containers (`phase1-testdb/redis`, `p1v-testdb/redis`) | removed |
 
-### 5.5 Final test totals
-(filled in below by the final validation run)
+### 5.5 Commits (local only, not pushed)
+Backend `fix/phase1-stabilization`: 99fbbfa, b580a0e. Frontend `fix/phase1-integrity`: b861137, f09477b.
+Docs `docs/dynamic-agents-phase1`: planning set (this directory).
 
 ## 6. Production validation (not performed — requires owner approval)
 Deploy, migration 0040 on prod DB, `research`/`orchestrator` profiles, research container recreation, post-deploy smoke
