@@ -124,6 +124,9 @@ async def _rate_limit(
         raise HTTPException(429, {"code": "rate_limited", "message": "too many AI requests"})
 
 
+rate_limit = _rate_limit  # per-user, per-minute buckets in Redis (also used by /v1/voice)
+
+
 # --- chat -------------------------------------------------------------------------------
 
 

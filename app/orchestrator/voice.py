@@ -137,7 +137,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "kinds": ("live",),
         "languages": ("en", "hi", "te"),
         "status": "blocked",
-        "reason": "Gemini was removed on 2026-11-12 (docs/26); needs an owner decision",
+        "reason": "Gemini is allowed for text chat only (owner decision 2026-12-22, docs/26); "
+        "Gemini Live is not built and needs its own decision",
     },
     "indicf5": {"kinds": ("tts",), "languages": ("hi", "te", "en"), "status": "not_deployed"},
     "indic-parler-tts": {
@@ -147,10 +148,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "kokoro": {"kinds": ("tts",), "languages": ("en",), "status": "not_deployed"},
     "chatterbox": {"kinds": ("tts",), "languages": ("en",), "status": "not_deployed"},
+    # Self-hosted; POST /api/v1/voice/transcribe forwards to it once WHISPER_URL is set
+    # (app/services/transcribe.py). Not deployed by this repository.
     "faster-whisper": {
         "kinds": ("stt",),
         "languages": ("te", "en", "hi"),
         "status": "not_deployed",
+        "route": "/api/v1/voice/transcribe",
+        "setting": "WHISPER_URL",
     },
     "silero-vad": {"kinds": ("vad",), "languages": ("*",), "status": "not_deployed"},
     "openwakeword": {"kinds": ("wake",), "languages": ("en",), "status": "not_deployed"},

@@ -704,3 +704,59 @@ async def test_artifact_version_cap(
         assert codes == [201, 201, 409]
         r = await env.user.post(f"{url}/restore", json={"version": 1}, headers=h)
         assert r.status_code == 409 and r.json()["detail"]["code"] == "too_many_versions"
+
+
+# --- transcription ------------------------------------------------------------------------
+
+
+async def test_transcribe_route(
+    make_env: EnvFactory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import transcribe as stt
+
+    webm = {"file": ("x.bin", b"\x1a\x45\xdf\xa3" + b"\x00" * 32, "text/plain")}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "whisper"
+        return httpx.Response(
+            200,
+            json={
+                "text": "namaste",
+                "language": "hi",
+                "duration": 1.0,
+                "segments": [{"start": 0, "end": 1, "text": "namaste"}],
+            },
+        )
+
+    monkeypatch.setattr(
+        stt, "make_client", lambda s: httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    async with make_env() as env:
+        url = "/api/v1/voice/transcribe"
+        assert (await env.user.post(url, files=webm)).status_code == 403  # CSRF
+        r = await env.post("user", url, files=webm)
+        assert r.status_code == 503
+        assert r.json()["detail"]["code"] == "transcription_not_configured"
+        providers = (await env.user.get("/api/ai/providers")).json()
+        assert providers["transcription"]["configured"] is False
+
+        env.app.state.settings = env.app.state.settings.model_copy(
+            update={"WHISPER_URL": "http://whisper:8000", "WHISPER_MAX_BYTES": 4096}
+        )
+        r = await env.post("user", url, files=webm, data={"language": "hi"})
+        assert r.status_code == 200, r.text
+        assert r.json() == {
+            "text": "namaste",
+            "language": "hi",
+            "duration_s": 1.0,
+            "segments": [{"start": 0.0, "end": 1.0, "text": "namaste"}],
+        }
+        big = {"file": ("a.webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 5000, "audio/webm")}
+        assert (await env.post("user", url, files=big)).status_code == 413
+        exe = {"file": ("a.webm", b"MZ\x90\x00" * 8, "audio/webm")}
+        assert (await env.post("user", url, files=exe)).status_code == 415
+        bad_lang = await env.post("user", url, files=webm, data={"language": "fr"})
+        assert bad_lang.status_code == 422
+        providers = (await env.user.get("/api/ai/providers")).json()
+        assert providers["transcription"]["configured"] is True
