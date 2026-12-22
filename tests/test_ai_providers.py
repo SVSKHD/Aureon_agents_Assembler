@@ -408,3 +408,14 @@ def test_whisper_url_must_be_internal(settings: Settings, url: str, ok: bool) ->
     else:
         with pytest.raises(ValueError, match="WHISPER_URL"):
             Settings.model_validate(data)
+
+
+async def test_a_failed_model_list_is_not_asked_again_at_once(settings: Settings) -> None:
+    script = Script(httpx.Response(503), httpx.Response(200, json={"data": [{"id": "gpt-test"}]}))
+    gw = _openai(_s(settings), script)
+    for _ in range(3):
+        with pytest.raises(GatewayError):
+            await gw.models()
+    assert len(script.requests) == 1
+    gw._models_failed = None  # the 30 s are over
+    assert [m.id for m in await gw.models()] == ["gpt-test"]

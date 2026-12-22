@@ -53,6 +53,7 @@ OnText = Callable[[str], Awaitable[None]]
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")  # ai.usage.model is 64
 RETRY_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504})
 MAX_PAGES = 10
+FAILURE_TTL_SECONDS = 30.0
 
 
 class ProviderNotConfigured(NotConfigured):
@@ -124,6 +125,7 @@ class HttpTextProvider:
                 follow_redirects=False,
             )
         self._models: tuple[float, list[ModelInfo]] | None = None
+        self._models_failed: tuple[float, GatewayError] | None = None
 
     @classmethod
     def build(cls, settings: Settings, maker: Any) -> HttpTextProvider:
@@ -220,13 +222,20 @@ class HttpTextProvider:
         return sorted({m.id: m for m in out}.values(), key=lambda m: m.id)
 
     async def models(self, ttl_seconds: float | None = None) -> list[ModelInfo]:
-        """list_models(), reused for AI_PROVIDER_MODELS_TTL_SECONDS (failures not cached)."""
+        """list_models(), reused for AI_PROVIDER_MODELS_TTL_SECONDS; a failure is remembered
+        for FAILURE_TTL_SECONDS, so a provider outage is not asked again on every request."""
         ttl = self.settings.AI_PROVIDER_MODELS_TTL_SECONDS if ttl_seconds is None else ttl_seconds
         now = time.monotonic()
         if self._models is not None and now - self._models[0] < ttl:
             return list(self._models[1])
-        found = await self.list_models()
-        self._models = (now, found)
+        if self._models_failed is not None and now - self._models_failed[0] < FAILURE_TTL_SECONDS:
+            raise self._models_failed[1]
+        try:
+            found = await self.list_models()
+        except GatewayError as exc:
+            self._models_failed = (now, exc)
+            raise
+        self._models, self._models_failed = (now, found), None
         return list(found)
 
     async def _events(self, resp: httpx.Response) -> AsyncIterator[Any]:

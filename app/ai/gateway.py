@@ -210,6 +210,7 @@ class ClaudeGateway:
         else:
             self._client = None
         self._models: tuple[float, list[str]] | None = None
+        self._models_failed: tuple[float, GatewayError] | None = None
 
     @classmethod
     def build(cls, settings: Settings, maker: async_sessionmaker[AsyncSession]) -> ClaudeGateway:
@@ -236,13 +237,20 @@ class ClaudeGateway:
             raise _translate(exc) from None
 
     async def models(self, ttl_seconds: float | None = None) -> list[str]:
-        """probe(), reused for AI_PROVIDER_MODELS_TTL_SECONDS (a failure is not cached)."""
+        """probe(), reused for AI_PROVIDER_MODELS_TTL_SECONDS; a failure is remembered for
+        30 seconds, so an outage is not asked again on every request."""
         ttl = self.settings.AI_PROVIDER_MODELS_TTL_SECONDS if ttl_seconds is None else ttl_seconds
         now = time.monotonic()
         if self._models is not None and now - self._models[0] < ttl:
             return list(self._models[1])
-        ids = await self.probe()
-        self._models = (now, ids)
+        if self._models_failed is not None and now - self._models_failed[0] < 30.0:
+            raise self._models_failed[1]
+        try:
+            ids = await self.probe()
+        except GatewayError as exc:
+            self._models_failed = (now, exc)
+            raise
+        self._models, self._models_failed = (now, ids), None
         return list(ids)
 
     async def call(
