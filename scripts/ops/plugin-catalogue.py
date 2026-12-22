@@ -1,7 +1,7 @@
 # ruff: noqa: E501  (markdown table rows and the regenerate command are long by nature)
-"""Print docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md from the registered plugin specs.
+"""Print docs/platform/SHARED_CAPABILITY_CATALOG.md from the registered plugin specs.
 
-Usage (repo root): python scripts/ops/plugin-catalogue.py > docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md
+Usage (repo root): python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md
 Reads code only (no database, no network). tests/test_plugins_catalogue_doc.py checks the doc is current.
 """
 
@@ -25,7 +25,7 @@ def render() -> str:
         "",
         "Generated from the code: `app.plugins.library.builtin_plugins()` and",
         "`app.plugins.adapters.future.future_contracts()`. Nothing here is hand-written. Regenerate with",
-        "`python scripts/ops/plugin-catalogue.py > docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md`;",
+        "`python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md`;",
         "`tests/test_plugins_catalogue_doc.py` fails when this file is stale.",
         "",
         f"**Built-ins: {len(specs)}** (all `creation_method=builtin`, `trust=builtin`). "

@@ -16,7 +16,7 @@ def test_catalogue_doc_is_current() -> None:
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    doc = (ROOT / "docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md").read_text()
+    doc = (ROOT / "docs/platform/SHARED_CAPABILITY_CATALOG.md").read_text()
     assert doc == mod.render(), (
-        "regenerate: python scripts/ops/plugin-catalogue.py > docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md"
+        "regenerate: python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md"
     )

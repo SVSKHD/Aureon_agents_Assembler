@@ -2,7 +2,7 @@
 
 Generated from the code: `app.plugins.library.builtin_plugins()` and
 `app.plugins.adapters.future.future_contracts()`. Nothing here is hand-written. Regenerate with
-`python scripts/ops/plugin-catalogue.py > docs/platform/phase2/SHARED_CAPABILITY_CATALOG.md`;
+`python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md`;
 `tests/test_plugins_catalogue_doc.py` fails when this file is stale.
 
 **Built-ins: 44** (all `creation_method=builtin`, `trust=builtin`). **Future contracts: 5** (registered as `draft`, no handler: they cannot execute in Phase 2). Mode `worker` = wraps an existing orch action; not executable by the Phase 2 in-process adapter.
