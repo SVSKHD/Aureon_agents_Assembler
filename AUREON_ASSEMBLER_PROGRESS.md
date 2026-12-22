@@ -24,6 +24,11 @@ not modified here. Production is not touched. Each completed phase is a separate
 - After Phase 2: 1444 passed, 481 skipped, 2 failed (the same two environmental failures). New: 47 identity tests.
 - After Phase 3: 39 registry tests added, all passing; route-auth and UI-manifest invariants pass.
 - After Phase 5: 1537 passed (+45 Freefall contract, +9 Freefall route tests). Same 2 environmental failures.
+- AI workspace (2026-12-22): `make test-db` in two halves: 1113 passed, 1 skipped, 4 failed + 1353 passed,
+  1 skipped (2466 passed). Failures: the 2 environmental `test_prod_hardening` ones, plus
+  `test_health::test_readiness_reports_each_failure` and
+  `test_mt5_records_db::test_retention_purge_only_when_configured`, which fail on main too.
+  `pytest -q` without a database: 1901 passed, 569 skipped, the same 2 environmental failures.
 
 ## Test baseline
 
