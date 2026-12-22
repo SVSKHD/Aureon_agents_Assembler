@@ -50,7 +50,8 @@ class WorkflowStep(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
     input_refs: dict[str, str] = Field(default_factory=dict, max_length=32)
     config: dict[str, Any] = Field(default_factory=dict)
-    timeout_seconds: int = Field(default=60, ge=1, le=900)
+    # None = the plugin's declared limit (clamped to the orch lease cap at run creation).
+    timeout_seconds: int | None = Field(default=None, ge=1, le=900)
     max_attempts: int = Field(default=1, ge=1, le=5)
     retry_backoff_seconds: int = Field(default=5, ge=0, le=3600)
 
@@ -107,7 +108,7 @@ async def validate_definition(
             )
         if row.approval_required:
             raise WorkflowError(422, "plugin_not_eligible", f"{where}: approval_required")
-        if st.timeout_seconds > max_timeout:
+        if st.timeout_seconds is not None and st.timeout_seconds > max_timeout:
             raise WorkflowError(422, "timeout_exceeds_lease", f"{where}: timeout is too long")
         if set(st.inputs) & set(st.input_refs):
             raise WorkflowError(422, "invalid_definition", f"{where}: input and ref share a name")
@@ -246,9 +247,9 @@ async def start_run(
                 agent_id=task_store.PLUGIN_AGENT_ID,
                 action=f"{task_store.PLUGIN_ACTION_PREFIX}{st.plugin}",
                 input={"inputs": step_inputs, "input_refs": refs, "config": st.config},
-                timeout_seconds=st.timeout_seconds,
                 max_attempts=st.max_attempts,
                 retry_backoff_seconds=st.retry_backoff_seconds,
+                **({"timeout_seconds": st.timeout_seconds} if st.timeout_seconds else {}),
             )
         )
     task, created = await task_store.create_task(

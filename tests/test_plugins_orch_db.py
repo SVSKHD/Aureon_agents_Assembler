@@ -516,3 +516,59 @@ async def test_deprecated_versions_run_with_a_warning_on_the_trace(pctx: Ctx) ->
             )
         )
     assert started is not None and started.detail["warning"] == "plugin_version_deprecated"
+
+
+async def test_plugin_step_timeout_is_min_of_asked_plugin_and_lease(pctx: Ctx) -> None:
+    async with pctx.maker() as db:
+        task, _ = await task_store.create_task(
+            db,
+            owner_user_id=pctx.user_id,
+            actor="u",
+            body=TaskIn(
+                title="t",
+                steps=[
+                    StepIn(
+                        name="a",
+                        agent_id="plugins",
+                        action="plugin:test.slow.sleep@1.0.0",
+                        input={"inputs": {"seconds": 0}},
+                        timeout_seconds=60,
+                    ),
+                    StepIn(
+                        name="b",
+                        agent_id="plugins",
+                        action="plugin:test.text.count@1.0.0",
+                        input={"inputs": {"text": "x"}},
+                    ),
+                ],
+            ),
+            idempotency_key="timeout-key-1",
+            scopes=scopes_for_role("user"),
+            settings=pctx.settings,
+        )
+        await db.commit()
+        steps = await task_store.list_steps(db, task.id)
+    assert [s.timeout_seconds for s in steps] == [1, 30]  # plugin limits: 1 s and 30 s
+    with pytest.raises(TaskError) as err:
+        async with pctx.maker() as db:
+            await task_store.create_task(
+                db,
+                owner_user_id=pctx.user_id,
+                actor="u",
+                body=TaskIn(
+                    title="t",
+                    steps=[
+                        StepIn(
+                            name="a",
+                            agent_id="plugins",
+                            action="plugin:test.text.count@1.0.0",
+                            input={"inputs": {"text": "x"}},
+                            timeout_seconds=900,
+                        )
+                    ],
+                ),
+                idempotency_key="timeout-key-2",
+                scopes=scopes_for_role("user"),
+                settings=pctx.settings,
+            )
+    assert err.value.code == "timeout_exceeds_lease"

@@ -178,6 +178,7 @@ async def _prepare_plugin_step(
         "approval_required": row.approval_required,
         "plugin_id": plugin_id,
         "plugin_version": version,
+        "plugin_timeout_seconds": row.timeout_seconds,
     }
 
 
@@ -346,7 +347,10 @@ async def create_task(
     plugin_ordinals: set[int] = set()
     for ordinal, st in enumerate(body.steps, start=1):
         if st.agent_id == PLUGIN_AGENT_ID:
-            if st.timeout_seconds > max_timeout:
+            # Only a timeout the caller asked for can exceed the lease; a plugin's own declared
+            # limit (up to 900 s by contract) is clamped, so it never makes a plugin unusable.
+            explicit = "timeout_seconds" in st.model_fields_set
+            if explicit and st.timeout_seconds > max_timeout:
                 raise TaskError(
                     422, "timeout_exceeds_lease", f"step {ordinal}: timeout is too long"
                 )
@@ -365,10 +369,15 @@ async def create_task(
                     "name": st.name,
                     "agent_id": st.agent_id,
                     "action": st.action,
-                    "timeout_seconds": st.timeout_seconds,
                     "max_attempts": st.max_attempts,
                     "retry_backoff_seconds": st.retry_backoff_seconds,
                     **plugin,
+                    # effective = min(asked or the plugin's limit, the plugin's limit, lease cap)
+                    "timeout_seconds": min(
+                        st.timeout_seconds if explicit else plugin["plugin_timeout_seconds"],
+                        plugin["plugin_timeout_seconds"],
+                        max_timeout,
+                    ),
                 }
             )
             continue

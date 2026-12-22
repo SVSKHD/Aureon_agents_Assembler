@@ -148,3 +148,62 @@ async def test_library_workflow_runs_with_zero_ai_calls(env: Env) -> None:
     assert all(x.status == "succeeded" and x.python_only and x.ai_calls == 0 for x in execs)
     assert usage.calls == 0 and arts == 1
     assert execs[2].artifact_refs and execs[1].output["row_count"] == 3  # type: ignore[index]
+
+
+async def test_a_120s_builtin_is_clamped_to_the_lease_cap_not_refused(env: Env) -> None:
+    """data.csv.parse declares 120 s; orch steps must end 15 s before the lease (105 s)."""
+    from app.models.orch import OrchStep
+    from app.orchestrator.task_store import TaskError
+
+    cap = env.settings.ORCH_TASK_LEASE_SECONDS - 15
+    spec = catalogue.current().get("data.csv.parse", "1.0.0")
+    assert spec is not None and spec.limits.timeout_seconds > cap
+    flow = {
+        "id": "demo.timeouts",
+        "title": "Timeouts",
+        "steps": [
+            {"key": "default", "plugin": "data.csv.parse@1.0.0", "inputs": {"text": "a\n1\n"}},
+            {"key": "short", "plugin": "data.csv.parse@1.0.0", "inputs": {"text": "a\n1\n"},
+             "timeout_seconds": 30},
+        ],
+    }  # fmt: skip
+    async with env.maker() as db:
+        await workflows.create_version(
+            db, WorkflowDefinition.model_validate(flow), actor="admin", settings=env.settings
+        )
+        started = await workflows.start_run(
+            db,
+            "demo.timeouts",
+            1,
+            owner_user_id=env.user_id,
+            scopes=scopes_for_role("user"),
+            settings=env.settings,
+            idempotency_key="timeouts-0001",
+        )
+        await db.commit()
+        steps = list(
+            await db.scalars(
+                select(OrchStep)
+                .where(OrchStep.task_id == started.task.id)
+                .order_by(OrchStep.ordinal)
+            )
+        )
+        assert [s.timeout_seconds for s in steps] == [cap, 30]
+        too_long = {**flow, "id": "demo.too_long",
+                    "steps": [{**flow["steps"][0], "timeout_seconds": cap + 1}]}  # fmt: skip
+        with pytest.raises(TaskError) as err:
+            await workflows.create_version(
+                db, WorkflowDefinition.model_validate(too_long), actor="a", settings=env.settings
+            )
+        assert err.value.code == "timeout_exceeds_lease"
+    for _ in range(4):
+        await run_once(env.maker, env.settings, worker_id="w", freefall=None)
+    async with env.maker() as db:
+        task = await db.get(OrchTask, started.task.id)
+        execs = list(
+            await db.scalars(
+                select(PluginExecution).where(PluginExecution.run_id == started.task.id)
+            )
+        )
+    assert task is not None and task.status == "succeeded"
+    assert sorted(x.resource["timeout_seconds"] for x in execs) == [30, cap]
