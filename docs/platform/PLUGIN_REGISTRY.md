@@ -179,7 +179,7 @@ Computed only from durable rows; no in-memory counters (metrics.py:1-3). Owner s
 `AND e.user_id = :me` (metrics.py:49-61).
 
 ```sql
--- totals (metrics.totals, :98-121): `ran` = status <> 'refused' (includes 'running')
+-- totals (metrics.totals): `ran` = finished executions, status NOT IN ('refused','running')
 SELECT e.status, count(*),
        count(*) FILTER (WHERE e.status NOT IN ('refused','running') AND NOT EXISTS
          (SELECT 1 FROM ai.usage u WHERE u.execution_id = e.id))          AS python_only,
@@ -210,8 +210,8 @@ columns (metrics.py:8-11, :81-85).
 
 | Item | Rule | Where |
 |---|---|---|
-| `purge_old_executions(db, now, retention_days=180)` | deletes rows with `status <> 'running'`, `finished_at < now − days`, and `run_id IS NULL` or the run is `succeeded/failed/cancelled`; caller commits | executor.py:928-948 |
-| Scheduling | **not** wired into the scheduler `TASKS` in Phase 2 (executor.py:931-932); `PLUGINS_EXECUTION_RETENTION_DAYS` (config.py:525) is declared but not read by any code | |
+| `purge_old_executions(db, now, retention_days=None)` (None → `PLUGINS_EXECUTION_RETENTION_DAYS`, default 180) | deletes rows with `status <> 'running'`, `finished_at < now − days`, and `run_id IS NULL` or the run is `succeeded/failed/cancelled`; caller commits | executor.py:928-948 |
+| Scheduling | **not** wired into the scheduler `TASKS` in Phase 2; the retention comes from `PLUGINS_EXECUTION_RETENTION_DAYS` (config.py:525, 7–3650 days) | app/plugins/executor.py `purge_old_executions` |
 | Registry tables | never deleted from (trigger + no DELETE grant) | |
 | 0041 grants | roles with `trading` usage: writers (INSERT on `trading.trading_signals`) get SELECT/INSERT/UPDATE on all `plugins` tables + DELETE on `plugins.executions` only + sequences; readers get SELECT | 0041:73-95 |
 | `deploy/sql/roles.sql` | `plugins` is a DML schema for the app role (roles.sql:164-165, :212-220), then §4b revokes DELETE on every `plugins` table (and in default privileges) and re-grants DELETE on `plugins.executions` | roles.sql:224-245 |

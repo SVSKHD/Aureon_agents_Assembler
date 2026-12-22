@@ -926,10 +926,15 @@ async def latest_for_step(
 
 
 async def purge_old_executions(
-    db: AsyncSession, now: datetime | None = None, *, retention_days: int = 180
+    db: AsyncSession, now: datetime | None = None, *, retention_days: int | None = None
 ) -> int:
     """Delete finished executions older than the retention whose run (if any) is finished.
-    Scheduler-ready (not wired into app/workers/scheduler TASKS in Phase 2). Caller commits."""
+    Retention defaults to Settings.PLUGINS_EXECUTION_RETENTION_DAYS (180). Scheduler-ready
+    (not wired into app/workers/scheduler TASKS in Phase 2). Caller commits."""
+    if retention_days is None:
+        from app.core.config import get_settings
+
+        retention_days = get_settings().PLUGINS_EXECUTION_RETENTION_DAYS
     now = now or _now()
     cutoff = now - timedelta(days=retention_days)
     finished_runs = select(OrchTask.id).where(

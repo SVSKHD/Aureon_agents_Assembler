@@ -132,7 +132,7 @@ def _ai_out(u: Usage) -> AiCallOut:
 
 
 def _ai_totals(calls: list[AiCallOut]) -> AiTotalsOut:
-    counted = [c for c in calls if c.outcome != "refused"]
+    counted = calls  # a model refusal is a real, billed call: counted
     return AiTotalsOut(
         calls=len(counted),
         input_tokens=sum(c.input_tokens or 0 for c in counted if c.tokens_known),
@@ -374,7 +374,8 @@ async def list_executions(
     if run_id is not None:
         conds.append(PluginExecution.run_id == run_id)
     if python_only is not None:
-        conds.append(PluginExecution.python_only.is_(python_only))
+        # the live definition (ai.usage), the same one /analytics uses
+        conds.append(~metrics.HAS_AI if python_only else metrics.HAS_AI)
     total = await db.scalar(select(func.count()).select_from(PluginExecution).where(*conds))
     rows = await db.scalars(
         select(PluginExecution)

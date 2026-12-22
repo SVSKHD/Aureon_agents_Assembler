@@ -12,11 +12,13 @@ Definitions:
 * AI tokens: summed over rows with `tokens_known` only, plus the COUNT of rows whose tokens
   are unknown (never folded into 0);
 * reuse of a version: distinct correlation ids (runs) and distinct workflows that ran it;
-* AI dependency ratio: ai_assisted / ran (None when nothing ran);
+* AI dependency ratio: ai_assisted / ran, `ran` = finished executions (not refused, not
+  running); None when nothing finished;
 * AI cost: the sum of `cost_usd` over rows whose cost is known and settled, plus the COUNT of
   rows whose cost is unknown (cost_known = false or still `reserved`). Unknown is never 0;
-* estimated_avoided_ai_calls: python-only executions of versions declaring
-  `replaces_ai_purpose`. It is an ESTIMATE (one avoided call per execution), labelled as such.
+* estimated_avoided_ai_calls: SUCCEEDED python-only executions of versions declaring
+  `replaces_ai_purpose` (a failed run avoided nothing). It is an ESTIMATE (one avoided call
+  per execution), labelled as such.
 """
 
 from __future__ import annotations
@@ -80,6 +82,7 @@ def usage_conds(s: Scope) -> list[Any]:
 
 # An execution is AI-assisted iff any ai.usage row references it (the live truth).
 _HAS_AI = exists().where(Usage.execution_id == PluginExecution.id)
+HAS_AI = _HAS_AI  # public: the observatory filters use the same definition
 _FINISHED_RAN = PluginExecution.status.not_in(("refused", "running"))
 _PY_ONLY = and_(_FINISHED_RAN, ~_HAS_AI)
 _AI_ASSISTED = and_(_FINISHED_RAN, _HAS_AI)
@@ -112,7 +115,7 @@ async def totals(db: AsyncSession, s: Scope) -> Totals:
     for status, n, py, ai in rows:
         t.by_status[status] = int(n)
         t.executions += int(n)
-        if status != "refused":
+        if status not in ("refused", "running"):  # ratios: finished executions only
             t.ran += int(n)
             t.python_only += int(py)
             t.ai_assisted += int(ai)
@@ -209,7 +212,8 @@ _KNOWN_TOKENS = Usage.tokens_known.is_(True)
 
 
 async def ai_breakdown(db: AsyncSession, s: Scope, *, by: str) -> list[AiBreakdown]:
-    """AI calls grouped by `purpose`, `category` or `provider` (refused calls excluded)."""
+    """AI calls grouped by `purpose`, `category` or `provider`. A model refusal
+    (outcome `refused`, stop_reason "refusal") is a real, billed call and is counted."""
     col = {"purpose": Usage.purpose, "category": Usage.category, "provider": Usage.provider}[by]
     rows = (
         await db.execute(
@@ -224,7 +228,7 @@ async def ai_breakdown(db: AsyncSession, s: Scope, *, by: str) -> list[AiBreakdo
                 func.coalesce(func.sum(case((_UNKNOWN_COST, Decimal(0)), else_=Usage.cost_usd)), 0),
                 func.count().filter(_UNKNOWN_COST),
             )
-            .where(Usage.outcome != "refused", *usage_conds(s))
+            .where(*usage_conds(s))
             .group_by(col)
             .order_by(col)
         )

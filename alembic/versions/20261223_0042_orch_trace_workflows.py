@@ -129,6 +129,9 @@ def upgrade() -> None:
             IF has_table_privilege(r.rolname, 'orch.tasks', 'INSERT') THEN
               EXECUTE format('GRANT SELECT, INSERT ON orch.workflows, orch.workflow_versions '
                              'TO %I', r.rolname);
+              -- workflows.create_version updates a workflow's title/description; versions
+              -- stay insert-only (and the trigger refuses changes anyway)
+              EXECUTE format('GRANT UPDATE ON orch.workflows TO %I', r.rolname);
             ELSIF has_table_privilege(r.rolname, 'orch.tasks', 'SELECT') THEN
               EXECUTE format('GRANT SELECT ON orch.workflows, orch.workflow_versions '
                              'TO %I', r.rolname);
