@@ -100,15 +100,19 @@ async def ai_usage_for(
         | (Usage.cost_known.is_(False))
         | (Usage.outcome == "reserved")
     )
+    tok_known = Usage.tokens_known.is_(True) & (Usage.outcome != "reserved")
     totals = (
         await db.execute(
             _scoped(
                 select(
                     func.count(),
-                    func.coalesce(func.sum(Usage.input_tokens), 0),
-                    func.coalesce(func.sum(Usage.output_tokens), 0),
-                    func.coalesce(func.sum(Usage.cache_read_tokens), 0),
-                    func.coalesce(func.sum(Usage.cache_write_tokens), 0),
+                    # tokens: known rows only (an unknown row's stored numbers are partial)
+                    func.coalesce(func.sum(case((tok_known, Usage.input_tokens), else_=0)), 0),
+                    func.coalesce(func.sum(case((tok_known, Usage.output_tokens), else_=0)), 0),
+                    func.coalesce(func.sum(case((tok_known, Usage.cache_read_tokens), else_=0)), 0),
+                    func.coalesce(
+                        func.sum(case((tok_known, Usage.cache_write_tokens), else_=0)), 0
+                    ),
                     func.coalesce(func.sum(case((unknown, 0), else_=Usage.cost_usd)), 0),
                     func.coalesce(func.sum(case((unknown, 1), else_=0)), 0),
                     func.coalesce(func.sum(case((unknown, Usage.cost_usd), else_=0)), 0),

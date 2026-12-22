@@ -1,7 +1,7 @@
 {
   "report": "phase2-demo-workflows",
   "environment": "local throwaway database",
-  "generated_at": "2026-12-22T20:28:25+00:00",
+  "generated_at": "2026-12-22T21:34:00+00:00",
   "alembic_head": "0043",
   "model_call_guard": {
     "attempts": 0,
@@ -11,14 +11,14 @@
     {
       "workflow_id": "demo.products_compare",
       "workflow_version": 1,
-      "run_id": "5be85dcf-afff-4428-8fbf-6617afa89dbe",
-      "correlation_id": "2ac30261-20e9-4799-8618-941481a63e2b",
+      "run_id": "205269e2-ff57-4d2f-8e18-dd1ff8207061",
+      "correlation_id": "272b4c5c-2f3a-409e-b01c-e323203dbc08",
       "status": "succeeded",
       "steps": 10,
       "executions": 10,
       "executions_succeeded": 10,
-      "run_wall_ms": 2116,
-      "execution_ms_total": 320,
+      "run_wall_ms": 1562,
+      "execution_ms_total": 225,
       "python_only": true,
       "ai_calls": 0,
       "ai_input_tokens": 0,
@@ -46,21 +46,21 @@
     {
       "workflow_id": "demo.flights_compare",
       "workflow_version": 1,
-      "run_id": "c76e388a-1593-4b31-b7dd-64d22682cd93",
-      "correlation_id": "e2a9830e-ae46-423a-a328-46014c5afc09",
+      "run_id": "9aa4ff9f-0c99-48d1-b1f0-dba50923f8fd",
+      "correlation_id": "fffd64ca-3d3f-4b2c-83bc-a8a46ca323f3",
       "status": "succeeded",
       "steps": 8,
       "executions": 8,
       "executions_succeeded": 8,
-      "run_wall_ms": 1816,
-      "execution_ms_total": 292,
+      "run_wall_ms": 1347,
+      "execution_ms_total": 224,
       "python_only": true,
       "ai_calls": 0,
       "ai_input_tokens": 0,
       "ai_output_tokens": 0,
       "ai_cost_usd": "0",
       "artifacts": [
-        "artifact:313ddb13-d70b-45f5-841a-b5eb4d5cfca9"
+        "artifact:216add63-5623-4c63-a5bb-b92b43f6aa4f"
       ],
       "result": {
         "flights_ranked": 5,
@@ -82,21 +82,21 @@
     {
       "workflow_id": "demo.flights_compare_xlsx",
       "workflow_version": 1,
-      "run_id": "0adb1c12-d5e6-4ebd-b08f-026dfeac393b",
-      "correlation_id": "4fd1faac-1924-449b-958d-7ac7f8559a05",
+      "run_id": "c9859697-e7b0-452f-9dd4-09fd40c435af",
+      "correlation_id": "600baad1-9596-48bf-a6d6-0789f59acc5c",
       "status": "succeeded",
       "steps": 8,
       "executions": 8,
       "executions_succeeded": 8,
-      "run_wall_ms": 1900,
-      "execution_ms_total": 311,
+      "run_wall_ms": 1401,
+      "execution_ms_total": 223,
       "python_only": true,
       "ai_calls": 0,
       "ai_input_tokens": 0,
       "ai_output_tokens": 0,
       "ai_cost_usd": "0",
       "artifacts": [
-        "artifact:6b0857ef-3455-4e24-8152-99025b044c60"
+        "artifact:a5d0985c-36db-40cd-8838-f49bbe6b983a"
       ],
       "result": {
         "flights_ranked": 5,
@@ -118,14 +118,14 @@
     {
       "workflow_id": "demo.candles_daily",
       "workflow_version": 1,
-      "run_id": "305cd985-78ec-4d50-b15e-f4a348319f1d",
-      "correlation_id": "35524393-3709-435d-9abb-3b36531fd3d8",
+      "run_id": "b3b65148-2296-4f54-a271-606a2a791c6e",
+      "correlation_id": "21df02aa-b7c7-47f4-b1fb-d1e8d7c31d5e",
       "status": "succeeded",
       "steps": 7,
       "executions": 7,
       "executions_succeeded": 7,
-      "run_wall_ms": 1598,
-      "execution_ms_total": 251,
+      "run_wall_ms": 1201,
+      "execution_ms_total": 190,
       "python_only": true,
       "ai_calls": 0,
       "ai_input_tokens": 0,
@@ -373,5 +373,21 @@
       "executions": 1,
       "python_only": 1
     }
-  ]
+  ],
+  "analytics": {
+    "executions": 33,
+    "python_only": 33,
+    "ai_assisted": 0,
+    "ai_dependency_ratio": 0.0,
+    "ai_calls": 0,
+    "ai_known_input_tokens": 0,
+    "ai_known_output_tokens": 0,
+    "ai_unknown_token_calls": 0,
+    "ai_cost_known_usd": "0",
+    "ai_cost_unknown_calls": 0,
+    "estimated_avoided_ai_calls": {
+      "value": 2,
+      "label": "estimate"
+    }
+  }
 }

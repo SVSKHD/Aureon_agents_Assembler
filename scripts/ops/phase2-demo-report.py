@@ -42,7 +42,7 @@ from app.models.auth import User  # noqa: E402
 from app.models.orch import OrchStep, OrchTask  # noqa: E402
 from app.models.plugins import PluginExecution  # noqa: E402
 from app.orchestrator.scopes import scopes_for_role  # noqa: E402
-from app.plugins import catalogue, demos, registry, workflows  # noqa: E402
+from app.plugins import catalogue, demos, metrics, registry, workflows  # noqa: E402
 from app.workers.orchestrator import run_once  # noqa: E402
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
@@ -268,6 +268,9 @@ async def _report(
                 r["workflows"].add(wid)
                 r["executions"] += 1
                 r["python_only"] += bool(x.python_only)
+        # The canonical analytics (app/plugins/metrics.py, what GET /observatory/analytics
+        # serves): python-only / AI-assisted recomputed from ai.usage, tokens known-only.
+        canon = await metrics.summary(db, metrics.Scope())
     plugin_reuse = [
         {
             "plugin": ref,
@@ -294,6 +297,22 @@ async def _report(
             "plugins_shared_by_definition": len(demos.shared_plugins()),
         },
         "plugin_reuse": plugin_reuse,
+        "analytics": {
+            "executions": canon.totals.ran,
+            "python_only": canon.totals.python_only,
+            "ai_assisted": canon.totals.ai_assisted,
+            "ai_dependency_ratio": canon.ai_dependency_ratio,
+            "ai_calls": canon.ai_calls,
+            "ai_known_input_tokens": canon.ai_input_tokens,
+            "ai_known_output_tokens": canon.ai_output_tokens,
+            "ai_unknown_token_calls": canon.ai_unknown_token_calls,
+            "ai_cost_known_usd": str(canon.ai_cost_known_usd),
+            "ai_cost_unknown_calls": canon.ai_cost_unknown_calls,
+            "estimated_avoided_ai_calls": {
+                "value": canon.estimated_avoided_ai_calls,
+                "label": "estimate",
+            },
+        },
     }
 
 
