@@ -141,3 +141,38 @@ def test_strategy_and_spec_errors_use_fixed_reasons() -> None:
 
     src = inspect.getsource(research)
     assert "str(exc)" not in src and "{exc}" not in src
+
+
+# --- 11d. response Literals mirror the contract enums / CHECK constraints ---------------------
+
+
+def test_response_literals_match_the_contract() -> None:
+    from typing import get_args
+
+    from app.models.orch import STEP_STATUS_SQL, TASK_STATUS_SQL
+    from app.models.plugins import EXEC_STATUS_SQL
+    from app.plugins import contract as c
+    from app.schemas import plugins as sch
+
+    def sql(v: str) -> set[str]:
+        return {x.strip().strip("'") for x in v.split(",")}
+
+    pairs = [
+        (sch.LifecycleLit, {e.value for e in c.Lifecycle}),
+        (sch.SideEffectLit, {e.value for e in c.SideEffect}),
+        (sch.DeterminismLit, {e.value for e in c.Determinism}),
+        (sch.ExecutionModeLit, {e.value for e in c.ExecutionMode}),
+        (sch.TrustLit, {e.value for e in c.Trust}),
+        (sch.CreationMethodLit, {e.value for e in c.CreationMethod}),
+        (sch.ExecutionStatusLit, sql(EXEC_STATUS_SQL)),
+        (sch.RunStatusLit, sql(TASK_STATUS_SQL)),
+        (sch.StepStatusLit, sql(STEP_STATUS_SQL)),
+    ]
+    for lit, values in pairs:
+        assert set(get_args(lit)) == values, lit
+
+
+def test_strip_abs_paths() -> None:
+    assert redact.strip_abs_paths(
+        {"t": ["/srv/a/tests/x.py::n", "tests/y.py", "https://h/a/b", r"C:\u\z.py"]}
+    ) == {"t": ["x.py::n", "tests/y.py", "https://h/a/b", "z.py"]}

@@ -108,6 +108,22 @@ def scrub_nul(value: Any) -> Any:
     return value
 
 
+# An absolute filesystem path (POSIX, ~/, or a Windows drive) not inside a URL or relative path.
+_ABS_PATH = re.compile(r"(?<![\w.:/\\~-])(?:~|[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])*([^\s'\"/\\]*)")
+
+
+def strip_abs_paths(value: Any) -> Any:
+    """A copy where every absolute filesystem path in a string keeps only its last component
+    (`/srv/x/tests/test_a.py::t` -> `test_a.py::t`). For display of test evidence."""
+    if isinstance(value, str):
+        return _ABS_PATH.sub(lambda m: m.group(1), value)
+    if isinstance(value, dict):
+        return {k: strip_abs_paths(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [strip_abs_paths(v) for v in value]
+    return value
+
+
 def redact_text(text: str, profile: Profile = "preview") -> str:
     out = text.replace("\x00", "\ufffd")
     out = _URL_USERINFO.sub(lambda m: m.group(1) + REDACTED + "@", out)

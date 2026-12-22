@@ -17,6 +17,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.plugins.contract import Lifecycle
 from app.plugins.workflows import WorkflowDefinition
 
+# Contract enums as Literals, so the OpenAPI schema (and the generated frontend types) carry
+# the exact value sets. tests/test_plugins_review_unit.py keeps them equal to the enums /
+# CHECK constraints they mirror.
+LifecycleLit = Literal[
+    "draft", "validated", "approved", "active", "disabled", "deprecated", "revoked"
+]
+SideEffectLit = Literal["none", "artifact", "internal_write", "external_write"]
+DeterminismLit = Literal["deterministic", "nondeterministic"]
+ExecutionModeLit = Literal["inproc", "worker", "sandbox"]
+TrustLit = Literal["builtin", "reviewed", "untrusted"]
+CreationMethodLit = Literal["builtin", "imported", "ai_generated"]
+ExecutionStatusLit = Literal["running", "succeeded", "failed", "timed_out", "refused"]
+RunStatusLit = Literal["queued", "running", "awaiting_approval", "succeeded", "failed", "cancelled"]
+StepStatusLit = Literal[
+    "pending", "awaiting_approval", "running", "succeeded", "failed", "skipped", "cancelled"
+]
+
 # --- plugins ----------------------------------------------------------------------------------
 
 
@@ -28,7 +45,7 @@ class PluginOut(BaseModel):
     capabilities: list[str]
     tags: list[str]
     author: str
-    creation_method: str
+    creation_method: CreationMethodLit
     version_count: int
     latest_active_version: str | None  # display only: execution always pins exactly
     created_at: datetime
@@ -37,12 +54,12 @@ class PluginOut(BaseModel):
 
 class PluginVersionBrief(BaseModel):
     version: str
-    lifecycle: str
+    lifecycle: LifecycleLit
     checksum: str
-    execution_mode: str
-    side_effect: str
-    determinism: str
-    trust: str
+    execution_mode: ExecutionModeLit
+    side_effect: SideEffectLit
+    determinism: DeterminismLit
+    trust: TrustLit
     created_at: datetime
 
 
@@ -51,11 +68,11 @@ class PluginDetailOut(PluginOut):
 
 
 class ExecutionContractOut(BaseModel):
-    determinism: str
+    determinism: DeterminismLit
     idempotent: bool
     retry_eligible: bool
-    side_effect: str
-    execution_mode: str
+    side_effect: SideEffectLit
+    execution_mode: ExecutionModeLit
     timeout_seconds: int
     limits: dict[str, int]
     ai_usage: str
@@ -68,7 +85,7 @@ class SecurityOut(BaseModel):
     filesystem: str
     secret_refs: list[str]  # setting NAMES, never values
     approval_required: bool
-    trust: str
+    trust: TrustLit
 
 
 class DependencyOut(BaseModel):
@@ -77,7 +94,7 @@ class DependencyOut(BaseModel):
 
 
 class ProvenanceOut(BaseModel):
-    creation_method: str
+    creation_method: CreationMethodLit
     author: str
     checksum: str
     wraps: str | None
@@ -86,9 +103,9 @@ class ProvenanceOut(BaseModel):
 
 
 class LifecycleStateOut(BaseModel):
-    state: str
+    state: LifecycleLit
     changed_at: datetime
-    changed_by: str
+    changed_by: str | None  # admin only (an actor identity); None for other users
     reason: str | None
     executable: bool
 
@@ -113,7 +130,7 @@ class PluginVersionDetailOut(BaseModel):
     provenance: ProvenanceOut
     dependencies: list[DependencyOut]
     lifecycle: LifecycleStateOut
-    test_evidence: dict[str, Any]
+    test_evidence: dict[str, Any]  # test names; absolute filesystem paths are stripped
     compatible_workflow_versions: list[WorkflowRefOut]
     created_at: datetime
 
@@ -124,13 +141,13 @@ class DiscoveryMatchOut(BaseModel):
     name: str
     category: str
     capabilities: list[str]
-    lifecycle: str
-    side_effect: str
-    determinism: str
+    lifecycle: LifecycleLit
+    side_effect: SideEffectLit
+    determinism: DeterminismLit
     exact_capability: bool
     score: int
     matched_properties: list[str]
-    reuse_runs: int
+    reuse_runs: int  # the caller's own runs (admins: everyone's); also orders the matches
 
 
 class PluginUsageOut(BaseModel):
@@ -158,7 +175,7 @@ class LifecycleIn(BaseModel):
 # --- workflows --------------------------------------------------------------------------------
 
 
-class WorkflowOut(BaseModel):
+class WorkflowSummaryOut(BaseModel):
     id: str
     title: str
     description: str
@@ -176,7 +193,7 @@ class WorkflowVersionBrief(BaseModel):
     created_at: datetime
 
 
-class WorkflowDetailOut(WorkflowOut):
+class WorkflowDetailOut(WorkflowSummaryOut):
     versions: list[WorkflowVersionBrief]
 
 
@@ -200,7 +217,7 @@ class RunStartIn(BaseModel):
 class RunStartOut(BaseModel):
     run_id: uuid.UUID
     title: str
-    status: str
+    status: RunStatusLit
     workflow_id: str
     workflow_version: int
     correlation_id: uuid.UUID | None
@@ -214,7 +231,7 @@ class RunStartOut(BaseModel):
 class RunSummaryOut(BaseModel):
     id: uuid.UUID
     title: str
-    status: str
+    status: RunStatusLit
     owner_user_id: uuid.UUID
     workflow_id: str | None
     workflow_version: int | None
@@ -234,7 +251,7 @@ class RunStepOut(BaseModel):
     action: str
     plugin_id: str | None
     plugin_version: str | None
-    status: str
+    status: StepStatusLit
     attempt: int
     max_attempts: int
     error_code: str | None
@@ -265,7 +282,7 @@ class ExecutionSummaryOut(BaseModel):
     id: uuid.UUID
     plugin_id: str
     plugin_version: str
-    status: str
+    status: ExecutionStatusLit
     correlation_id: uuid.UUID
     run_id: uuid.UUID | None
     step_id: uuid.UUID | None
@@ -274,6 +291,7 @@ class ExecutionSummaryOut(BaseModel):
     attempt: int
     error_class: str | None
     error_code: str | None
+    # At-finish snapshot (analytics recompute AI assistance from ai.usage).
     python_only: bool | None
     ai_calls: int
     started_at: datetime
@@ -310,10 +328,11 @@ class AiCallOut(BaseModel):
     necessity: str
     category: str
     outcome: str
-    input_tokens: int
-    output_tokens: int
-    cache_read_tokens: int
-    cache_write_tokens: int
+    # None when tokens_known is false (unknown is never reported as 0).
+    input_tokens: int | None
+    output_tokens: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
     tokens_known: bool
     cost_usd: Decimal | None  # None when the cost is unknown (never folded into 0)
     cost_known: bool
@@ -368,8 +387,10 @@ class TotalsOut(BaseModel):
 class AiBreakdownOut(BaseModel):
     key: str
     calls: int
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int  # known only
+    output_tokens: int  # known only
+    cache_read_tokens: int  # known only
+    cache_write_tokens: int  # known only
     tokens_unknown_calls: int
     cost_known_usd: Decimal
     cost_unknown_calls: int
@@ -387,6 +408,16 @@ class FailureCountOut(BaseModel):
     count: int
 
 
+class AiTokenTotalsOut(BaseModel):
+    """Summed over calls whose tokens are known; the others are counted, never folded in."""
+
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    unknown_token_calls: int
+
+
 class AnalyticsOut(BaseModel):
     scope: Literal["own", "all"]
     since: datetime | None
@@ -400,6 +431,7 @@ class AnalyticsOut(BaseModel):
     ai_calls: int
     ai_cost_known_usd: Decimal
     ai_cost_unknown_calls: int
+    ai_tokens: AiTokenTotalsOut
     estimated_avoided_ai_calls: EstimateOut
     failures: list[FailureCountOut]
     duration_p50_ms: float | None

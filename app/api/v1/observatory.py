@@ -27,6 +27,7 @@ from app.schemas.common import Page
 from app.schemas.plugins import (
     AiBreakdownOut,
     AiCallOut,
+    AiTokenTotalsOut,
     AiTotalsOut,
     AnalyticsOut,
     EstimateOut,
@@ -112,10 +113,10 @@ def _ai_out(u: Usage) -> AiCallOut:
         necessity=u.necessity,
         category=u.category,
         outcome=u.outcome,
-        input_tokens=u.input_tokens,
-        output_tokens=u.output_tokens,
-        cache_read_tokens=u.cache_read_tokens,
-        cache_write_tokens=u.cache_write_tokens,
+        input_tokens=u.input_tokens if u.tokens_known else None,
+        output_tokens=u.output_tokens if u.tokens_known else None,
+        cache_read_tokens=u.cache_read_tokens if u.tokens_known else None,
+        cache_write_tokens=u.cache_write_tokens if u.tokens_known else None,
         tokens_known=u.tokens_known,
         cost_usd=u.cost_usd if known else None,
         cost_known=known,
@@ -134,8 +135,8 @@ def _ai_totals(calls: list[AiCallOut]) -> AiTotalsOut:
     counted = [c for c in calls if c.outcome != "refused"]
     return AiTotalsOut(
         calls=len(counted),
-        input_tokens=sum(c.input_tokens for c in counted),
-        output_tokens=sum(c.output_tokens for c in counted),
+        input_tokens=sum(c.input_tokens or 0 for c in counted if c.tokens_known),
+        output_tokens=sum(c.output_tokens or 0 for c in counted if c.tokens_known),
         tokens_unknown_calls=sum(1 for c in counted if not c.tokens_known),
         cost_known_usd=sum((c.cost_usd for c in counted if c.cost_usd is not None), Decimal(0)),
         cost_unknown_calls=sum(1 for c in counted if not c.cost_known),
@@ -502,6 +503,13 @@ async def analytics(
         ai_calls=s.ai_calls,
         ai_cost_known_usd=s.ai_cost_known_usd,
         ai_cost_unknown_calls=s.ai_cost_unknown_calls,
+        ai_tokens=AiTokenTotalsOut(
+            input_tokens=s.ai_input_tokens,
+            output_tokens=s.ai_output_tokens,
+            cache_read_tokens=s.ai_cache_read_tokens,
+            cache_write_tokens=s.ai_cache_write_tokens,
+            unknown_token_calls=s.ai_unknown_token_calls,
+        ),
         estimated_avoided_ai_calls=EstimateOut(
             value=s.estimated_avoided_ai_calls,
             method=(

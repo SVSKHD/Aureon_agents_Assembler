@@ -17,6 +17,7 @@ from app.auth.deps import AdminRequired, Current, DbSession
 from app.models.plugins import Plugin, PluginVersion
 from app.plugins import discovery, metrics, registry, workflows
 from app.plugins.contract import EXECUTABLE_STATES, Lifecycle
+from app.plugins.redact import strip_abs_paths
 from app.schemas.common import Page
 from app.schemas.plugins import (
     DependencyOut,
@@ -166,7 +167,10 @@ async def discover_plugins(
         determinism=determinism,
         accepts=accepts,
     )
-    matches = await discovery.discover(db, q)
+    # Reuse (shown and used for ordering) counts the caller's own runs; admins see everyone's.
+    matches = await discovery.discover(
+        db, q, user_id=None if _is_admin(current) else current.user.id
+    )
     return [
         DiscoveryMatchOut(
             plugin_id=m.candidate.plugin_id,
@@ -276,11 +280,11 @@ async def _version_detail(
         lifecycle=LifecycleStateOut(
             state=v.lifecycle,
             changed_at=v.lifecycle_changed_at,
-            changed_by=v.lifecycle_changed_by,
+            changed_by=v.lifecycle_changed_by if admin else None,
             reason=v.lifecycle_reason,
             executable=Lifecycle(v.lifecycle) in EXECUTABLE_STATES,
         ),
-        test_evidence=v.test_evidence or {},
+        test_evidence=strip_abs_paths(v.test_evidence or {}),
         compatible_workflow_versions=[WorkflowRefOut(workflow_id=w, version=n) for w, n in compat],
         created_at=v.created_at,
     )
