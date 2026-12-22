@@ -87,7 +87,9 @@ async def db_clean(migrated: str) -> AsyncIterator[str]:
         await conn.execute(
             text(
                 "TRUNCATE music.track_usage, music.render_jobs, music.tracks, music.api_keys, "
-                "music.clients, orch.task_events, orch.task_steps, orch.tasks, "
+                "music.clients, plugins.executions, plugins.plugin_versions, plugins.plugins, "
+                "orch.task_events, orch.task_steps, orch.tasks, orch.workflow_versions, "
+                "orch.workflows, "
                 "agents.agent_logs, agents.agent_runs, agents.scheduled_jobs, "
                 "agents.agents, agents.repair_tasks, agents.incidents, "
                 "agents.generated_assets, agents.image_jobs, "

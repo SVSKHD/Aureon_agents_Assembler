@@ -45,7 +45,8 @@ from app.models.music import (
     MusicTrack,
     MusicTrackUsage,
 )
-from app.models.orch import OrchEvent, OrchStep, OrchTask
+from app.models.orch import OrchEvent, OrchStep, OrchTask, OrchWorkflow, OrchWorkflowVersion
+from app.models.plugins import Plugin, PluginExecution, PluginVersion
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 
@@ -90,6 +91,11 @@ __all__ = [
     "OrchEvent",
     "OrchStep",
     "OrchTask",
+    "OrchWorkflow",
+    "OrchWorkflowVersion",
+    "Plugin",
+    "PluginExecution",
+    "PluginVersion",
     "RepairTask",
     "RepoEvent",
     "Review",
