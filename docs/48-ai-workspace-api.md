@@ -134,7 +134,7 @@ self-hosted faster-whisper service at `WHISPER_URL` (internal host, egress-compa
 ## Implementation notes
 
 Code: `app/api/v1/ai.py` (providers, chat, cancel, conversations, correct, extract),
-`app/api/v1/ai_artifacts.py`, `app/api/v1/voice.py` (transcribe), `app/ai/providers/`
+`app/api/v1/ai_artifacts.py`, `app/api/v1/transcribe.py`, `app/ai/providers/`
 (Gemini, OpenAI, catalog), `app/ai/turns.py` (cancel registry), `app/ai/assist.py`
 (correct / extract), `app/ai/chat.py` (fork, text turns, cancelled saves),
 `app/services/transcribe.py`. Tests: `tests/test_ai_workspace_db.py`,
