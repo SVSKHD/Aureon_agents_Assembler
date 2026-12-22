@@ -27,9 +27,26 @@ async def test_request_id_unsafe_value_replaced(client: AsyncClient) -> None:
     assert r.headers["x-request-id"] != "bad id\nwith newline"
 
 
-async def test_readiness_reports_each_failure(client: AsyncClient) -> None:
-    # Default test settings point Postgres at a closed port. No Ollama check any more.
-    r = await client.get("/api/health/ready")
+async def test_readiness_reports_each_failure(settings: Settings) -> None:
+    # Postgres and Redis on closed ports, set here: the `settings` fixture points at the live
+    # test services when TEST_DATABASE_URL / TEST_REDIS_URL are set, and readiness is then 200
+    # (TD-08, docs/ops/test-baseline.md). No Ollama check any more.
+    from asgi_lifespan import LifespanManager
+    from httpx import ASGITransport
+
+    from app.main import create_app
+
+    closed = Settings.model_validate(
+        {
+            **settings.model_dump(),
+            "DATABASE_URL": "postgresql+asyncpg://x:x@127.0.0.1:1/none",
+            "REDIS_URL": "redis://127.0.0.1:1/15",
+        }
+    )
+    async with LifespanManager(create_app(closed)) as mgr:
+        transport = ASGITransport(app=mgr.app)
+        async with AsyncClient(transport=transport, base_url="https://test") as client:
+            r = await client.get("/api/health/ready")
     assert r.status_code == 503
     body = r.json()
     assert body["status"] == "not_ready"
