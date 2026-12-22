@@ -38,6 +38,7 @@ from app.api.v1 import (
     stock_signals,
     system,
     trading,
+    transcribe,
     ui_manifest,
     voice,
 )
@@ -69,6 +70,7 @@ api_router.include_router(github_webhooks.router)  # POST /api/v1/github/webhook
 api_router.include_router(approvals.router)  # /api/v1/approvals
 api_router.include_router(audit_events.router)  # /api/v1/audit/events
 api_router.include_router(voice.router)  # /api/v1/voice/intent (navigation only)
+api_router.include_router(transcribe.router)  # /api/v1/voice/transcribe (docs/44)
 api_router.include_router(repairs.router)  # /api/v1/repairs (Phase 18 self-repair)
 api_router.include_router(reviews.router)  # /api/v1/reviews + …/pulls/{n}/claude-review
 api_router.include_router(app_settings.router)  # /api/v1/settings (runtime settings + secrets)
