@@ -26,6 +26,7 @@ executed the version (desc), then plugin id, then version (semver desc).
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -223,24 +224,29 @@ def _neg_semver(v: str) -> tuple[int, int, int]:
 # --- database ---------------------------------------------------------------------------------
 
 
-async def reuse_counts(db: AsyncSession) -> dict[tuple[str, str], int]:
-    """Distinct runs (and run-less correlation ids) that executed each version."""
-    rows = (
-        await db.execute(
-            select(
-                PluginExecution.plugin_id,
-                PluginExecution.plugin_version,
-                func.count(func.distinct(PluginExecution.correlation_id)),
-            )
-            .where(PluginExecution.status != "refused")
-            .group_by(PluginExecution.plugin_id, PluginExecution.plugin_version)
+async def reuse_counts(
+    db: AsyncSession, *, user_id: uuid.UUID | None = None
+) -> dict[tuple[str, str], int]:
+    """Distinct runs (and run-less correlation ids) that executed each version, counted over
+    `user_id`'s own executions (a non-admin must not learn other users' activity), or over
+    everyone's when `user_id` is None (admins only)."""
+    stmt = (
+        select(
+            PluginExecution.plugin_id,
+            PluginExecution.plugin_version,
+            func.count(func.distinct(PluginExecution.correlation_id)),
         )
-    ).all()
+        .where(PluginExecution.status != "refused")
+        .group_by(PluginExecution.plugin_id, PluginExecution.plugin_version)
+    )
+    if user_id is not None:
+        stmt = stmt.where(PluginExecution.user_id == user_id)
+    rows = (await db.execute(stmt)).all()
     return {(p, v): int(n) for p, v, n in rows}
 
 
-async def load_candidates(db: AsyncSession) -> list[Candidate]:
-    reuse = await reuse_counts(db)
+async def load_candidates(db: AsyncSession, *, user_id: uuid.UUID | None = None) -> list[Candidate]:
+    reuse = await reuse_counts(db, user_id=user_id)
     rows = (
         await db.execute(
             select(PluginVersion, Plugin).join(Plugin, Plugin.id == PluginVersion.plugin_id)
@@ -265,5 +271,7 @@ async def load_candidates(db: AsyncSession) -> list[Candidate]:
     ]
 
 
-async def discover(db: AsyncSession, q: Query) -> list[Match]:
-    return rank(await load_candidates(db), q)
+async def discover(db: AsyncSession, q: Query, *, user_id: uuid.UUID | None = None) -> list[Match]:
+    """Ranking and the reported reuse use the SAME counts: the caller's own (`user_id`), or
+    everyone's for an admin (`user_id=None`)."""
+    return rank(await load_candidates(db, user_id=user_id), q)

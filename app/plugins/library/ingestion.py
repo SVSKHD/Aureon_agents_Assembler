@@ -32,6 +32,7 @@ from app.plugins.library.common import (
     make,
     new_table,
     require_columns,
+    safe_reason,
     safe_regex,
     to_datetime,
     unique_name,
@@ -548,7 +549,7 @@ def normalize_datetimes(ctx: PluginContext, inp: TableInput, cfg: DatetimeConfig
             try:
                 dt = to_datetime(v, tz=tz, unit=cfg.epoch_unit, lo=lo, hi=hi, fmt=cfg.format)
             except (ValueError, OverflowError) as exc:
-                reason = str(exc)[:120]
+                reason = safe_reason(exc, "unreadable timestamp")
                 if cfg.on_error == "fail":
                     fail("bad_timestamp", f"row {i} column {c[:40]}: {reason}")
                 if len(errors) < 100:

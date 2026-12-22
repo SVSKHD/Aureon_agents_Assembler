@@ -14,6 +14,7 @@ from pydantic import Field, model_validator
 
 from app.plugins.contract import Category, PluginContext, Strict
 from app.plugins.library.common import (
+    DataFreeError,
     SafePattern,
     cast_value,
     check_rows,
@@ -22,6 +23,7 @@ from app.plugins.library.common import (
     make,
     new_table,
     require_columns,
+    safe_reason,
     safe_regex,
     to_float,
     unique_name,
@@ -86,13 +88,13 @@ class Condition(Strict):
     def _shape(self) -> Condition:
         listy = self.op in ("in", "not_in")
         if listy != isinstance(self.value, list):
-            raise ValueError(f"{self.op} needs {'a list' if listy else 'a single'} value")
+            raise DataFreeError(f"{self.op} needs {'a list' if listy else 'a single'} value")
         if isinstance(self.value, list) and len(self.value) > 1000:
-            raise ValueError("at most 1000 values")
+            raise DataFreeError("at most 1000 values")
         if self.op in ("contains", "startswith", "endswith", "matches") and not isinstance(
             self.value, str
         ):
-            raise ValueError(f"{self.op} needs a string value")
+            raise DataFreeError(f"{self.op} needs a string value")
         return self
 
 
@@ -259,7 +261,7 @@ class Aggregation(Strict):
     @model_validator(mode="after")
     def _col(self) -> Aggregation:
         if self.column is None and self.op != "count":
-            raise ValueError(f"{self.op} needs a column")
+            raise DataFreeError(f"{self.op} needs a column")
         return self
 
 
@@ -451,9 +453,9 @@ class Operand(Strict):
     @model_validator(mode="after")
     def _one(self) -> Operand:
         if (self.column is None) == (self.const is None):
-            raise ValueError("an operand is exactly one of column or const")
+            raise DataFreeError("an operand is exactly one of column or const")
         if self.const is not None and not math.isfinite(self.const):
-            raise ValueError("const must be finite")
+            raise DataFreeError("const must be finite")
         return self
 
 
@@ -647,13 +649,13 @@ class JoinConfig(Strict):
     @model_validator(mode="after")
     def _keys(self) -> JoinConfig:
         if self.on is None and (self.left_on is None or self.right_on is None):
-            raise ValueError("give on, or both left_on and right_on")
+            raise DataFreeError("give on, or both left_on and right_on")
         if self.on is not None and (self.left_on or self.right_on):
-            raise ValueError("give on, or left_on/right_on, not both")
+            raise DataFreeError("give on, or left_on/right_on, not both")
         if self.on is None and len(self.left_on or []) != len(self.right_on or []):
-            raise ValueError("left_on and right_on must have the same length")
+            raise DataFreeError("left_on and right_on must have the same length")
         if self.on is not None and not self.on:
-            raise ValueError("on needs at least one column")
+            raise DataFreeError("on needs at least one column")
         return self
 
 
@@ -744,7 +746,7 @@ def duration_minutes(v: Scalar, number_unit: str = "minutes") -> float:
     if is_num(v):
         return float(v) * _DUR_OUT[number_unit]
     if not isinstance(v, str) or not v.strip() or len(v) > 100:
-        raise ValueError("not a duration")
+        raise DataFreeError("not a duration")
     s = v.strip()
     m = _ISO_DUR.match(s)
     if m and s.upper() not in ("P", "PT"):
@@ -759,11 +761,11 @@ def duration_minutes(v: Scalar, number_unit: str = "minutes") -> float:
     total, pos, found = 0.0, 0, False
     for tok in _HUMAN_TOKEN.finditer(s):
         if not _HUMAN_FILLER.match(s[pos : tok.start()]):
-            raise ValueError("not a duration")
+            raise DataFreeError("not a duration")
         total += float(tok.group(1)) * _UNIT_MIN[_human_unit(tok.group(2))]
         pos, found = tok.end(), True
     if not found or not _HUMAN_FILLER.match(s[pos:]):
-        raise ValueError("not a duration")
+        raise DataFreeError("not a duration")
     return total
 
 
@@ -801,7 +803,7 @@ class CurrencyConv(Strict):
     @model_validator(mode="after")
     def _src(self) -> CurrencyConv:
         if (self.currency is None) == (self.currency_column is None):
-            raise ValueError("give exactly one of currency or currency_column")
+            raise DataFreeError("give exactly one of currency or currency_column")
         return self
 
 
@@ -855,7 +857,7 @@ def _measure(v: Scalar, conv: MeasureConv) -> float:
         fail("unknown_unit", f"unknown {conv.kind} unit {conv.to_unit[:5]}")
     if is_num(v):
         if conv.from_unit is None:
-            raise ValueError("a bare number needs from_unit")
+            raise DataFreeError("a bare number needs from_unit")
         unit, qty = conv.from_unit, float(v)
     elif isinstance(v, str):
         m = _QTY.match(v.strip())
@@ -864,12 +866,12 @@ def _measure(v: Scalar, conv: MeasureConv) -> float:
         else:
             f = to_float(v)
             if f is None or conv.from_unit is None:
-                raise ValueError(f"not a {conv.kind}")
+                raise DataFreeError(f"not a {conv.kind}")
             qty, unit = f, conv.from_unit
     else:
-        raise ValueError(f"not a {conv.kind}")
+        raise DataFreeError(f"not a {conv.kind}")
     if unit not in table:
-        raise ValueError("unknown unit")
+        raise DataFreeError("unknown unit")
     return qty * table[unit] / table[conv.to_unit]
 
 
@@ -902,24 +904,25 @@ def normalize_units(ctx: PluginContext, inp: UnitsInput, cfg: UnitsConfig) -> Un
                 if isinstance(conv, CurrencyConv):
                     src = conv.currency or r.get(conv.currency_column or "")
                     if not isinstance(src, str) or src.strip().upper() not in rates:
-                        raise ValueError("unknown source currency")
+                        raise DataFreeError("unknown source currency")
                     amount = to_float(v)
                     if amount is None:
-                        raise ValueError("not an amount")
+                        raise DataFreeError("not an amount")
                     res = amount * rates[src.strip().upper()] / rates[conv.to]
                 elif isinstance(conv, DurationConv):
                     res = duration_minutes(v, conv.number_unit) / _DUR_OUT[conv.to]
                 else:
                     res = _measure(v, conv)
             except ValueError as exc:
+                reason = safe_reason(exc, "the value could not be converted")
                 if cfg.on_error == "fail":
-                    fail("conversion_failed", f"row {i} column {conv.column[:40]}: {exc}")
+                    fail("conversion_failed", f"row {i} column {conv.column[:40]}: {reason}")
                 failed += 1
                 if len(issues) < 100:
                     issues.append(
                         Issue(
                             code="conversion_failed",
-                            message=str(exc)[:120],
+                            message=reason,
                             row_index=i,
                             column=conv.column,
                         )

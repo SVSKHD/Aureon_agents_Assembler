@@ -9,7 +9,8 @@ New schema `plugins`:
 - `plugins.executions`: one row per execution attempt, unique idempotency key, FK RESTRICT to
   the exact version (so history survives revoke), SET NULL to the orch run.
 
-Grants follow 0038 (app roles get DML, read-only roles SELECT). Additive: no existing table
+Grants follow 0038 (app roles get SELECT/INSERT/UPDATE, plus DELETE on plugins.executions
+only, for retention; read-only roles SELECT). Additive: no existing table
 changes, so the previous image runs unchanged on this schema.
 
 Revision ID: 0041
@@ -82,6 +83,9 @@ BEGIN
     IF has_table_privilege(r.rolname, 'trading.trading_signals', 'INSERT') THEN
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA plugins TO %I',
                      r.rolname);
+      -- Retention (executor.purge_old_executions) deletes old executions; the registry
+      -- tables are never deleted from.
+      EXECUTE format('GRANT DELETE ON plugins.executions TO %I', r.rolname);
       EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA plugins TO %I', r.rolname);
     ELSIF has_table_privilege(r.rolname, 'trading.trading_signals', 'SELECT') THEN
       EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA plugins TO %I', r.rolname);

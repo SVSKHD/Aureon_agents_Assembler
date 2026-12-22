@@ -5,7 +5,12 @@ can be re-derived with SQL by anyone auditing it (docs/platform/ZERO_TOKEN_EXECU
 Definitions:
 
 * executions: rows in plugins.executions (one per attempt), `ran` = status != refused;
-* python_only: ran and no ai.usage row carries the execution id; ai_assisted: ran with >= 1;
+* python_only: ran (finished) and no ai.usage row carries the execution id; ai_assisted: ran
+  (finished) with >= 1. Computed from ai.usage at query time, NOT from the executions columns
+  `python_only` / `ai_calls`, which are the at-finish snapshot (an AI call attributed to the
+  execution after it finished, e.g. a late settle, flips the analytics but not the snapshot);
+* AI tokens: summed over rows with `tokens_known` only, plus the COUNT of rows whose tokens
+  are unknown (never folded into 0);
 * reuse of a version: distinct correlation ids (runs) and distinct workflows that ran it;
 * AI dependency ratio: ai_assisted / ran (None when nothing ran);
 * AI cost: the sum of `cost_usd` over rows whose cost is known and settled, plus the COUNT of
@@ -22,7 +27,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai import Usage
@@ -73,6 +78,13 @@ def usage_conds(s: Scope) -> list[Any]:
     return c
 
 
+# An execution is AI-assisted iff any ai.usage row references it (the live truth).
+_HAS_AI = exists().where(Usage.execution_id == PluginExecution.id)
+_FINISHED_RAN = PluginExecution.status.not_in(("refused", "running"))
+_PY_ONLY = and_(_FINISHED_RAN, ~_HAS_AI)
+_AI_ASSISTED = and_(_FINISHED_RAN, _HAS_AI)
+
+
 @dataclass
 class Totals:
     executions: int = 0
@@ -89,8 +101,8 @@ async def totals(db: AsyncSession, s: Scope) -> Totals:
             select(
                 PluginExecution.status,
                 func.count(),
-                func.count().filter(PluginExecution.python_only.is_(True)),
-                func.count().filter(PluginExecution.python_only.is_(False)),
+                func.count().filter(_PY_ONLY),
+                func.count().filter(_AI_ASSISTED),
             )
             .where(*_exec_conds(s))
             .group_by(PluginExecution.status)
@@ -135,7 +147,7 @@ async def per_plugin(db: AsyncSession, s: Scope) -> list[PluginUsage]:
                 func.count().filter(ran),
                 func.count().filter(PluginExecution.status == "succeeded"),
                 func.count().filter(PluginExecution.status.in_(("failed", "timed_out"))),
-                func.count().filter(PluginExecution.python_only.is_(True)),
+                func.count().filter(_PY_ONLY),
                 func.count(func.distinct(PluginExecution.correlation_id)).filter(ran),
                 func.count(func.distinct(PluginExecution.workflow_id)).filter(ran),
                 func.percentile_cont(0.5).within_group(PluginExecution.duration_ms).filter(ran),
@@ -188,9 +200,12 @@ class AiBreakdown:
     tokens_unknown_calls: int
     cost_known_usd: Decimal
     cost_unknown_calls: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 _UNKNOWN_COST = or_(Usage.cost_known.is_(False), Usage.outcome == "reserved")
+_KNOWN_TOKENS = Usage.tokens_known.is_(True)
 
 
 async def ai_breakdown(db: AsyncSession, s: Scope, *, by: str) -> list[AiBreakdown]:
@@ -201,9 +216,11 @@ async def ai_breakdown(db: AsyncSession, s: Scope, *, by: str) -> list[AiBreakdo
             select(
                 col,
                 func.count(),
-                func.coalesce(func.sum(Usage.input_tokens), 0),
-                func.coalesce(func.sum(Usage.output_tokens), 0),
+                func.coalesce(func.sum(Usage.input_tokens).filter(_KNOWN_TOKENS), 0),
+                func.coalesce(func.sum(Usage.output_tokens).filter(_KNOWN_TOKENS), 0),
                 func.count().filter(Usage.tokens_known.is_(False)),
+                func.coalesce(func.sum(Usage.cache_read_tokens).filter(_KNOWN_TOKENS), 0),
+                func.coalesce(func.sum(Usage.cache_write_tokens).filter(_KNOWN_TOKENS), 0),
                 func.coalesce(func.sum(case((_UNKNOWN_COST, Decimal(0)), else_=Usage.cost_usd)), 0),
                 func.count().filter(_UNKNOWN_COST),
             )
@@ -213,8 +230,8 @@ async def ai_breakdown(db: AsyncSession, s: Scope, *, by: str) -> list[AiBreakdo
         )
     ).all()
     return [
-        AiBreakdown(str(k), int(n), int(i), int(o), int(tu), Decimal(c), int(cu))
-        for k, n, i, o, tu, c, cu in rows
+        AiBreakdown(str(k), int(n), int(i), int(o), int(tu), Decimal(c), int(cu), int(cr), int(cw))
+        for k, n, i, o, tu, cr, cw, c, cu in rows
     ]
 
 
@@ -230,7 +247,7 @@ async def avoided_estimate(db: AsyncSession, s: Scope) -> int:
             ),
         )
         .where(
-            PluginExecution.python_only.is_(True),
+            ~_HAS_AI,
             PluginExecution.status == "succeeded",
             PluginVersion.replaces_ai_purpose.is_not(None),
             *_exec_conds(s),
@@ -249,6 +266,11 @@ class Summary:
     ai_calls: int
     ai_cost_known_usd: Decimal
     ai_cost_unknown_calls: int
+    ai_input_tokens: int
+    ai_output_tokens: int
+    ai_cache_read_tokens: int
+    ai_cache_write_tokens: int
+    ai_unknown_token_calls: int
     estimated_avoided_ai_calls: int
     duration_p50_ms: float | None
     duration_p95_ms: float | None
@@ -276,6 +298,11 @@ async def summary(db: AsyncSession, s: Scope) -> Summary:
         ai_calls=sum(b.calls for b in by_purpose),
         ai_cost_known_usd=sum((b.cost_known_usd for b in by_purpose), Decimal(0)),
         ai_cost_unknown_calls=sum(b.cost_unknown_calls for b in by_purpose),
+        ai_input_tokens=sum(b.input_tokens for b in by_purpose),
+        ai_output_tokens=sum(b.output_tokens for b in by_purpose),
+        ai_cache_read_tokens=sum(b.cache_read_tokens for b in by_purpose),
+        ai_cache_write_tokens=sum(b.cache_write_tokens for b in by_purpose),
+        ai_unknown_token_calls=sum(b.tokens_unknown_calls for b in by_purpose),
         estimated_avoided_ai_calls=await avoided_estimate(db, s),
         duration_p50_ms=float(p50) if p50 is not None else None,
         duration_p95_ms=float(p95) if p95 is not None else None,

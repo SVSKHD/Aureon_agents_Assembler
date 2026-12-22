@@ -27,6 +27,7 @@ from app.plugins.library.common import (
     make,
     new_table,
     require_columns,
+    safe_reason,
     to_datetime,
     to_float,
     zone,
@@ -77,7 +78,7 @@ def candle_frame(t: Table, c: CandleColumns) -> pd.DataFrame:
         try:
             ts = to_datetime(r.get(c.ts))
         except ValueError as exc:
-            fail("bad_timestamp", f"row {i}: {exc}")
+            fail("bad_timestamp", f"row {i}: {safe_reason(exc, 'unreadable timestamp')}")
         if ts is None:
             fail("bad_timestamp", f"row {i}: missing timestamp")
         if prev is not None and ts <= prev:
@@ -129,10 +130,12 @@ def compute_indicators(
     ctx: PluginContext, inp: CandlesInput, cfg: IndicatorsConfig
 ) -> IndicatorsOutput:
     zone(cfg.vwap_tz)
-    try:
-        specs = [indicators.parse_spec(s) for s in cfg.specs]
-    except indicators.SpecError as exc:
-        fail("invalid_spec", str(exc)[:200])
+    specs = []
+    for n, raw in enumerate(cfg.specs):
+        try:
+            specs.append(indicators.parse_spec(raw))
+        except indicators.SpecError:  # its text echoes the spec: index only
+            fail("invalid_spec", f"specs[{n}] is not a valid indicator spec")
     if len({s.name for s in specs}) != len(specs):
         fail("invalid_spec", "duplicate indicator spec")
     df = candle_frame(inp.candles, cfg.columns)
@@ -329,8 +332,8 @@ def strategy_signals(ctx: PluginContext, inp: CandlesInput, cfg: StrategyConfig)
     df = candle_frame(inp.candles, cfg.columns)
     try:
         decisions = fn(df, dict(cfg.params))
-    except ValueError as exc:
-        fail("invalid_params", str(exc)[:200])
+    except ValueError:  # strategy text may echo parameter values: fixed reason only
+        fail("invalid_params", "the strategy rejected its parameters")
     ts = _ts_strings(df)
     sides = [str(s) for s in decisions.side.tolist()]
     input_cols = [str(x) for x in decisions.inputs.columns]

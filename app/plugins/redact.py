@@ -12,6 +12,9 @@ Two profiles:
   JWT, PEM...). Generic entropy patterns are not applied, because they would corrupt legitimate
   data such as a sha256 a plugin computed. No depth/size bounding: size is enforced separately.
 
+Both profiles also redact the credentials of a URL (``scheme://user:pass@host`` keeps the
+scheme and host) and replace U+0000, which Postgres text/JSONB cannot store, with U+FFFD.
+
 Redaction never raises and never mutates its input.
 """
 
@@ -30,12 +33,15 @@ _STRONG_WORDS = frozenset(
     {
         "password", "passwd", "passphrase", "secret", "secrets", "token", "apikey",
         "authorization", "cookie", "cookies", "credential", "credentials", "privatekey",
-        "signature", "jwt", "bearer", "otp", "pin",
+        "signature", "jwt", "bearer", "otp", "pin", "pwd", "passcode", "dsn",
     }
 )  # fmt: skip
-_PREVIEW_WORDS = _STRONG_WORDS | {"key", "auth", "session", "sessionid"}
+_PREVIEW_WORDS = _STRONG_WORDS | {"key", "auth", "session", "sessionid", "pass"}
 # Joined forms checked on the whole lower-cased key without separators.
-_JOINED = ("apikey", "accesstoken", "refreshtoken", "privatekey", "clientsecret", "secretkey")
+_JOINED = (
+    "apikey", "accesstoken", "refreshtoken", "privatekey", "clientsecret", "secretkey",
+    "connectionstring", "connstring", "databaseurl",
+)  # fmt: skip
 # A key whose LAST segment is one of these describes a quantity, not a credential
 # ("token_count", "max_tokens" is fine anyway: "tokens" is not "token").
 _BENIGN_LAST = frozenset({"count", "counts", "total", "len", "length", "size", "limit", "budget"})
@@ -43,6 +49,7 @@ _BENIGN_LAST = frozenset({"count", "counts", "total", "len", "length", "size", "
 _SPLIT = re.compile(r"[^a-zA-Z0-9]+|(?<=[a-z0-9])(?=[A-Z])")
 
 # Prefixed credential formats: applied in both profiles.
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,30}://)[^\s/?#@]+@")
 _STRONG_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{8,}=*"),
     re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/]{8,}={0,2}"),
@@ -79,8 +86,47 @@ def sensitive_key(key: str, profile: Profile = "preview") -> bool:
     return any(j in joined for j in _JOINED)
 
 
+def has_nul(value: Any) -> bool:
+    """True if U+0000 appears in any string or key of a JSON-like value."""
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(has_nul(str(k)) or has_nul(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(has_nul(v) for v in value)
+    return False
+
+
+def scrub_nul(value: Any) -> Any:
+    """A copy with U+0000 replaced by U+FFFD in every string and key."""
+    if isinstance(value, str):
+        return value.replace("\x00", "\ufffd")
+    if isinstance(value, dict):
+        return {scrub_nul(str(k)): scrub_nul(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_nul(v) for v in value]
+    return value
+
+
+# An absolute filesystem path (POSIX, ~/, or a Windows drive) not inside a URL or relative path.
+_ABS_PATH = re.compile(r"(?<![\w.:/\\~-])(?:~|[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])*([^\s'\"/\\]*)")
+
+
+def strip_abs_paths(value: Any) -> Any:
+    """A copy where every absolute filesystem path in a string keeps only its last component
+    (`/srv/x/tests/test_a.py::t` -> `test_a.py::t`). For display of test evidence."""
+    if isinstance(value, str):
+        return _ABS_PATH.sub(lambda m: m.group(1), value)
+    if isinstance(value, dict):
+        return {k: strip_abs_paths(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [strip_abs_paths(v) for v in value]
+    return value
+
+
 def redact_text(text: str, profile: Profile = "preview") -> str:
-    out = text
+    out = text.replace("\x00", "\ufffd")
+    out = _URL_USERINFO.sub(lambda m: m.group(1) + REDACTED + "@", out)
     for p in _STRONG_PATTERNS:
         out = p.sub(REDACTED, out)
     if profile == "preview":
@@ -117,7 +163,7 @@ def redact(
                 if bounded and i >= max_items:
                     out["_more"] = len(v) - max_items
                     break
-                ks = str(k)
+                ks = str(k).replace("\x00", "\ufffd")
                 out[ks] = REDACTED if sensitive_key(ks, profile) else walk(item, depth + 1)
             return out
         if isinstance(v, (list, tuple)):

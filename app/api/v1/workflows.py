@@ -24,7 +24,7 @@ from app.schemas.plugins import (
     RunStartIn,
     RunStartOut,
     WorkflowDetailOut,
-    WorkflowOut,
+    WorkflowSummaryOut,
     WorkflowVersionBrief,
     WorkflowVersionOut,
 )
@@ -71,8 +71,8 @@ async def _versions(db: DbSession, workflow_id: str) -> list[OrchWorkflowVersion
     )
 
 
-def _wf_out(w: OrchWorkflow, count: int, latest: int | None) -> WorkflowOut:
-    return WorkflowOut(
+def _wf_out(w: OrchWorkflow, count: int, latest: int | None) -> WorkflowSummaryOut:
+    return WorkflowSummaryOut(
         id=w.id,
         title=w.title,
         description=w.description,
@@ -83,13 +83,13 @@ def _wf_out(w: OrchWorkflow, count: int, latest: int | None) -> WorkflowOut:
     )
 
 
-@router.get("", response_model=Page[WorkflowOut])
+@router.get("", response_model=Page[WorkflowSummaryOut])
 async def list_workflows(
     _: Current,
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> Page[WorkflowOut]:
+) -> Page[WorkflowSummaryOut]:
     total = await db.scalar(select(func.count()).select_from(OrchWorkflow))
     stats = (
         select(
@@ -208,30 +208,49 @@ async def start_workflow_run(
 ) -> RunStartOut:
     """Start a run owned by the caller (201); the same key and body returns it again (200)."""
     settings = request.app.state.settings
-    try:
-        started = await workflows.start_run(
+    # Read before any rollback below expires the ORM objects.
+    owner_id = current.user.id
+    scopes = scopes_for_role(current.user.role.name)
+
+    async def start() -> workflows.RunStart:
+        return await workflows.start_run(
             db,
             workflow_id,
             version,
-            owner_user_id=current.user.id,
-            scopes=scopes_for_role(current.user.role.name),
+            owner_user_id=owner_id,
+            scopes=scopes,
             settings=settings,
             idempotency_key=idempotency_key,
             inputs=body.inputs,
         )
+
+    try:
+        try:
+            started = await start()
+        except IntegrityError:
+            # A concurrent start with the same key won the unique (owner, key) race. Read it
+            # back: the same request digest returns that run (200), another one is a 409.
+            await db.rollback()
+            started = await start()
     except TaskError as exc:
         await db.rollback()
         raise _http(exc) from exc
     except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(409, {"code": "idempotency_conflict"}) from exc
+        raise HTTPException(
+            409,
+            {
+                "code": "idempotency_conflict",
+                "detail": "this Idempotency-Key is being used by another request; retry",
+            },
+        ) from exc
     task = started.task
     if started.created:
         audit.record(
             db,
             "workflow_run_started",
             ClientInfo.from_request(request),
-            actor_user_id=current.user.id,
+            actor_user_id=owner_id,
             details={"task_id": str(task.id), "workflow": f"{workflow_id}@{version}"},
         )
     await db.commit()
