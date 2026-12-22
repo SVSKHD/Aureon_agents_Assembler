@@ -154,9 +154,14 @@ LIVE trading stays disabled and Dhan stays read-only.
 
 | Route | Who | |
 |---|---|---|
-| `POST /chat` | any user, CSRF, `AI_CHAT_REQUESTS_PER_MINUTE` | SSE: `meta`, `text`, `tool`, `approval`, `suggestion`, `done`, `error` |
+| `GET /providers` | any user | providers, their priced models, transcription ([48](48-ai-workspace-api.md)) |
+| `POST /chat` | any user, CSRF, `AI_CHAT_REQUESTS_PER_MINUTE` | SSE: `meta`, `text`, `tool`, `approval`, `suggestion`, `done`, `cancelled`, `error`; `provider`, `model`, `tools`, `turn_id` ([48](48-ai-workspace-api.md)) |
+| `POST /chat/{turn_id}/cancel` | owner, CSRF | stops a running turn; the partial answer is saved `cancelled` |
+| `PATCH`, `DELETE /conversations/{id}`, `POST /conversations/{id}/fork` | owner, CSRF | rename / archive / model; delete; copy history up to a message |
+| `POST /correct`, `POST /extract` | any user, CSRF, `AI_ASSIST_REQUESTS_PER_MINUTE` | fast-model correction and task / note extraction; nothing is written |
+| `/artifacts*` | owner, CSRF on writes | versioned artifacts |
 | `POST /attachments` | any user, CSRF | multipart `file`: photo (PNG/JPEG/WebP/GIF, 5 MB), PDF (100 pages), .xlsx/CSV/TSV; returns an id for `attachments` in `POST /chat` |
-| `GET /conversations`, `GET /conversations/{id}` | owner | readable messages only |
+| `GET /conversations` (`q`, `archived`), `GET /conversations/{id}` | owner | readable messages only |
 | `GET /approvals?status=pending` | admin | |
 | `POST /approvals/{id}` `{action, password?}` | admin + CSRF; approve needs the password | executes on approve |
 | `GET /usage` | admin | month-to-date total and per budget, remaining |

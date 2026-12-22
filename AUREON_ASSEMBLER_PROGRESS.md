@@ -17,6 +17,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | 8 SPASTA API contracts | **Deferred** | — | Written after registry and task shapes are stable |
 | 9 Security and regression | Ongoing | — | Full suite run before each commit |
 | Music | **Done (not deployed)** | see git log | Library, providers, analysis, recommendations, renders, worker; `docs/46-music.md`, `docs/47-aquakart-music-integration.md`. 0 tracks imported (needs an administrator) |
+| AI workspace | **Done (branch `claude/ai-workspace`, not deployed)** | see git log | Gemini/OpenAI text providers, Compare, cancel, fork, correct/extract, artifacts, transcription route; migration 0039; `docs/48-ai-workspace-api.md` |
 
 ## Test results
 
@@ -41,10 +42,9 @@ not modified here. Production is not touched. Each completed phase is a separate
 
 ## Decisions needed from the owner
 
-1. **Gemini.** The brief says to use "the existing Gemini provider architecture" as the reasoning
-   layer. `docs/26-ai-providers.md` says Gemini was removed on 2026-11-12 and the stack is
-   Claude-only. This work uses the Claude gateway. To restore Gemini, the owner must reverse
-   that decision explicitly.
+1. **Gemini.** Decided by the owner on 2026-12-22 (D-48-1): Gemini and OpenAI are text-only
+   chat providers; agents, tools and reasoning stay on Claude. Gemini Live (voice) and Phase 7
+   quota work still need their own decision.
 2. **Task engine (Phase 4).** Decided on the recommended defaults (`docs/45` section 9),
    built as v1. Open follow-ups: cron recurrence, parallel steps, and user-scope actions (today
    only admins can create tasks).
