@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -29,7 +30,9 @@ from app.db.base import Base
 
 MESSAGE_ROLES = ("system", "user", "assistant")
 MESSAGE_STATUSES = ("complete", "cancelled", "error", "timeout")
-PROVIDERS = ("ollama", "openrouter", "anthropic", "gemini")
+# 'google' and 'openai': text-only chat providers (migration 0039, docs/26). 'gemini' is the
+# integration removed on 2026-11-12; such rows continue on Claude.
+PROVIDERS = ("ollama", "openrouter", "anthropic", "gemini", "google", "openai")
 CONVERSATION_CONTEXTS = ("general", "finance", "trading", "research")
 
 
@@ -38,7 +41,8 @@ class Conversation(Base):
     __table_args__ = (
         Index("ix_ai_conversations_user_id_updated_at", "user_id", "updated_at"),
         CheckConstraint(
-            "provider IN ('ollama','openrouter','anthropic','gemini')", name="provider"
+            "provider IN ('ollama','openrouter','anthropic','gemini','google','openai')",
+            name="provider",
         ),
         CheckConstraint("context IN ('general','finance','trading','research')", name="context"),
         {"schema": "ai"},
@@ -59,6 +63,13 @@ class Conversation(Base):
     agent: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Migration 0039 (docs/48): hidden from the default list while archived; a fork records
+    # the conversation and the visible message it was copied from.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    forked_from_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ai.conversations.id", ondelete="SET NULL")
+    )
+    forked_from_message_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class Message(Base):
@@ -220,4 +231,67 @@ class Approval(Base):
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- Artifacts (migration 0039, docs/48-ai-workspace-api.md) --------------------------------
+
+ARTIFACT_KINDS = (
+    "code", "html", "vue", "react", "markdown", "table", "mermaid", "chart", "json", "svg",
+    "document",
+)  # fmt: skip
+ARTIFACT_SOURCES = ("ai", "user")
+
+
+class Artifact(Base):
+    """A document the user keeps from a chat (code, a page, a table...): owner-scoped, every
+    version kept in ai.artifact_versions."""
+
+    __tablename__ = "artifacts"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('code','html','vue','react','markdown','table','mermaid','chart','json',"
+            "'svg','document')",
+            name="kind",
+        ),
+        Index("ix_ai_artifacts_user_id_updated_at", "user_id", "updated_at"),
+        Index("ix_ai_artifacts_conversation_id", "conversation_id"),
+        {"schema": "ai"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ai.conversations.id", ondelete="SET NULL")
+    )
+    message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ai.messages.id", ondelete="SET NULL")
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    language: Mapped[str | None] = mapped_column(String(40))
+    current_version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ArtifactVersion(Base):
+    __tablename__ = "artifact_versions"
+    __table_args__ = (
+        CheckConstraint("source IN ('ai','user')", name="source"),
+        UniqueConstraint("artifact_id", "version"),
+        {"schema": "ai"},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ai.artifacts.id", ondelete="CASCADE")
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer)  # UTF-8 bytes
+    source: Mapped[str] = mapped_column(String(8))
+    note: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

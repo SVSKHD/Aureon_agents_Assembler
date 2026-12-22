@@ -50,7 +50,7 @@ from app.core.logging import get_logger
 log = get_logger("ai.providers")
 
 OnText = Callable[[str], Awaitable[None]]
-MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")  # ai.usage.model is 64
 RETRY_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504})
 MAX_PAGES = 10
 
