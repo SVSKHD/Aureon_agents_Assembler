@@ -51,11 +51,28 @@ async def _call(gw: ClaudeGateway, **kw: Any) -> Any:
     return await gw.call(**{**args, **kw})
 
 
-def test_only_the_gateway_imports_the_sdk_or_names_the_host() -> None:
-    allowed = ROOT / "app" / "ai" / "gateway.py"
+# Each AI host may be named by exactly one module, its gateway (docs/26-ai-providers.md,
+# docs/egress.md). Owner decision 2026-12-22 added Gemini and OpenAI, text only.
+AI_HOSTS = {
+    "api.anthropic.com": ROOT / "app" / "ai" / "gateway.py",
+    "generativelanguage.googleapis.com": ROOT / "app" / "ai" / "providers" / "gemini.py",
+    "api.openai.com": ROOT / "app" / "ai" / "providers" / "openai.py",
+}
+# Only the Claude gateway imports an AI SDK (anthropic); Gemini and OpenAI are plain httpx.
+SDK_ALLOWED = {"anthropic": ROOT / "app" / "ai" / "gateway.py"}
+SDK_FORBIDDEN = {"openai", "google.generativeai", "google.genai", "google.ai", "vertexai"}
+
+
+def _imports(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if isinstance(node, ast.ImportFrom) and node.level == 0:
+        return [node.module or ""]
+    return []
+
+
+def test_only_the_gateways_import_an_sdk_or_name_an_ai_host() -> None:
     for path in (ROOT / "app").rglob("*.py"):
-        if path == allowed:
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docstrings = {
             id(n.body[0].value)
@@ -66,16 +83,28 @@ def test_only_the_gateway_imports_the_sdk_or_names_the_host() -> None:
             and isinstance(n.body[0].value, ast.Constant)
         }
         for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                assert not any(a.name.split(".")[0] == "anthropic" for a in node.names), path
-            if isinstance(node, ast.ImportFrom):
-                assert (node.module or "").split(".")[0] != "anthropic", path
+            for name in _imports(node):
+                root = name.split(".")[0]
+                if root in SDK_ALLOWED:
+                    assert path == SDK_ALLOWED[root], (path, name)
+                assert not any(name == f or name.startswith(f + ".") for f in SDK_FORBIDDEN), (
+                    path,
+                    name,
+                )
             if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and id(node) not in docstrings
             ):
-                assert "api.anthropic.com" not in node.value, path
+                for host, owner in AI_HOSTS.items():
+                    if host in node.value:
+                        assert path == owner, (path, host)
+
+
+def test_the_egress_rule_sees_every_gateway() -> None:
+    """The rule above would pass vacuously if a gateway moved: each one names its host."""
+    for host, owner in AI_HOSTS.items():
+        assert host in owner.read_text(encoding="utf-8"), host
 
 
 async def test_caching_effort_and_no_sampling_parameters(settings: Settings) -> None:

@@ -17,6 +17,7 @@ from redis.asyncio import Redis
 from app.agents.registry import CLAUDE, AgentRegistry, Heartbeat
 from app.agents.trading.dhan import build_dhan_adapter
 from app.agents.trading.mt5 import build_mt5_adapter
+from app.ai import providers as ai_providers
 from app.ai.gateway import ClaudeGateway
 from app.api import ui
 from app.api.router import api_router
@@ -98,6 +99,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Claude, the only AI provider (docs/26-ai-providers.md): the gateway holds the key,
         # the budgets and the redaction; it is rebuilt when ANTHROPIC_/AI_ settings change.
         app.state.ai = ClaudeGateway.build(live, app.state.sessionmaker)
+        # Gemini and OpenAI, text-only chat providers (owner decision 2026-12-22, docs/26).
+        app.state.ai_providers = ai_providers.build(live, app.state.sessionmaker)
         # Read-only broker adapters by broker name: Dhan (Phase B), the MT5 bot export (Phase C).
         app.state.trading_adapters = {}
         dhan = build_dhan_adapter(live, redis, app.state.sessionmaker)

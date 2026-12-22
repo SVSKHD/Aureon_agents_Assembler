@@ -18,7 +18,13 @@ Every call, in order:
    (AI_MAX_RETRIES), before the first byte. The whole call, retries included, is bounded by
    AI_TIMEOUT_SECONDS.
 6. The reservation is settled with the real usage: input, output, cache read and cache write
-   tokens, the cost in USD, latency, request id and stop reason. Never any content.
+   tokens, the cost in USD, latency, request id and stop reason. Never any content. A call
+   cancelled by the user (POST /api/ai/chat/{turn_id}/cancel) is settled at its reserved worst
+   case, with error "cancelled": the bill for a partial answer is not reported once the
+   stream is closed, so the budget errs on the safe side.
+
+Gemini and OpenAI (text only) have their own gateways under app/ai/providers/ with the same
+rules (docs/26-ai-providers.md).
 
 A refusal (`stop_reason == "refusal"`) is recorded and raised as Refused. No server-side
 fallback to another model is requested: the answer must come from a priced, allowed model.
@@ -203,6 +209,7 @@ class ClaudeGateway:
             )
         else:
             self._client = None
+        self._models: tuple[float, list[str]] | None = None
 
     @classmethod
     def build(cls, settings: Settings, maker: async_sessionmaker[AsyncSession]) -> ClaudeGateway:
@@ -227,6 +234,16 @@ class ClaudeGateway:
             return sorted([m.id async for m in self._client.models.list()])
         except Exception as exc:
             raise _translate(exc) from None
+
+    async def models(self, ttl_seconds: float | None = None) -> list[str]:
+        """probe(), reused for AI_PROVIDER_MODELS_TTL_SECONDS (a failure is not cached)."""
+        ttl = self.settings.AI_PROVIDER_MODELS_TTL_SECONDS if ttl_seconds is None else ttl_seconds
+        now = time.monotonic()
+        if self._models is not None and now - self._models[0] < ttl:
+            return list(self._models[1])
+        ids = await self.probe()
+        self._models = (now, ids)
+        return list(ids)
 
     async def call(
         self,
@@ -309,6 +326,11 @@ class ClaudeGateway:
                 request_id=getattr(msg, "_request_id", None),
                 stop_reason=msg.stop_reason,
             )
+        except asyncio.CancelledError:
+            # Stopped by the user: what the partial answer cost is unknown, so the reservation
+            # keeps its worst case (the safe side).
+            settled = Settlement(outcome="error", cost_usd=estimate, error="cancelled")
+            raise
         except Exception as exc:
             err = _translate(exc)
             settled.error = err.code

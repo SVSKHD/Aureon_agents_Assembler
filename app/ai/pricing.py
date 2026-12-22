@@ -1,7 +1,8 @@
-"""The USD cost of a Claude call from its usage (pure; no SDK import).
+"""The USD cost of a model call from its usage (pure; no SDK import).
 
-Prices are per million tokens: input, output and cache read from Settings.claude_price
-(built-in list prices, overridable by AI_MODEL_PRICES). A cache write is billed at 1.25x the
+Prices are per million tokens: input, output and cache read from Settings.model_price
+(Claude: built-in list prices, overridable by AI_MODEL_PRICES; Gemini and OpenAI: only
+AI_MODEL_PRICES, no built-in price). A cache write is billed at 1.25x the
 input price (5-minute TTL). Claude Haiku 5.5's built-in price applies up to 100K prompt tokens;
 a longer prompt is billed at its higher tier. Thinking tokens are output tokens.
 """
@@ -39,19 +40,21 @@ class NotPriced(LookupError):
 
 
 def price_for(
-    settings: Settings, model: str, prompt_tokens: int = 0
+    settings: Settings, model: str, prompt_tokens: int = 0, provider: str = "anthropic"
 ) -> tuple[Decimal, Decimal, Decimal]:
-    price = settings.claude_price(model)
+    price = settings.model_price(provider, model)
     if price is None:
         raise NotPriced(model)
     own = model in settings.AI_MODEL_PRICES
-    if model == HAIKU and not own and prompt_tokens > HAIKU_LONG_PROMPT:
+    if provider == "anthropic" and model == HAIKU and not own and prompt_tokens > HAIKU_LONG_PROMPT:
         return HAIKU_LONG_PRICE
     return price
 
 
-def cost_usd(settings: Settings, model: str, usage: TokenUsage) -> Decimal:
-    p_in, p_out, p_read = price_for(settings, model, usage.prompt_tokens)
+def cost_usd(
+    settings: Settings, model: str, usage: TokenUsage, provider: str = "anthropic"
+) -> Decimal:
+    p_in, p_out, p_read = price_for(settings, model, usage.prompt_tokens, provider)
     total = (
         usage.input_tokens * p_in
         + usage.output_tokens * p_out
@@ -61,7 +64,13 @@ def cost_usd(settings: Settings, model: str, usage: TokenUsage) -> Decimal:
     return total.quantize(Decimal("0.000001"))
 
 
-def worst_case_usd(settings: Settings, model: str, prompt_chars: int, max_tokens: int) -> Decimal:
+def worst_case_usd(
+    settings: Settings,
+    model: str,
+    prompt_chars: int,
+    max_tokens: int,
+    provider: str = "anthropic",
+) -> Decimal:
     """The most a call can cost: the whole prompt written to the cache (the dearest input
     rate) plus every output token. Reserved against the budget before the call."""
     prompt_tokens = prompt_chars // CHARS_PER_TOKEN + 1
@@ -69,6 +78,7 @@ def worst_case_usd(settings: Settings, model: str, prompt_chars: int, max_tokens
         settings,
         model,
         TokenUsage(output_tokens=max_tokens, cache_write_tokens=prompt_tokens),
+        provider,
     )
 
 
