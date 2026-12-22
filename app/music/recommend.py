@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.music.analysis import best_segment
 from app.music.contracts import Viewer
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -476,15 +477,18 @@ async def _ai_rerank(
     if len(top) < 2 or not getattr(gateway, "configured", False):
         return None
     async with asyncio.timeout(float(getattr(settings, "AI_TIMEOUT_SECONDS", 30)) + 5):
-        res = await gateway.call(
-            agent="music",
-            budget="reserve",
-            system=AI_SYSTEM,
-            messages=[{"role": "user", "content": _ai_prompt(req, top)}],
-            model=settings.AI_MODEL_ROUTER,
-            max_tokens=200,
-            cache_conversation=False,
-        )
+        # An optional re-rank of a list the deterministic scorer already ordered (it is the
+        # fallback): none of the specific purposes fits, so `other`, honestly; optional.
+        with ai_purpose(AiPurpose.other, AiNecessity.optional, AiCategory.other):
+            res = await gateway.call(
+                agent="music",
+                budget="reserve",
+                system=AI_SYSTEM,
+                messages=[{"role": "user", "content": _ai_prompt(req, top)}],
+                model=settings.AI_MODEL_ROUTER,
+                max_tokens=200,
+                cache_conversation=False,
+            )
     order = _parse_order(str(res.text), len(top))
     if order is None:
         return None

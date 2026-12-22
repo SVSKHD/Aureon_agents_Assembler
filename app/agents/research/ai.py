@@ -28,6 +28,7 @@ from app.models.trading import (
     StrategyVersion,
     TradingSignal,
 )
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 
 log = get_logger(__name__)
 
@@ -113,13 +114,15 @@ async def explain(
         ctx = await _context(db, kind, subject_id)
     if ctx is None:
         return None
-    res = await gateway.call(
-        agent="research",
-        budget=BUDGET_OF["research"],
-        system=SYSTEM,
-        messages=[{"role": "user", "content": json.dumps(ctx, default=str, indent=1)}],
-        max_tokens=4096,
-    )
+    # A written explanation of a signal / backtest the numbers already describe: optional.
+    with ai_purpose(AiPurpose.research_review, AiNecessity.optional, AiCategory.research):
+        res = await gateway.call(
+            agent="research",
+            budget=BUDGET_OF["research"],
+            system=SYSTEM,
+            messages=[{"role": "user", "content": json.dumps(ctx, default=str, indent=1)}],
+            max_tokens=4096,
+        )
     content = res.text
     if not content:
         raise RuntimeError("model returned an empty explanation")

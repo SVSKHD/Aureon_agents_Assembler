@@ -66,6 +66,8 @@ class OpenAIProvider(HttpTextProvider):
             return out
         if data.get("error"):
             raise ValueError("error event")
+        if isinstance(data.get("model"), str):
+            out.model = data["model"][:64]
         for choice in data.get("choices") or []:
             if not isinstance(choice, dict):
                 continue

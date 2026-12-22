@@ -40,6 +40,7 @@ from app.auth.deps import SettingsDep
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.core.prod_checks import MIN_SECRET_LEN, PLACEHOLDER_MARKERS
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 
 log = get_logger(__name__)
 # Machine route: SAFETY_RULES in app/api/ui.py keeps it hidden from the UI manifest.
@@ -220,18 +221,20 @@ async def complete(
     t0 = time.monotonic()
     async with slots:
         try:
-            result = await gateway.call(
-                agent=f"kratos:{body.role}",
-                budget=BUDGET,
-                system=body.system,
-                messages=[{"role": "user", "content": body.user}],
-                model=model,
-                max_tokens=min(body.max_tokens, settings.KRATOS_AI_MAX_OUTPUT_TOKENS),
-                redactor=VerbatimRedactor(),
-                # One self-contained message per request, never re-sent: caching it is a write
-                # nobody reads. The specialist's system prompt is still cached (it repeats).
-                cache_conversation=False,
-            )
+            # A KRATOS research specialist's request (the lab calls this route on purpose).
+            with ai_purpose(AiPurpose.research_review, AiNecessity.required, AiCategory.kratos):
+                result = await gateway.call(
+                    agent=f"kratos:{body.role}",
+                    budget=BUDGET,
+                    system=body.system,
+                    messages=[{"role": "user", "content": body.user}],
+                    model=model,
+                    max_tokens=min(body.max_tokens, settings.KRATOS_AI_MAX_OUTPUT_TOKENS),
+                    redactor=VerbatimRedactor(),
+                    # One self-contained message per request, never re-sent: caching it is a write
+                    # nobody reads. The specialist's system prompt is still cached (it repeats).
+                    cache_conversation=False,
+                )
         except GatewayError as exc:
             log.info("kratos_ai_refused", role=body.role, model=model, code=exc.code)
             raise _err(exc.status, exc.code, str(exc)) from None
