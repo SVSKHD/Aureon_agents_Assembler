@@ -37,6 +37,7 @@ from app.orchestrator import task_store
 from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import Identity, build_identity
 from app.orchestrator.task_runner import run_action
+from app.plugins import catalogue as plugin_catalogue
 from app.services import app_settings
 from app.services.approvals import ApprovalGate
 
@@ -76,7 +77,7 @@ async def run_once(
 
     async def _one(claim: task_store.Claim) -> None:
         async with sem:
-            outcome = await run_action(claim, freefall=freefall)
+            outcome = await run_action(claim, freefall=freefall, sm=sm, settings=settings)
         async with sm() as db:
             await task_store.finish_step(db, claim, outcome, settings=settings, now=now)
             await db.commit()
@@ -115,6 +116,9 @@ async def main() -> int:
     identity = build_identity(settings, redis)
 
     task_store.register_task_approvals()
+    # Phase 2: the built-in plugin catalogue is registered before the first pass (idempotent;
+    # never fatal: an outage or a version conflict leaves those plugins unexecutable).
+    await plugin_catalogue.sync_at_startup(maker, settings, where="orchestrator-worker")
     worker_id = _worker_id()
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
