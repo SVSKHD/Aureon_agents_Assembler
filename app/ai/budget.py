@@ -123,6 +123,11 @@ class Settlement:
 # The Gemini gateway's id is 'google' (the chat provider name, migration 0039).
 USAGE_PROVIDERS = frozenset({"anthropic", "gemini", "openai", "claude_cli", "ollama"})
 _PROVIDER_ALIASES = {"google": "gemini"}
+# Providers recorded for attribution only. The Claude CLI runs on the owner's subscription:
+# the cost its JSON envelope reports is notional, not billed through the API key, so it is
+# stored (cost_usd, cost_known) but never counted toward the budget caps. Counting it would
+# quietly use up the `reserve` budget that daily reports and the music re-rank depend on.
+UNBUDGETED_PROVIDERS = frozenset({"claude_cli"})
 
 
 def usage_provider(name: str) -> str:
@@ -236,6 +241,7 @@ class PgUsageStore:
             await db.execute(
                 select(Usage.budget, func.coalesce(func.sum(Usage.cost_usd), 0))
                 .where(Usage.at >= month_start())
+                .where(Usage.provider.notin_(UNBUDGETED_PROVIDERS))
                 .group_by(Usage.budget)
             )
         ).all()
@@ -293,7 +299,7 @@ class PgUsageStore:
         conversation_id: object | None = None,
     ) -> int:
         """One already-finished call, written once: no reservation, no cap check (the Claude
-        CLI, app/integrations/claude_cli.py). Its cost still counts toward later spend()."""
+        CLI, app/integrations/claude_cli.py). UNBUDGETED_PROVIDERS are left out of spend()."""
         attr = attribution(provider)
         async with self.maker() as db, db.begin():
             row = Usage(
@@ -321,7 +327,10 @@ class MemoryUsageStore:
 
     async def spend(self) -> Spend:
         by: dict[str, Decimal] = {}
-        for budget, reserved, settled in self.rows.values():
+        for rid, (budget, reserved, settled) in self.rows.items():
+            meta = self.meta.get(rid)
+            if meta is not None and meta["attribution"].provider in UNBUDGETED_PROVIDERS:
+                continue
             by[budget] = by.get(budget, ZERO) + (settled.cost_usd if settled else reserved)
         return Spend(sum(by.values(), ZERO), by)
 
@@ -369,6 +378,7 @@ class MemoryUsageStore:
 
 
 __all__ = [
+    "UNBUDGETED_PROVIDERS",
     "USAGE_PROVIDERS",
     "BudgetExceeded",
     "MemoryUsageStore",

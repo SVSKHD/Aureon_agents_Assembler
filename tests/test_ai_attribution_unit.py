@@ -619,3 +619,20 @@ async def test_forbid_model_calls_quiet_when_python_only() -> None:
 def test_settlement_defaults_are_known() -> None:
     s = Settlement(outcome="ok")
     assert s.tokens_known and s.cost_known and s.response_model is None
+
+
+async def test_memory_store_leaves_cli_cost_out_of_budgets() -> None:
+    from decimal import Decimal
+
+    from app.ai.budget import MemoryUsageStore, Settlement
+
+    store = MemoryUsageStore()
+    await store.record(
+        agent="claude_review",
+        budget="reserve",
+        model="cli-default",
+        provider="claude_cli",
+        settlement=Settlement(outcome="ok", cost_usd=Decimal("1.5")),
+    )
+    spend = await store.spend()
+    assert spend.total == 0 and spend.by_budget.get("reserve", Decimal(0)) == 0

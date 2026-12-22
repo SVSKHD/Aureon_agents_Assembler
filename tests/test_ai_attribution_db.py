@@ -122,7 +122,7 @@ async def test_gemini_row_fits_the_provider_constraint(
     assert row.provider == "gemini" and row.outcome == "ok" and row.tokens_known
 
 
-async def test_cli_row_is_recorded_and_counts_toward_spend(
+async def test_cli_row_is_recorded_but_not_budgeted(
     settings: Settings, maker: async_sessionmaker[AsyncSession]
 ) -> None:
     async def runner(*_a: Any) -> CLIResult:
@@ -141,8 +141,8 @@ async def test_cli_row_is_recorded_and_counts_toward_spend(
     assert row.outcome == "ok" and row.response_model == "claude-sonnet-5-5"
     assert row.output_tokens == 305 and row.cost_usd == Decimal("0.042100")
     assert row.tokens_known and row.cost_known and row.latency_ms == 900
-    spend = await store.spend()
-    assert spend.by_budget["reserve"] == Decimal("0.042100")
+    spend = await store.spend()  # notional subscription cost: recorded, never budgeted
+    assert spend.by_budget.get("reserve", Decimal(0)) == 0 and spend.total == 0
 
 
 async def test_ai_usage_for_counts_per_execution_run_and_correlation(

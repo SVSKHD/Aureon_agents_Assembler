@@ -24,10 +24,10 @@ unknown (tokens_known / cost_known false), never as zero.
 The CLI is RECORD-ONLY against the budgets: nothing is reserved and no cap refuses a run. Its
 model and token count are not known before it runs (the CLI picks the model and runs its own
 prompt), so there is no honest worst case to reserve, and a refusal here would change when
-reviews run (gated today by CLAUDE_REVIEW_ENABLED and the review queue). What it reports does
-count toward later spend(): the `reserve` budget (the gateway's catch-all for non-agent calls)
-and the monthly total, which errs on the safe side even when the CLI runs on a subscription
-and the reported cost is the API-price equivalent.
+reviews run (gated today by CLAUDE_REVIEW_ENABLED and the review queue). What it reports is
+stored for attribution but is NOT counted by spend() (budget.UNBUDGETED_PROVIDERS): the CLI
+runs on the owner's subscription, the reported cost is the API-price equivalent, and counting it
+would use up the `reserve` budget that scheduled reports rely on (the existing budgets are kept).
 """
 
 from __future__ import annotations
