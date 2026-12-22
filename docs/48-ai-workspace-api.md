@@ -203,6 +203,22 @@ Code: `app/api/v1/ai.py` (providers, chat, cancel, conversations, correct, extra
   `WHISPER_URL` sends `response_format=verbose_json`, `language` when given and `model` when
   `WHISPER_MODEL` is set, ignores proxy variables and never follows redirects.
 
+### Artifact preview frame (`/sandbox.html`, nginx)
+
+ASTRA renders HTML / React / Vue / SVG artifacts in an iframe of `/sandbox.html` (a static file
+of the frontend build). The page receives the generated HTML by `postMessage` and
+`document.write()`s it, so it needs inline script. `deploy/nginx/spasta-online.conf` and
+`spasta-tailscale.conf` serve it with **its own headers instead of the site-wide ones**:
+
+- `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'`
+  — `sandbox` (without `allow-same-origin`) gives the page an opaque origin: no cookies, no
+  storage, no access to the app; it can load or send nothing over the network.
+- No `X-Frame-Options: DENY` (`frame-ancestors 'self'` replaces it: only Spasta may frame it).
+- `Cache-Control: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`,
+  plus HSTS and a deny-all `Permissions-Policy`.
+
+Pinned by `tests/test_prod_integration_unit.py`.
+
 ### Settings
 
 | Key | Default | |

@@ -419,3 +419,27 @@ def test_nginx_body_limits_for_attachments_and_transcription(name: str) -> None:
             assert "if ($aureon_cf_jwt_ok = 0) { return 403; }" in by[loc], loc
     else:
         assert "client_max_body_size 2m;" in by["/api/"]
+
+
+SANDBOX_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; "
+    "connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+)
+
+
+@pytest.mark.parametrize("name", ["spasta-online.conf", "spasta-tailscale.conf"])
+def test_nginx_sandbox_page_has_its_own_headers(name: str) -> None:
+    """docs/48: ASTRA's preview frame runs generated HTML in an opaque-origin sandbox."""
+    body = _nginx_body(name)
+    by = {
+        loc.strip(): blk for loc, blk in re.findall(r"location\s+([^{]+)\{(.*?)\n\s*\}", body, re.S)
+    }
+    blk = by["= /sandbox.html"]
+    assert f'add_header Content-Security-Policy "{SANDBOX_CSP}" always;' in blk
+    assert 'add_header Cache-Control "no-cache" always;' in blk
+    assert 'add_header Referrer-Policy "no-referrer" always;' in blk
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in blk
+    assert "X-Frame-Options" not in blk and "include /" not in blk
+    assert "try_files $uri =404;" in blk
