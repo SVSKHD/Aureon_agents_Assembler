@@ -4,6 +4,7 @@ scopes, limits, isolation between clients, uploads, previews, renders, signed do
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import time
 import uuid
@@ -68,8 +69,10 @@ async def env(make_env: EnvFactory) -> AsyncIterator[Env]:
 @pytest.fixture(scope="module")
 def mp3(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     out = tmp_path_factory.mktemp("audio") / "tone.mp3"
+    if shutil.which("ffmpeg") is None:  # as the other music tests (TD-08)
+        pytest.skip("needs ffmpeg")
     subprocess.run(
-        ["/usr/bin/ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
          "sine=frequency=440:duration=8", "-c:a", "libmp3lame", "-b:a", "96k", str(out)],
         check=True,
     )  # fmt: skip

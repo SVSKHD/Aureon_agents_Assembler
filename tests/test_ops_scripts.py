@@ -515,6 +515,18 @@ def test_real_backup_and_restore_drill(ops: Ops, migrated: str) -> None:
         "PG_DB": u.path.lstrip("/"),
         "BACKUP_PUBLIC_FUNCTIONS": "astra_uid",
     }
+    # pg_dump refuses a newer server. Production runs pg_dump inside its Postgres container
+    # (scripts/ops/lib.sh pg_exec), so client and server always match there; a host whose
+    # client is older than the test server cannot run this drill (TD-08: use
+    # scripts/ops/test-baseline.sh, whose runner image carries the matching client).
+    client = subprocess.run(["pg_dump", "--version"], capture_output=True, text=True).stdout
+    server = subprocess.run(
+        ["psql", "-At", "-U", env["PG_USER"], "-d", env["PG_DB"], "-c", "SHOW server_version_num"],
+        env={**os.environ, **env}, capture_output=True, text=True,
+    ).stdout.strip()  # fmt: skip
+    client_major = int(client.split()[-1].split(".")[0]) if client.split() else 0
+    if server.isdigit() and client_major < int(server) // 10000:
+        pytest.skip(f"pg_dump {client_major} is older than the test server ({server})")
     r = ops.run("backup.sh", **env)
     assert r.returncode == 0, r.stderr
     (dest,) = ops.backups.glob("aureon-*")
