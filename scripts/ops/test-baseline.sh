@@ -31,6 +31,7 @@ ID="aureon-baseline-$$"
 NET="$ID-net"
 PG="$ID-pg"
 REDIS="$ID-redis"
+RUNNER="$ID-runner"
 # Throwaway credentials for a throwaway container, as in .github/workflows/nightly.yml.
 DB_URL="postgresql+asyncpg://aureon:aureon-ci-only@$PG:5432/aureon_test"
 
@@ -38,10 +39,12 @@ log() { printf '%s test-baseline %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 # shellcheck disable=SC2317 # called by the EXIT trap
 cleanup() {
-  docker rm -f "$PG" "$REDIS" >/dev/null 2>&1 || true
+  # the runner too: a stopped script (SIGTERM) must not leave a pytest container running
+  docker rm -f "$RUNNER" "$PG" "$REDIS" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 143' TERM INT
 
 if [[ "${BASELINE_NO_BUILD:-0}" != 1 ]]; then
   log "building $IMAGE"
@@ -65,7 +68,7 @@ run() { # $1 = marker expression, rest = pytest args (the DB env is set by the c
   local marker="$1"
   shift
   log "pytest -m '$marker' $*"
-  docker run --rm --network "$NET" --user "$(id -u):$(id -g)" \
+  docker run --rm --name "$RUNNER" --network "$NET" --user "$(id -u):$(id -g)" \
     -v "$ROOT:/src:ro" --tmpfs /tmp:exec "${db_env[@]}" \
     "$IMAGE" python -m pytest -q -p no:cacheprovider -m "$marker" "$@"
 }
