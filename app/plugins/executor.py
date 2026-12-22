@@ -29,6 +29,7 @@ Phase 3's sandbox is where hard CPU/memory limits live.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import resource
 import time
@@ -38,7 +39,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -89,7 +90,9 @@ class Hooks:
 
 
 class ArtifactDraft(BaseModel):
-    """What a `side_effect=artifact` plugin returns under `artifact` / `artifacts`."""
+    """What a `side_effect=artifact` plugin returns under `artifact` / `artifacts` (the shape
+    of app/plugins/library/reporting.py `report.artifact.draft`: kind, title, content and
+    optionally mime, size_bytes, sha256, which must then match the content)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -99,6 +102,20 @@ class ArtifactDraft(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(max_length=1024 * 1024)
     language: str | None = Field(default=None, pattern=r"^[A-Za-z0-9#+._-]{1,40}$")
+    mime: str | None = Field(default=None, max_length=100)
+    size_bytes: int | None = Field(default=None, ge=0)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ArtifactDraft:
+        raw = self.content.encode()
+        if len(raw) > 1024 * 1024:
+            raise ValueError("an artifact version is at most 1 MB")
+        if self.size_bytes is not None and self.size_bytes != len(raw):
+            raise ValueError("size_bytes does not match the content")
+        if self.sha256 is not None and self.sha256 != hashlib.sha256(raw).hexdigest():
+            raise ValueError("sha256 does not match the content")
+        return self
 
 
 class _Failure(Exception):
@@ -280,7 +297,15 @@ async def _persist_artifacts(
         )
         ref = f"artifact:{art.id}"
         refs.append(ref)
-        stub = {"kind": d.kind, "title": d.title, "artifact_ref": ref, "size": size}
+        stub: dict[str, Any] = {
+            "kind": d.kind,
+            "title": d.title,
+            "artifact_ref": ref,
+            "size": size,
+            "sha256": hashlib.sha256(d.content.encode()).hexdigest(),
+        }
+        if d.mime:
+            stub["mime"] = d.mime
         if idx is None:
             stored[key] = stub
         else:

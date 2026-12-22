@@ -96,6 +96,19 @@ class ReportOut(Strict):
     lines: int
 
 
+class LibDraft(Strict):  # the library's report.artifact.draft shape
+    kind: str
+    title: str
+    content: str
+    mime: str
+    size_bytes: int
+    sha256: str
+
+
+class LibDraftOut(Strict):
+    artifact: LibDraft
+
+
 class BigOut(Strict):
     blob: str
 
@@ -157,6 +170,18 @@ def report(ctx: PluginContext, inp: ReportIn, cfg: NoConfig) -> ReportOut:
         artifact=ArtifactDraftOut(kind="markdown", title=inp.title, content=content),
         lines=content.count("\n"),
     )
+
+
+def lib_draft(ctx: PluginContext, inp: ReportIn, cfg: NoConfig) -> LibDraftOut:
+    import hashlib
+
+    raw = inp.body.encode()
+    size = len(raw) if inp.title != "lie" else len(raw) + 1
+    return LibDraftOut(
+        artifact=LibDraft(kind="document", title=inp.title, content=inp.body,
+                          mime="text/markdown", size_bytes=size,
+                          sha256=hashlib.sha256(raw).hexdigest())
+    )  # fmt: skip
 
 
 FLAKY_CALLS: dict[str, int] = {}
@@ -246,6 +271,15 @@ REPORT = _spec(
     category=Category.reporting,
     side_effect=SideEffect.artifact,
 )
+LIB_DRAFT = _spec(
+    "test.report.libdraft",
+    lib_draft,
+    ReportIn,
+    LibDraftOut,
+    caps={"report.artifact.draft"},
+    category=Category.reporting,
+    side_effect=SideEffect.artifact,
+)
 FLAKY = _spec("test.flaky.count", flaky, TextIn, CountOut, caps={"test.flaky"})
 DRAFT = PluginSpec(
     plugin_id="test.generated.summarise",
@@ -280,7 +314,7 @@ ADMIN_ONLY = _spec(
 )
 
 ALL = [UPPER, UPPER_V2, COUNT, SUM, SLEEP, DOMAIN_ERR, CRASH, BAD_OUT, BIG, SECRETIVE, REPORT,
-       FLAKY, DRAFT, GATED, ADMIN_ONLY]  # fmt: skip
+       FLAKY, DRAFT, GATED, ADMIN_ONLY, LIB_DRAFT]  # fmt: skip
 
 
 # --- DB context -------------------------------------------------------------------------------

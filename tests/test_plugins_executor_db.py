@@ -228,6 +228,20 @@ async def test_artifact_drafts_become_owned_artifacts(pctx: Ctx) -> None:
     assert ver is not None and "all good" in ver.content
 
 
+async def test_library_shaped_drafts_are_checked_and_persisted(pctx: Ctx) -> None:
+    ok = await executor.execute(
+        pctx.maker,
+        _req(pctx, "test.report.libdraft@1.0.0", inputs={"title": "Doc", "body": "text"}),
+    )
+    assert ok.status == "succeeded" and ok.output is not None
+    assert ok.output["artifact"]["mime"] == "text/markdown" and len(ok.artifact_refs) == 1
+    lie = await executor.execute(
+        pctx.maker,
+        _req(pctx, "test.report.libdraft@1.0.0", inputs={"title": "lie", "body": "text"}),
+    )
+    assert (lie.status, lie.error_code, lie.artifact_refs) == ("failed", "bad_artifact_draft", [])
+
+
 async def test_ineligible_versions_are_refused(pctx: Ctx) -> None:
     for ref, code in (
         ("test.generated.summarise@0.1.0", "lifecycle_draft"),
