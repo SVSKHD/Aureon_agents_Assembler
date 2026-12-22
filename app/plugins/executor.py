@@ -44,6 +44,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.attribution import ai_usage_for
 from app.core.config import Settings
 from app.models.ai import Artifact, ArtifactVersion, Usage
 from app.models.orch import OrchTask
@@ -184,15 +185,21 @@ def result_from_row(row: PluginExecution, *, replayed: bool = False) -> Executio
     )
 
 
-# --- AI usage (swap for app.ai.attribution.ai_usage_for when it lands) -----------------------
+# --- AI usage --------------------------------------------------------------------------------
 
 
 async def ai_usage_ids_for_execution(db: AsyncSession, execution_id: uuid.UUID) -> list[int]:
+    """The ai.usage row ids attributed to this execution (for the result). The COUNT stored on
+    the row comes from app.ai.attribution.ai_usage_for (same source as every report)."""
     return list(
         await db.scalars(
             select(Usage.id).where(Usage.execution_id == execution_id).order_by(Usage.id)
         )
     )
+
+
+async def ai_calls_for_execution(db: AsyncSession, execution_id: uuid.UUID) -> int:
+    return (await ai_usage_for(db, execution_id=execution_id)).calls
 
 
 # --- reference resolution ---------------------------------------------------------------------
@@ -632,8 +639,8 @@ async def execute(
             **({"cpu_ms": run.cpu_ms} if run.cpu_ms is not None else {}),
             "timeout_seconds": timeout,
         }
-        exec_row.ai_calls = len(ai_ids)
-        exec_row.python_only = len(ai_ids) == 0
+        exec_row.ai_calls = await ai_calls_for_execution(db, request.execution_id)
+        exec_row.python_only = exec_row.ai_calls == 0
         exec_row.finished_at = _now()
         exec_row.duration_ms = wall_ms
         await db.flush()
@@ -737,7 +744,7 @@ async def abandon_running(
         r.retry_eligible = bool(pv and pv[0] and pv[1])
         r.finished_at = now
         r.duration_ms = int((now - r.started_at).total_seconds() * 1000)
-        r.ai_calls = len(await ai_usage_ids_for_execution(db, r.id))
+        r.ai_calls = await ai_calls_for_execution(db, r.id)
         r.python_only = r.ai_calls == 0
     await db.flush()
     return rows

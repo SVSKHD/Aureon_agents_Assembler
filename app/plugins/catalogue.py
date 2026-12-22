@@ -37,19 +37,24 @@ class DuplicatePluginVersion(ValueError):
 
 
 def load_builtin_catalogue() -> list[PluginSpec]:
-    """The built-in capability library, or [] while it is not installed in this tree."""
-    # A fixed in-repo module name (never user or DB supplied); importlib keeps this module
-    # type-checkable whether or not the library package exists in this tree yet.
-    try:
-        library = importlib.import_module("app.plugins.library")
-    except ModuleNotFoundError as exc:
-        if exc.name not in ("app.plugins.library",):
-            raise
-        return []
-    builtin_plugins = getattr(library, "builtin_plugins", None)
-    if builtin_plugins is None:
-        return []
-    specs: list[PluginSpec] = list(builtin_plugins())
+    """The built-in capability library plus the Phase 3 future contracts (describe-only,
+    registered as drafts), or [] while the library is not installed in this tree.
+
+    Fixed in-repo module names only (never user or DB supplied)."""
+    specs: list[PluginSpec] = []
+    for module_name, attr in (
+        ("app.plugins.library", "builtin_plugins"),
+        ("app.plugins.adapters.future", "future_contracts"),
+    ):
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as exc:
+            if exc.name != module_name:
+                raise
+            continue
+        factory = getattr(module, attr, None)
+        if factory is not None:
+            specs.extend(factory())
     return specs
 
 
