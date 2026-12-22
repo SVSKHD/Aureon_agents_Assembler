@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.ai.agents import BUDGET_OF
 from app.ai.gateway import ClaudeGateway, GatewayError
 from app.ai.redact import Redactor
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 
 Mode = Literal["correct", "refine", "structure", "summarize", "professional", "translate"]
 Lang = Literal["en", "te", "hi"]
@@ -262,15 +263,17 @@ def _vocab(vocabulary: Sequence[str]) -> str:
 
 
 async def _ask(gateway: ClaudeGateway, model: str, system: str, user: str, max_tokens: int) -> Any:
-    res = await gateway.call(
-        agent="assist",
-        budget=BUDGET_OF["assist"],
-        system=system,
-        messages=[{"role": "user", "content": user}],
-        model=model,
-        max_tokens=min(max_tokens, gateway.settings.AI_MAX_OUTPUT_TOKENS),
-        cache_conversation=False,
-    )
+    # The user pressed an AI assist action (rewrite, extract, ...).
+    with ai_purpose(AiPurpose.human_reasoning, AiNecessity.user_requested, AiCategory.chat):
+        res = await gateway.call(
+            agent="assist",
+            budget=BUDGET_OF["assist"],
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            model=model,
+            max_tokens=min(max_tokens, gateway.settings.AI_MAX_OUTPUT_TOKENS),
+            cache_conversation=False,
+        )
     return res
 
 
