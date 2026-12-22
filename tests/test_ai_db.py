@@ -92,7 +92,13 @@ async def test_chat_streams_saves_and_replays(make_env: EnvFactory) -> None:  # 
         ev = _events(r.text)
         kinds = [k for k, _ in ev]
         assert kinds[0] == "meta" and kinds[-1] == "done"
-        assert ("tool", {"name": "get_portfolio_summary", "status": "ok"}) in ev
+        tools = [d for k, d in ev if k == "tool"]
+        assert [(t["name"], t["status"]) for t in tools] == [
+            ("get_portfolio_summary", "running"),
+            ("get_portfolio_summary", "ok"),
+        ]
+        assert tools[0]["id"] == tools[1]["id"] and tools[1]["latency_ms"] >= 0
+        assert isinstance(tools[1]["summary"], str)
         # The answer streams as text events, and comes once more whole in `done`.
         assert "".join(d["delta"] for k, d in ev if k == "text") == "No accounts yet."
         done = ev[-1][1]

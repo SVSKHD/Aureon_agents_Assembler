@@ -401,3 +401,45 @@ def test_nginx_spa_lets_its_own_pages_use_the_microphone() -> None:
     assert "worker-src" not in csp and "media-src" not in csp
     # JSON API responses are not documents: they keep the mic off.
     assert "microphone=()" in _nginx_body("aureon-api.conf")
+
+
+@pytest.mark.parametrize("name", ["aureon-api.conf", "api-spasta-online.conf"])
+def test_nginx_body_limits_for_attachments_and_transcription(name: str) -> None:
+    """docs/48: chat attachments 11 MB, transcription 26 MB; every other /api/ request 2 MB."""
+    conf = (ROOT / "deploy" / "nginx" / name).read_text()
+    body = "\n".join(line.split("#", 1)[0] for line in conf.splitlines())
+    by = {
+        loc.strip(): blk for loc, blk in re.findall(r"location\s+([^{]+)\{(.*?)\n\s*\}", body, re.S)
+    }
+    assert "client_max_body_size 11m;" in by["= /api/ai/attachments"]
+    assert "client_max_body_size 26m;" in by["= /api/v1/voice/transcribe"]
+    assert "proxy_pass http://127.0.0.1:8000;" in by["= /api/v1/voice/transcribe"]
+    if name == "api-spasta-online.conf":
+        for loc in ("= /api/ai/attachments", "= /api/v1/voice/transcribe"):
+            assert "if ($aureon_cf_jwt_ok = 0) { return 403; }" in by[loc], loc
+    else:
+        assert "client_max_body_size 2m;" in by["/api/"]
+
+
+SANDBOX_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; "
+    "connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+)
+
+
+@pytest.mark.parametrize("name", ["spasta-online.conf", "spasta-tailscale.conf"])
+def test_nginx_sandbox_page_has_its_own_headers(name: str) -> None:
+    """docs/48: ASTRA's preview frame runs generated HTML in an opaque-origin sandbox."""
+    body = _nginx_body(name)
+    by = {
+        loc.strip(): blk for loc, blk in re.findall(r"location\s+([^{]+)\{(.*?)\n\s*\}", body, re.S)
+    }
+    blk = by["= /sandbox.html"]
+    assert f'add_header Content-Security-Policy "{SANDBOX_CSP}" always;' in blk
+    assert 'add_header Cache-Control "no-cache" always;' in blk
+    assert 'add_header Referrer-Policy "no-referrer" always;' in blk
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in blk
+    assert "X-Frame-Options" not in blk and "include /" not in blk
+    assert "try_files $uri =404;" in blk

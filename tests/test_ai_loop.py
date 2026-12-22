@@ -296,3 +296,22 @@ async def test_chat_turn_streams_events_to_the_caller(
     )
     assert seen["on_event"] is on_event
     assert events == [("text", {"delta": "hi"})] and res.text == "hi"
+
+
+async def test_tool_events_carry_running_id_summary_and_latency(settings: Settings) -> None:
+    fake = FakeClaude([tool_reply([("read_n", {"n": 7})]), text_reply("done")])
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = await _run(settings, fake, events=events)
+    tools = [d for k, d in events if k == "tool"]
+    assert [t["status"] for t in tools] == ["running", "ok"]
+    assert tools[0]["id"] == tools[1]["id"] and tools[0]["name"] == "read_n"
+    assert set(tools[1]) == {"name", "status", "id", "summary", "latency_ms"}
+    assert len(tools[1]["summary"]) <= loop.TOOL_EVENT_SUMMARY + 1
+    assert "example.com" not in tools[1]["summary"]  # the redacted summary, as Claude saw it
+    assert res.input_tokens > 0 and res.output_tokens > 0
+
+
+async def test_tools_can_be_switched_off(settings: Settings) -> None:
+    fake = FakeClaude([text_reply("no tools")])
+    res = await _run(settings, fake, tools_enabled=False)
+    assert res.text == "no tools" and "tools" not in fake.calls[0]

@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     agents,
     ai,
+    ai_artifacts,
     app_settings,
     approvals,
     audit_events,
@@ -37,6 +38,7 @@ from app.api.v1 import (
     stock_signals,
     system,
     trading,
+    transcribe,
     ui_manifest,
     voice,
 )
@@ -46,6 +48,7 @@ api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(finance.router)
 api_router.include_router(ai.router)  # /api/ai: Claude chat, approvals, usage (docs/26)
+api_router.include_router(ai_artifacts.router)  # /api/ai/artifacts (docs/48)
 api_router.include_router(kratos_ai.router)  # /api/v1/kratos/ai/complete (bearer; docs/39)
 api_router.include_router(orchestrator.router)  # /api/v1/orchestrator: tokens, JWKS (docs/41)
 api_router.include_router(images.router)
@@ -67,6 +70,7 @@ api_router.include_router(github_webhooks.router)  # POST /api/v1/github/webhook
 api_router.include_router(approvals.router)  # /api/v1/approvals
 api_router.include_router(audit_events.router)  # /api/v1/audit/events
 api_router.include_router(voice.router)  # /api/v1/voice/intent (navigation only)
+api_router.include_router(transcribe.router)  # /api/v1/voice/transcribe (docs/44)
 api_router.include_router(repairs.router)  # /api/v1/repairs (Phase 18 self-repair)
 api_router.include_router(reviews.router)  # /api/v1/reviews + …/pulls/{n}/claude-review
 api_router.include_router(app_settings.router)  # /api/v1/settings (runtime settings + secrets)

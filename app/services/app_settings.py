@@ -106,8 +106,19 @@ CATEGORIES = (
 REGISTRY: dict[str, Spec] = {
     s.key: s
     for s in (
-        # --- Claude, the only AI provider (docs/26-ai-providers.md) ---
+        # --- AI providers: Claude, plus Gemini and OpenAI for text (docs/26-ai-providers.md) ---
         _s("ANTHROPIC_API_KEY", "ai", "secret", "Anthropic API key (console.anthropic.com)"),
+        # Gemini and OpenAI: text-only chat providers (owner decision 2026-12-22, docs/26).
+        _s("GEMINI_API_KEY", "ai", "secret", "Gemini API key (aistudio.google.com)"),
+        _s("OPENAI_API_KEY", "ai", "secret", "OpenAI API key (platform.openai.com)"),
+        _s(
+            "WHISPER_URL",
+            "ai",
+            "url",
+            "Self-hosted faster-whisper base URL, internal host only (blank = transcription off)",
+            reauth=True,
+        ),
+        _s("WHISPER_MODEL", "ai", "str", "Model id the faster-whisper server serves (optional)"),
         _s(
             "KRATOS_AI_TOKEN",
             "ai",
@@ -127,6 +138,12 @@ REGISTRY: dict[str, Spec] = {
             "ai",
             "str",
             "Small model that picks the agent and maps voice commands (blank = off)",
+        ),
+        _s(
+            "AI_MODEL_FAST",
+            "ai",
+            "str",
+            "Fast model for text correction and task extraction (blank = AI_MODEL_ROUTER)",
         ),
         _s("AI_EFFORT", "ai", "str", "Thinking effort: low | medium | high | xhigh | max"),
         _s("AI_MONTHLY_BUDGET_USD", "ai", "decimal", "Monthly cap on all Claude spend (USD)"),

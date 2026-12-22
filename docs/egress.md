@@ -1,8 +1,13 @@
 # Outbound allowlist (egress)
 
-The AI stack is Claude-only (docs/26-ai-providers.md): the only outbound AI traffic is HTTPS to
-`api.anthropic.com`, and only `app/ai/gateway.py` makes it (a test enforces that). This page
-lists every outbound host Aureon uses, so the server can deny everything else.
+Outbound AI traffic (docs/26-ai-providers.md) is HTTPS to `api.anthropic.com` (Claude, only
+from `app/ai/gateway.py`) and, since the owner decision of 2026-12-22, to
+`generativelanguage.googleapis.com` (Gemini, only `app/ai/providers/gemini.py`) and
+`api.openai.com` (OpenAI, only `app/ai/providers/openai.py`), the last two only when their key
+is set. A test enforces that no other module names these hosts. Transcription goes to a
+self-hosted faster-whisper on the server's own network (`WHISPER_URL`, internal hosts only):
+no outbound host. This page lists every outbound host Aureon uses, so the server can deny
+everything else.
 
 **Nothing here is applied automatically.** Review it, then apply it yourself with `ufw` or
 `iptables`. Apply it from the console or with a rollback timer (below), so a mistake cannot
@@ -13,6 +18,9 @@ lock you out of SSH.
 | Group | Host (port 443 unless noted) | Used for | Needed? |
 |---|---|---|---|
 | AI | `api.anthropic.com` | Claude: chat, agents, reports, research, voice | yes |
+| AI | `generativelanguage.googleapis.com` | Gemini text chat (Compare), model list | only if `GEMINI_API_KEY` is set |
+| AI | `api.openai.com` | OpenAI text chat (Compare), model list | only if `OPENAI_API_KEY` is set |
+| Internal | `WHISPER_URL` (e.g. `http://whisper:8000`) | faster-whisper transcription | only if set; never leaves the server's network |
 | Broker | `api.dhan.co` | Dhan REST (read-only) | yes |
 | Broker | `api-feed.dhan.co` | Dhan live feed (WebSocket over 443) | yes |
 | Broker | `auth.dhan.co` | Dhan login | yes |
@@ -25,8 +33,8 @@ lock you out of SSH.
 | Build | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`, `pypi.org`, `files.pythonhosted.org` | `docker compose build` | only while building; open temporarily |
 | System | DNS (UDP/TCP 53) to your resolver, NTP (UDP 123), Ubuntu mirrors (80/443) | name lookups, clock, `apt` | yes / yes / while updating |
 
-Not needed any more: Gemini (`generativelanguage.googleapis.com`), OpenRouter
-(`openrouter.ai`) and the local Ollama container's port (the AI stack no longer calls it).
+Not needed any more: OpenRouter (`openrouter.ai`) and the local Ollama container's port (the
+AI stack no longer calls it). Gemini's host is needed again only for the text chat provider.
 
 The Claude Code CLI (PR reviews, docs/22) also talks to `api.anthropic.com` (and
 `statsig.anthropic.com` / `sentry.io` for its telemetry unless you disable it with
@@ -60,6 +68,7 @@ sudo ipset create aureon-egress hash:ip -exist
 cat <<'EOF' | sudo tee /usr/local/sbin/aureon-egress-refresh
 #!/bin/sh
 set -eu
+# Add generativelanguage.googleapis.com / api.openai.com only if their keys are set.
 HOSTS="api.anthropic.com api.dhan.co api-feed.dhan.co auth.dhan.co images.dhan.co
 api.github.com github.com codeload.github.com objects.githubusercontent.com discord.com
 api.cloudflare.com region1.v2.argotunnel.com region2.v2.argotunnel.com"

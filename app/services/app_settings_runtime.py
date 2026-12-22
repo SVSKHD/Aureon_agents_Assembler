@@ -33,6 +33,7 @@ async def _retire(*clients: Any) -> None:
 def apply(app: FastAPI, new: Settings) -> list[str]:
     """Swap `new` in; returns the registry keys that changed."""
     from app.agents.trading.dhan import build_dhan_adapter
+    from app.ai import providers as ai_providers
     from app.ai.gateway import ClaudeGateway
     from app.integrations.github import build_github_client
 
@@ -49,6 +50,10 @@ def apply(app: FastAPI, new: Settings) -> list[str]:
         # the budget caps, and which budgets are metered (KRATOS_AI_BUDGET_POLICY, docs/39).
         retired.append(getattr(state, "ai", None))
         state.ai = ClaudeGateway.build(new, state.sessionmaker)
+    if any(k.startswith(("GEMINI_", "OPENAI_", "AI_")) for k in changed):
+        # Gemini and OpenAI hold their keys, prices and caps the same way (docs/26).
+        retired.extend(getattr(state, "ai_providers", {}).values())
+        state.ai_providers = ai_providers.build(new, state.sessionmaker)
     if "GITHUB_TOKEN" in changed:
         retired.append(state.github)
         state.github = build_github_client(new)
@@ -117,6 +122,7 @@ async def close_clients(app: FastAPI) -> None:
         state.trading_adapters.get("mt5"),
         state.github,
         getattr(state, "ai", None),
+        *getattr(state, "ai_providers", {}).values(),
     ):
         if client is not None:
             with contextlib.suppress(Exception):

@@ -92,7 +92,7 @@ async def db_clean(migrated: str) -> AsyncIterator[str]:
                 "agents.agents, agents.repair_tasks, agents.incidents, "
                 "agents.generated_assets, agents.image_jobs, "
                 "ai.messages, ai.conversations, ai.model_inventory, "
-                "ai.tool_calls, ai.usage, ai.approvals, "
+                "ai.tool_calls, ai.usage, ai.approvals, ai.artifact_versions, ai.artifacts, "
                 "audit.audit_events, core.app_settings, core.sessions, core.users "
                 "RESTART IDENTITY CASCADE"
             )

@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased: AI workspace (providers, Compare, cancel, fork, artifacts, transcription)
+
+- **Owner decision 2026-12-22:** Gemini and OpenAI are text-only chat providers beside Claude
+  ([docs/26](docs/26-ai-providers.md), [decisions D-48-*](docs/decisions.md)). Plain httpx
+  gateways (`app/ai/providers/`), the only modules naming their hosts (test enforced); keys
+  `GEMINI_API_KEY` / `OPENAI_API_KEY` (secrets); no built-in prices (priced only by
+  `AI_MODEL_PRICES`); models only as listed by each provider; same redaction, budgets and
+  settlement. Egress: `generativelanguage.googleapis.com`, `api.openai.com` when keys are set.
+- API ([docs/48](docs/48-ai-workspace-api.md)): `GET /api/ai/providers`; `POST /api/ai/chat`
+  gains `provider`, `model`, `tools` (`none` for Compare), `turn_id`, richer `tool`/`done`
+  events and a `cancelled` event; `POST /api/ai/chat/{turn_id}/cancel`; conversations gain
+  search (`q`), `archived` filter, `PATCH` (title, archive, model), `DELETE`, `POST .../fork`;
+  `POST /api/ai/correct` and `/api/ai/extract` (fast model, strict JSON, nothing written);
+  `/api/ai/artifacts*` (versions, restore); `POST /api/v1/voice/transcribe` (self-hosted
+  faster-whisper at an internal `WHISPER_URL`; 503 until set).
+- Migration **0039**: conversation archive / fork columns, `google` / `openai` providers,
+  `ai.artifacts`, `ai.artifact_versions` (grants as in 0038).
+- nginx: `/api/ai/attachments` 11 MB, `/api/v1/voice/transcribe` 26 MB (both configs).
+- Behaviour changes: a Claude conversation keeps the model it started with (changing
+  `AI_MODEL_MAIN` affects new conversations); a cancelled model call is billed at its reserved
+  worst case; `tool` events now come twice per tool (`running`, then the outcome).
+
 ## Unreleased: Music API key regeneration
 
 - `POST /api/v1/music/admin/clients/{id}/keys/{key_id}/regenerate`: a replacement key with the same

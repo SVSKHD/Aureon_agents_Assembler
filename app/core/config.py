@@ -30,6 +30,19 @@ def jwt_expiry(token: str | None) -> datetime | None:
         return None
 
 
+def internal_host(host: str) -> bool:
+    """True for a host on the server's own network: a private, loopback or link-local IP, a
+    container name (no dots), or a name ending .internal, .local or .lan."""
+    import ipaddress
+
+    host = host.strip().lower().strip("[]")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith((".internal", ".local", ".lan"))
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
 def _secret_text(value: SecretStr | str | None) -> str:
     """A secret's text, stripped ("" when unset). Accepts a plain str too (model_copy skips
     validation, so a copied Settings can hold one)."""
@@ -959,6 +972,25 @@ class Settings(BaseSettings):
     # Scheduled reports (scheduler timezone, Asia/Kolkata). Empty = off.
     AI_DAILY_REPORT_CRON: str = "30 8 * * *"
     AI_WEEKLY_REVIEW_CRON: str = "0 10 * * 0"
+    # The fast model for /api/ai/correct and /api/ai/extract (docs/48). Empty = AI_MODEL_ROUTER.
+    AI_MODEL_FAST: str = ""
+    # Requests per user per minute to /api/ai/correct and /api/ai/extract together.
+    AI_ASSIST_REQUESTS_PER_MINUTE: int = Field(default=30, ge=1, le=600)
+    # How long a provider's model list (GET .../models: no tokens) is reused, seconds.
+    AI_PROVIDER_MODELS_TTL_SECONDS: int = Field(default=600, ge=10, le=86_400)
+    # --- Gemini and OpenAI: text-only chat providers (owner decision 2026-12-22, docs/26) ---
+    # Server-side only: never logged, never returned. Unset = that provider is off. Their
+    # models have NO built-in price: a model is offered only once AI_MODEL_PRICES prices it.
+    GEMINI_API_KEY: SecretStr | None = None
+    OPENAI_API_KEY: SecretStr | None = None
+    # --- Transcription (docs/44): a self-hosted faster-whisper with the OpenAI-compatible
+    # /v1/audio/transcriptions route. Internal hosts only (private IP, loopback, or a name
+    # without dots / ending .internal, .local or .lan). Empty = transcription is off.
+    WHISPER_URL: str = ""
+    # The model id the server serves (sent as `model`); empty = the field is left out.
+    WHISPER_MODEL: str = ""
+    WHISPER_TIMEOUT_SECONDS: float = Field(default=300.0, gt=0, le=1800)
+    WHISPER_MAX_BYTES: int = Field(default=25 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     AGENT_IMAGE_ENABLED: bool = True
 
     # --- Production integration (docs/24-production-integration.md) ---
@@ -1004,12 +1036,56 @@ class Settings(BaseSettings):
     def anthropic_key(self) -> str:
         return _secret_text(self.ANTHROPIC_API_KEY)
 
+    @property
+    def gemini_key(self) -> str:
+        return _secret_text(self.GEMINI_API_KEY)
+
+    @property
+    def openai_key(self) -> str:
+        return _secret_text(self.OPENAI_API_KEY)
+
+    @property
+    def fast_model(self) -> str:
+        """The model for correction and extraction: AI_MODEL_FAST, else AI_MODEL_ROUTER."""
+        return (self.AI_MODEL_FAST or self.AI_MODEL_ROUTER or "").strip()
+
     def claude_price(self, model: str) -> tuple[Decimal, Decimal, Decimal] | None:
         """(input, output, cache read) USD per million tokens, or None (never called)."""
         own = self.AI_MODEL_PRICES.get(model)
         if own is not None:
             return own["input"], own["output"], own.get("cache_read", own["input"] / 10)
         return CLAUDE_PRICES.get(model)
+
+    def model_price(self, provider: str, model: str) -> tuple[Decimal, Decimal, Decimal] | None:
+        """A model's price for `provider`. Claude models have built-in list prices; Gemini and
+        OpenAI models are priced ONLY by AI_MODEL_PRICES (no guessed prices are shipped), by
+        their plain id or as "<provider>:<id>" (google:..., openai:...)."""
+        if provider == "anthropic":
+            return self.claude_price(model)
+        own = self.AI_MODEL_PRICES.get(f"{provider}:{model}") or self.AI_MODEL_PRICES.get(model)
+        if own is None:
+            return None
+        return own["input"], own["output"], own.get("cache_read", own["input"] / 10)
+
+    @field_validator("WHISPER_URL")
+    @classmethod
+    def _whisper_url(cls, v: str) -> str:
+        """Internal hosts only: the audio never leaves the server's own network."""
+        v = (v or "").strip().rstrip("/")
+        if not v:
+            return ""
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(v)
+        host = (parts.hostname or "").lower()
+        if parts.scheme not in ("http", "https") or not host or parts.username or parts.password:
+            raise ValueError("WHISPER_URL must be http(s)://<internal host>[:port], no credentials")
+        if not internal_host(host):
+            raise ValueError(
+                "WHISPER_URL must be an internal host (private or loopback IP, a container "
+                "name, or a name ending .internal, .local or .lan)"
+            )
+        return v
 
     @field_validator("AI_MODEL_PRICES", mode="before")
     @classmethod

@@ -800,3 +800,29 @@ See [36-mt5-records.md](36-mt5-records.md).
   existing `mt5-ingest-purge` job, which is now also created when the records token is set and
   the retention is > 0. Its push/v1 part runs exactly as before (by its own retention
   settings); the records part runs only when the retention is > 0.
+
+## 48 — AI workspace (owner decisions, 2026-12-22)
+
+- **D-48-1: Gemini and OpenAI are chat providers again, text only** (owner decision,
+  2026-12-22; amends docs/26 "Claude is the only provider"). Why: ASTRA's Compare mode shows
+  answers from several models side by side. Rules: each provider has exactly one gateway
+  module, the only one that names its host (`app/ai/providers/gemini.py`,
+  `app/ai/providers/openai.py`; `tests/test_ai_gateway.py`); plain httpx, no SDK; keys are
+  secret settings like `ANTHROPIC_API_KEY`; the same redaction, budget reservation and
+  settlement; no tools and no attachments in this version; no built-in prices (the owner
+  prices models in `AI_MODEL_PRICES`) and no invented model ids (the provider's models
+  endpoint, cached). Would change: tool use or vision for these providers needs its own
+  decision (redaction of images is impossible, as for Claude).
+- **D-48-2: transcription is the browser's speech recognition now, a self-hosted
+  faster-whisper later** (owner decision). `POST /api/v1/voice/transcribe` forwards to
+  `WHISPER_URL` (OpenAI-compatible `/v1/audio/transcriptions`), which must be an internal host;
+  unset answers 503 `transcription_not_configured`. No cloud speech service is used.
+- **D-48-3: history is never edited in place.** Edit, regenerate and branch are forks (a copy
+  of the rows up to a visible message into a new conversation, `forked_from` recorded).
+- **D-48-4: a cancelled call is billed at its reserved worst case.** Providers do not report
+  usage for a stream closed early; the budget errs on the safe side (the same rule as an
+  unsettled reservation).
+- **D-48-5: correction and extraction never write anything.** They return JSON for the browser
+  to review and save with its own services (the workspace rule of docs/26). Personal data is
+  redacted before the call and put back afterwards (numbered placeholders), so names and
+  numbers survive correction without leaving the server.

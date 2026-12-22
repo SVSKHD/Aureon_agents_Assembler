@@ -95,12 +95,12 @@ def test_invalid_db_value_is_named_and_ignored(env: Settings) -> None:
 
 def test_env_shadowed_and_unknown_rows(env: Settings) -> None:
     with_env = svc.overlay(env, {"ANTHROPIC_API_KEY": KEY_A})
-    rows = [_row(env, "ANTHROPIC_API_KEY", KEY_B), _row(env, "GEMINI_API_KEY", "old-key-value")]
+    rows = [_row(env, "ANTHROPIC_API_KEY", KEY_B), _row(env, "OPENROUTER_API_KEY", "old-key-value")]
     live = svc.overlay(with_env, {"ANTHROPIC_API_KEY": KEY_B})
     d = svc.diagnose(with_env, live, rows)
     k = _key(d, "ANTHROPIC_API_KEY")
     assert "shadows_env" in k.issues and k.env_masked == "••••AAAA"
-    assert d.unknown_rows == ("GEMINI_API_KEY",) and d.rows == 2
+    assert d.unknown_rows == ("OPENROUTER_API_KEY",) and d.rows == 2
     assert "old-key-value" not in _all_text(d)
 
 

@@ -31,12 +31,12 @@ report a finished task without interrupting the conversation.
 
 | Provider | Kind | Languages | Status |
 |---|---|---|---|
-| Gemini Live | live | en, hi, te | **blocked**: Gemini was removed from the stack (docs/26, 2026-11-12). It needs an owner decision and is never routed to quietly. |
+| Gemini Live | live | en, hi, te | **blocked**: the owner allowed Gemini for text chat only (2026-12-22, docs/26 D-48-1). Live voice needs its own decision and is never routed to quietly. |
 | IndicF5 | tts | hi, te, en | not deployed |
 | Indic Parler-TTS | tts | hi, te, en | not deployed |
 | Kokoro | tts | en | not deployed |
 | Chatterbox | tts | en | not deployed |
-| Faster Whisper | stt | te, en, hi | not deployed |
+| Faster Whisper | stt | te, en, hi | not deployed by this repo; `POST /api/v1/voice/transcribe` forwards to it once `WHISPER_URL` is set (below) |
 | Silero VAD | vad | any | not deployed |
 | OpenWakeWord | wake | en | not deployed |
 
@@ -104,3 +104,24 @@ It does not run FFmpeg. Running it is the job of a worker that is not yet built.
 - Gemini Live is blocked and excluded from routing.
 - No asset is treated as commercially licensed unless its record says so with evidence.
 - No Reel plan reaches FFmpeg as a shell string or with a path outside the reels root.
+
+## Transcription route (owner decision 2026-12-22, D-48-2)
+
+Browser speech recognition is used now; a self-hosted faster-whisper later. The server side is
+ready for it:
+
+- `POST /api/v1/voice/transcribe` (any signed-in user, CSRF, rate-limited by
+  `AI_ASSIST_REQUESTS_PER_MINUTE` in its own bucket): multipart `file` (WebM, Ogg, WAV, MP3,
+  M4A, FLAC, sniffed from the bytes; at most `WHISPER_MAX_BYTES`, 25 MiB; nginx allows 26 MB)
+  and optional `language` (`en`, `te`, `hi`). Answer:
+  `{"text", "language", "duration_s", "segments": [{"start", "end", "text"}]}`.
+- It forwards to `WHISPER_URL` + `/v1/audio/transcriptions` (the OpenAI-compatible shape that
+  faster-whisper servers expose) with `response_format=verbose_json`, `language`, and `model`
+  when `WHISPER_MODEL` is set. Timeout `WHISPER_TIMEOUT_SECONDS` (300).
+- **Internal host only:** `WHISPER_URL` must be a private, loopback or link-local IP, a
+  container name, or a name ending `.internal`, `.local` or `.lan` (Settings refuses anything
+  else). The request ignores proxy variables and never follows redirects. No egress rule is
+  needed (docs/egress.md).
+- Unset `WHISPER_URL`: 503 `transcription_not_configured`; `GET /api/ai/providers` reports
+  `transcription.configured: false` with that reason. Errors carry fixed text; the transcript
+  and the service's body are never logged; nothing is stored.

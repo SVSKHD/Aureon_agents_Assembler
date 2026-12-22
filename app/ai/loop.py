@@ -11,6 +11,9 @@ At most AI_MAX_STEPS model calls per turn. Each step:
 
 When the last allowed step still asks for tools, each call gets an error result ("step limit
 reached") so the history stays valid for the next turn, and the turn ends.
+`tools_enabled=False` offers no tools at all (Compare mode: no duplicate writes).
+Each tool sends a `tool` event with status `running` when it starts, then one with its
+outcome, a short summary (at most TOOL_EVENT_SUMMARY characters) and its latency.
 Every tool call is an ai.tool_calls row (input + summary, never a raw table).
 """
 
@@ -44,6 +47,7 @@ log = get_logger("ai.loop")
 
 OnEvent = Callable[[str, dict[str, Any]], Awaitable[None]]
 STEP_LIMIT = "step limit reached: no more tools this turn; answer with what you have"
+TOOL_EVENT_SUMMARY = 300
 
 
 @dataclass(slots=True)
@@ -54,6 +58,8 @@ class LoopResult:
     cost_usd: Decimal
     stop_reason: str
     approvals: list[uuid.UUID] = field(default_factory=list)
+    input_tokens: int = 0  # every prompt token: uncached, cache read and cache write
+    output_tokens: int = 0
 
 
 async def _record(ctx: ToolContext, row: ToolCall) -> int | None:
@@ -87,6 +93,8 @@ async def run_tool(
     status, error = "ok", False
     if tool is None:
         return _result(tool_use_id, f"unknown tool {name!r}", error=True)
+    if on_event is not None:
+        await on_event("tool", {"name": name, "status": "running", "id": tool_use_id})
     try:
         if not isinstance(args, dict):
             raise ToolInputError("input must be an object")
@@ -143,7 +151,19 @@ async def run_tool(
         }
         await on_event("suggestion", {"kind": out.kind, "fields": fields})
     if on_event is not None:
-        await on_event("tool", {"name": name, "status": status})
+        short = (
+            summary if len(summary) <= TOOL_EVENT_SUMMARY else summary[:TOOL_EVENT_SUMMARY] + "…"
+        )
+        await on_event(
+            "tool",
+            {
+                "name": name,
+                "status": status,
+                "id": tool_use_id,
+                "summary": short,
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+            },
+        )
     return _result(tool_use_id, summary, error=error)
 
 
@@ -157,15 +177,17 @@ async def run(
     history: list[dict[str, Any]],
     model: str | None = None,
     on_event: OnEvent | None = None,
+    tools_enabled: bool = True,
 ) -> LoopResult:
     settings = ctx.settings
-    offered = registry.for_agent(ctx.agent, settings)
+    offered = registry.for_agent(ctx.agent, settings) if tools_enabled else []
     by_name = {t.name: t for t in offered}
     api_tools = [t.api() for t in offered]
     msgs = list(history)
     added: list[dict[str, Any]] = []
     filed: list[uuid.UUID] = []
     cost = Decimal(0)
+    tokens_in = tokens_out = 0
     text, stop = "", "end_turn"
 
     async def on_text(piece: str) -> None:
@@ -187,6 +209,13 @@ async def run(
             redactor=ctx.redactor,
         )
         cost += res.cost_usd
+        spent = res.message.usage
+        tokens_in += (
+            (spent.input_tokens or 0)
+            + (spent.cache_read_input_tokens or 0)
+            + (spent.cache_creation_input_tokens or 0)
+        )
+        tokens_out += spent.output_tokens or 0
         assistant = {"role": "assistant", "content": res.blocks()}
         msgs.append(assistant)
         added.append(assistant)
@@ -220,7 +249,7 @@ async def run(
         text = (text + "\n\n" if text else "") + (
             f"(I stopped after {settings.AI_MAX_STEPS} steps; ask a narrower question for more.)"
         )
-    return LoopResult(text, added, steps, cost, stop, filed)
+    return LoopResult(text, added, steps, cost, stop, filed, tokens_in, tokens_out)
 
 
 __all__ = ["STEP_LIMIT", "LoopResult", "OnEvent", "run", "run_tool"]
