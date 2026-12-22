@@ -8,6 +8,8 @@ GET  /api/ai/conversations              the caller's conversations (search, arch
 GET  /api/ai/conversations/{id}         one conversation's readable messages
 PATCH/DELETE /api/ai/conversations/{id} rename, archive, set the model; delete (CSRF)
 POST /api/ai/conversations/{id}/fork    copy the history up to a message (CSRF)
+POST /api/ai/correct, /api/ai/extract   fast-model correction / task+note extraction (CSRF,
+                                        rate-limited; nothing is written)
 GET  /api/ai/approvals?status=pending   write requests from the agents (admin)
 POST /api/ai/approvals/{id}             {action: approve|reject, password?} (admin + CSRF;
                                         approve also needs the admin's password). On approve
@@ -30,17 +32,17 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, select
 
 from app.agents.registry import CLAUDE
-from app.ai import approvals, chat
+from app.ai import approvals, assist, chat
 from app.ai import providers as ai_providers
 from app.ai.agents import CHAT_AGENTS, AgentName
 from app.ai.budget import IST, month_start, next_month_start
@@ -759,6 +761,155 @@ async def fork_conversation(
     except chat.ConversationError as exc:
         raise HTTPException(exc.status, {"code": exc.code, "message": str(exc)}) from None
     return _conv_out(conv, copied)
+
+
+# --- fast text intelligence --------------------------------------------------------------
+
+Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class CorrectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=8000)
+    mode: assist.Mode = "correct"
+    target_language: assist.Lang | None = None
+    language_hint: Literal["en", "te", "hi", "mixed"] | None = None
+    vocabulary: list[Term] = Field(default_factory=list, max_length=100)
+
+
+class CorrectOut(BaseModel):
+    text: str
+    mode: assist.Mode
+    notes: list[str]
+    model: str
+    cost_usd: str
+
+
+class ProjectRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class ExtractIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=20_000)
+    source: Literal[
+        "voice", "message", "conversation", "audio", "document", "selection", "artifact"
+    ] = "message"
+    today: date | None = None  # the user's date; default: today in Asia/Kolkata
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=64)
+    projects: list[ProjectRef] = Field(default_factory=list, max_length=100)
+    vocabulary: list[Term] = Field(default_factory=list, max_length=100)
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("unknown timezone") from None
+        return v
+
+
+class ReminderOut(BaseModel):
+    date: str
+    time: str | None
+
+
+class ExtractedTask(BaseModel):
+    title: str
+    description: str
+    project_id: str | None
+    checklist: list[str]
+    date: str | None
+    time: str | None
+    tags: list[str]
+    reminder: ReminderOut | None
+    depends_on: list[int]
+    source_quote: str
+
+
+class ExtractedNote(BaseModel):
+    title: str
+    markdown: str
+
+
+class ExtractOut(BaseModel):
+    tasks: list[ExtractedTask]
+    notes: list[ExtractedNote]
+    questions: list[str]
+    model: str
+    cost_usd: str
+
+
+async def _fast(request: Request, user_id: uuid.UUID, settings: Any) -> tuple[ClaudeGateway, str]:
+    gateway = _gateway(request)
+    model: str = settings.fast_model
+    if not model:
+        raise _err(503, "fast_model_not_configured", "AI_MODEL_FAST and AI_MODEL_ROUTER are empty")
+    await _rate_limit(request, user_id, settings.AI_ASSIST_REQUESTS_PER_MINUTE, "ai-assist")
+    return gateway, model
+
+
+def _gateway_http(exc: GatewayError) -> HTTPException:
+    return HTTPException(exc.status, {"code": exc.code, "message": str(exc)})
+
+
+@router.post(
+    "/correct",
+    response_model=CorrectOut,
+    responses={402: {}, 422: {}, 429: {}, 502: {}, 503: {}, 504: {}},
+)
+async def correct_text(
+    body: CorrectIn, request: Request, current: CsrfProtected, settings: SettingsDep
+) -> CorrectOut:
+    """Correct, refine, structure, summarize, rewrite or translate a text on the fast model.
+    Names, dates, numbers, technical terms and `vocabulary` are kept; anything that went
+    missing is listed in `notes`. Personal data is redacted before the call and restored after.
+    Nothing is stored."""
+    if body.mode == "translate" and body.target_language is None:
+        raise _err(422, "target_language_required", "translate needs target_language")
+    gateway, model = await _fast(request, current.user.id, settings)
+    try:
+        res = await assist.correct(
+            gateway, model, text=body.text, mode=body.mode,
+            target_language=body.target_language, language_hint=body.language_hint,
+            vocabulary=body.vocabulary,
+        )  # fmt: skip
+    except GatewayError as exc:
+        raise _gateway_http(exc) from None
+    log.info("ai_correct", mode=body.mode, chars=len(body.text))  # never the text
+    return CorrectOut(**res.data, model=res.model, cost_usd=str(res.cost_usd))
+
+
+@router.post(
+    "/extract",
+    response_model=ExtractOut,
+    responses={402: {}, 422: {}, 429: {}, 502: {}, 503: {}, 504: {}},
+)
+async def extract_items(
+    body: ExtractIn, request: Request, current: CsrfProtected, settings: SettingsDep
+) -> ExtractOut:
+    """Tasks, notes and open questions found in a text, for the browser to review. Dates,
+    times and reminders only when the text states them (else null plus a question). Nothing
+    is written: the app saves what the user keeps through its own services."""
+    gateway, model = await _fast(request, current.user.id, settings)
+    try:
+        res = await assist.extract(
+            gateway, model, text=body.text, source=body.source,
+            today=body.today or datetime.now(IST).date(), timezone=body.timezone,
+            projects=[(p.id, p.name) for p in body.projects], vocabulary=body.vocabulary,
+        )  # fmt: skip
+    except GatewayError as exc:
+        raise _gateway_http(exc) from None
+    log.info("ai_extract", source=body.source, tasks=len(res.data["tasks"]))
+    return ExtractOut(**res.data, model=res.model, cost_usd=str(res.cost_usd))
 
 
 # --- approvals --------------------------------------------------------------------------

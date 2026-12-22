@@ -448,3 +448,78 @@ async def test_fork_before_and_through(make_env: EnvFactory) -> None:  # noqa: F
         ).status_code == 403
         listing = (await env.admin.get("/api/ai/conversations")).json()
         assert listing["total"] == 4
+
+
+# --- correction and extraction ------------------------------------------------------------
+
+
+async def test_correct_and_extract_routes(make_env: EnvFactory) -> None:  # noqa: F811
+    async with make_env() as env:
+        body = {"text": "helo wrld", "mode": "correct"}
+        assert (await env.user.post("/api/ai/correct", json=body)).status_code == 403  # CSRF
+        r = await env.post("user", "/api/ai/correct", json=body)
+        assert r.status_code == 503 and r.json()["detail"]["code"] == "ai_not_configured"
+        extraction = {
+            "tasks": [{"title": "Ship Astra", "date": "2026-12-23",
+                       "source_quote": "ship Astra tomorrow"}],
+            "notes": [], "questions": [],
+        }  # fmt: skip
+        fake, _ = _install(
+            env,
+            [
+                text_reply(json.dumps({"text": "Hello world.", "notes": []})),
+                text_reply(json.dumps(extraction)),
+                text_reply("not json"),
+            ],
+        )
+        r = await env.post("user", "/api/ai/correct", json=body)
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert out["text"] == "Hello world." and out["mode"] == "correct"
+        assert out["model"] == "claude-haiku-5-5" and Decimal(out["cost_usd"]) > 0
+        r = await env.post("user", "/api/ai/extract", json={
+            "text": "ship Astra tomorrow", "source": "voice", "today": "2026-12-22",
+            "projects": [{"id": "p1", "name": "Astra"}]})  # fmt: skip
+        assert r.status_code == 200, r.text
+        task = r.json()["tasks"][0]
+        assert task["date"] == "2026-12-23" and task["project_id"] is None
+        r = await env.post("user", "/api/ai/correct", json=body)
+        assert r.status_code == 502 and r.json()["detail"]["code"] == "invalid_model_output"
+        usage = await env.scalar(
+            select(func.count()).select_from(Usage).where(Usage.agent == "assist")
+        )
+        assert usage == 3
+        # Validation: lengths, enums, translate needs a language, unknown fields, timezones.
+        for bad in (
+            {"text": "x" * 8001},
+            {"text": "x", "mode": "poem"},
+            {"text": "x", "mode": "translate"},
+            {"text": "x", "vocabulary": ["y" * 81]},
+            {"text": "x", "extra": 1},
+        ):
+            assert (await env.post("user", "/api/ai/correct", json=bad)).status_code == 422, bad
+        for bad in (
+            {"text": "x" * 20_001},
+            {"text": "x", "source": "email"},
+            {"text": "x", "timezone": "Mars/Base"},
+            {"text": "x", "projects": [{"id": "p", "name": "n"}] * 101},
+        ):
+            assert (await env.post("user", "/api/ai/extract", json=bad)).status_code == 422, bad
+        assert len(fake.calls) == 3
+
+
+async def test_assist_is_rate_limited(make_env: EnvFactory) -> None:  # noqa: F811
+    async with make_env() as env:
+        _install(
+            env,
+            [text_reply(json.dumps({"text": "ok", "notes": []}))] * 3,
+            AI_ASSIST_REQUESTS_PER_MINUTE=2,
+        )
+        codes = [
+            (await env.post("user", "/api/ai/correct", json={"text": "a"})).status_code
+            for _ in range(3)
+        ]
+        assert codes == [200, 200, 429]
+        # The chat limit is a separate bucket.
+        _, ev = await _chat(env, "user", message="hi")
+        assert ev and ev[-1][0] == "done"

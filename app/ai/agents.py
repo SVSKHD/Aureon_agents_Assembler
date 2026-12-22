@@ -20,6 +20,7 @@ BUDGET_OF: dict[str, str] = {
     "report": "reserve",
     "router": "chat",
     "voice": "chat",
+    "assist": "chat",
     "research": "investments",
 }
 
