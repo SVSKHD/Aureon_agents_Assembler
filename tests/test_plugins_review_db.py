@@ -21,7 +21,7 @@ from app.orchestrator import task_store
 from app.orchestrator.scopes import scopes_for_role
 from app.orchestrator.task_runner import run_plugin_step
 from app.plugins import catalogue, executor, registry
-from app.plugins.contract import ErrorClass, ExecutionRequest, PermissionContext
+from app.plugins.contract import ErrorClass, ExecutionRequest, PermissionContext, PluginError
 from tests import test_plugins_kit as kit
 from tests.test_plugins_kit import Ctx, pctx  # noqa: F401  (fixture)
 from tests.test_plugins_orch_db import DEMO, _claim_without_running, _publish, _start
@@ -155,3 +155,25 @@ async def test_late_finish_on_the_orch_path_writes_one_finished_event(pctx: Ctx)
         )
     assert [(x.status, x.error_code) for x in execs] == [("timed_out", "worker_lost")]
     assert n_finished == 1
+
+
+# --- 3. stored error messages are redacted ----------------------------------------------------
+
+
+def _leaky(ctx: Any, inp: kit.TextIn, cfg: Any) -> kit.EmptyOut:
+    raise PluginError("leaky", "password=hunter2hunter2 at postgresql://app:pw1234@db/x")
+
+
+async def test_stored_error_messages_are_redacted(pctx: Ctx) -> None:
+    spec = kit._spec("test.fail.leaky", _leaky, kit.TextIn, kit.EmptyOut, caps={"test.fail"})
+    catalogue.install(catalogue.Catalogue([*kit.ALL, spec]))
+    async with pctx.maker() as db:
+        await registry.sync_catalogue(db, [spec], actor="t")
+        await db.commit()
+    req = _req(pctx, spec.ref, inputs={"text": "x"})
+    res = await executor.execute(pctx.maker, req, settings=pctx.settings)
+    row = await _row(pctx, req.execution_id)
+    for msg in (res.error_message, row.error_message):
+        assert msg is not None and res.error_code == "leaky"
+        assert "hunter2hunter2" not in msg and "pw1234" not in msg
+        assert "postgresql://" in msg

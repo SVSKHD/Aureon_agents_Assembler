@@ -99,3 +99,45 @@ def test_only_builtin_trust_and_creation_method_are_eligible() -> None:
         "trust_not_builtin",
         "creation_method_not_builtin",
     ]
+
+
+# --- 3. library messages never carry exception text or cell values ----------------------------
+
+
+def _lib_run(pid: str, inp: dict[str, Any], cfg: dict[str, Any]) -> Any:
+    import uuid
+
+    from app.plugins.contract import PluginContext
+    from app.plugins.library import builtin_plugins
+
+    spec = next(s for s in builtin_plugins() if s.plugin_id == pid)
+    assert spec.handler is not None
+    ctx = PluginContext(
+        execution_id=uuid.UUID(int=1), correlation_id=uuid.UUID(int=2), plugin_ref=spec.ref
+    )
+    return spec.handler(
+        ctx, spec.input_model.model_validate(inp), spec.config_model.model_validate(cfg)
+    )
+
+
+def test_timestamp_failures_do_not_echo_the_cell_value() -> None:
+    from app.plugins.contract import PluginError
+
+    table = {"columns": [{"name": "t"}], "rows": [{"t": "acct-SECRETVALUE-42"}]}
+    cfg = {"columns": ["t"], "format": "%Y-%m-%d"}
+    with pytest.raises(PluginError) as e:
+        _lib_run("data.datetime.normalize", {"table": table}, cfg)
+    assert e.value.code == "bad_timestamp" and "SECRETVALUE" not in e.value.message
+    assert "row 0" in e.value.message and "column t" in e.value.message
+    out = _lib_run("data.datetime.normalize", {"table": table}, {**cfg, "on_error": "null"})
+    dumped = out.model_dump_json()
+    assert "SECRETVALUE" not in dumped and "unreadable timestamp" in dumped
+
+
+def test_strategy_and_spec_errors_use_fixed_reasons() -> None:
+    import inspect
+
+    from app.plugins.adapters import research
+
+    src = inspect.getsource(research)
+    assert "str(exc)" not in src and "{exc}" not in src

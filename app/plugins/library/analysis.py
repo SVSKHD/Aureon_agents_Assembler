@@ -23,6 +23,7 @@ from app.plugins.library.common import (
     make,
     new_table,
     require_columns,
+    safe_reason,
     to_datetime,
     to_float,
     unique_name,
@@ -543,7 +544,7 @@ def resample(ctx: PluginContext, inp: TableInput, cfg: ResampleConfig) -> TableO
         try:
             ts = to_datetime(r.get(cfg.time_column))
         except ValueError as exc:
-            fail("bad_timestamp", f"row {i}: {exc}")
+            fail("bad_timestamp", f"row {i}: {safe_reason(exc, 'unreadable timestamp')}")
         if ts is None:
             fail("bad_timestamp", f"row {i}: missing timestamp")
         stamped.append((ts, i, r))

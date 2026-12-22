@@ -54,6 +54,16 @@ def fail(code: str, message: str = "") -> NoReturn:
     raise PluginError(code, message)
 
 
+class DataFreeError(ValueError):
+    """A ValueError whose message is fixed text written in this library (never a cell value),
+    so it may appear in a PluginError message or an Issue. Any other exception text (from
+    float(), strptime(), ...) can echo the value and is replaced by a fixed reason."""
+
+
+def safe_reason(exc: BaseException, default: str) -> str:
+    return str(exc)[:120] if isinstance(exc, DataFreeError) else default
+
+
 # --- column access --------------------------------------------------------------------------
 
 
@@ -213,15 +223,15 @@ def cast_value(v: Scalar, dtype: DType) -> Scalar:
             return v
         if isinstance(v, float):
             if not v.is_integer():
-                raise ValueError("not a whole number")
+                raise DataFreeError("not a whole number")
             return int(v)
         return int(v.strip())
     if dtype == "number":
         if isinstance(v, bool):
-            raise ValueError("boolean is not a number")
+            raise DataFreeError("boolean is not a number")
         f = float(v.strip().replace(",", "")) if isinstance(v, str) else float(v)
         if not math.isfinite(f):
-            raise ValueError("non-finite number")
+            raise DataFreeError("non-finite number")
         return f
     if dtype == "boolean":
         if isinstance(v, bool):
@@ -229,13 +239,13 @@ def cast_value(v: Scalar, dtype: DType) -> Scalar:
         if isinstance(v, int | float):
             if v in (0, 1):
                 return bool(v)
-            raise ValueError("not a boolean")
+            raise DataFreeError("not a boolean")
         low = v.strip().lower()
         if low in _TRUE:
             return True
         if low in _FALSE:
             return False
-        raise ValueError("not a boolean")
+        raise DataFreeError("not a boolean")
     if dtype == "date":
         return datetime.fromisoformat(str(v).strip().replace(" ", "T", 1)).date().isoformat()
     if dtype == "datetime":
@@ -323,7 +333,7 @@ def parse_iso(s: str, tz: ZoneInfo | Any) -> datetime:
             except ValueError:
                 continue
         if dt is None:
-            raise ValueError("unrecognised timestamp") from None
+            raise DataFreeError("unrecognised timestamp") from None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
     return dt
@@ -338,7 +348,7 @@ def epoch_to_dt(value: int | float, unit: str) -> datetime:
     try:
         return EPOCH + timedelta(microseconds=micros)
     except OverflowError:
-        raise ValueError("epoch value out of range") from None
+        raise DataFreeError("epoch value out of range") from None
 
 
 def epoch_unit(value: int | float, lo: datetime, hi: datetime) -> str:
@@ -355,7 +365,7 @@ def epoch_unit(value: int | float, lo: datetime, hi: datetime) -> str:
         if lo <= dt <= hi:
             hits.append(unit)
     if len(hits) != 1:
-        raise ValueError(
+        raise DataFreeError(
             "epoch value outside the plausible range for every unit"
             if not hits
             else "ambiguous epoch unit"
@@ -379,7 +389,7 @@ def to_datetime(
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     if isinstance(v, bool):
-        raise ValueError("boolean is not a timestamp")
+        raise DataFreeError("boolean is not a timestamp")
     num: int | float | None = None
     if isinstance(v, int | float):
         num = v
@@ -394,7 +404,7 @@ def to_datetime(
     else:
         dt = parse_iso(str(v), tz)
     if not lo <= dt <= hi:
-        raise ValueError("timestamp outside the allowed range")
+        raise DataFreeError("timestamp outside the allowed range")
     return dt
 
 
