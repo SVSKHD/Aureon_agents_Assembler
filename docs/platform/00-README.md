@@ -44,11 +44,11 @@ Written from the code; every claim cites `path:line`. Planning docs 03, 05 and 0
 | [EXECUTION_CONTRACT](EXECUTION_CONTRACT.md) | request/result, executor pipeline, refs, errors and retries, idempotency, timeouts, lease recovery, in-process limits |
 | [EXECUTION_TRACING](EXECUTION_TRACING.md) | request → run → step → execution → AI call → artifact chain, orch event fields, durability, redaction, observatory API |
 | [AI_INVOCATION_ATTRIBUTION](AI_INVOCATION_ATTRIBUTION.md) | `ai.usage` attribution columns, providers, known/unknown tokens and cost, call-site purposes, metrics |
-| PHASE_2_IMPLEMENTATION_REPORT | coordinator report (upcoming) |
-| ZERO_TOKEN_EXECUTION_REPORT | python-only execution evidence (upcoming) |
-| PHASE_2_TEST_REPORT | test run results (upcoming) |
-| PHASE_2_ACCEPTANCE_MATRIX | acceptance criteria vs evidence (upcoming) |
-| PHASE_3_HANDOVER | open items for Phase 3 (upcoming) |
+| [PHASE_2_IMPLEMENTATION_REPORT](PHASE_2_IMPLEMENTATION_REPORT.md) | summary, reuse, files, migrations, endpoints, debt |
+| [ZERO_TOKEN_EXECUTION_REPORT](ZERO_TOKEN_EXECUTION_REPORT.md) | demo runs with 0 model calls, reuse evidence |
+| [PHASE_2_TEST_REPORT](PHASE_2_TEST_REPORT.md) | baseline vs Phase 2 suites, security, migrations, frontend |
+| [PHASE_2_ACCEPTANCE_MATRIX](PHASE_2_ACCEPTANCE_MATRIX.md) | 16 criteria vs evidence |
+| [PHASE_3_HANDOVER](PHASE_3_HANDOVER.md) | what Phase 3 consumes, constraints, open items |
 
 Existing docs are referenced, not repeated: `docs/23-approval-engine.md`, `docs/40-orchestration-audit.md`,
 `docs/42-agent-registry.md`, `docs/45-task-engine-design.md`, `docs/13-research-agents.md`, `docs/deploy-automation.md`.

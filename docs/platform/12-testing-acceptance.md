@@ -90,3 +90,12 @@ L = locally validated (worktrees, throwaway containers). P = production validati
 | 25 | Runbook with health checks & rollback | Done | `docs/ops/phase1-stabilization-runbook.md` | commands checked against repo scripts | — | — |
 | 26 | No deploy / push / prod migration / new worker / credentials | Met | — | prod containers & migration head unchanged (0039) | — | — |
 | P | Production validation of all of the above | Not started | runbook | — | — | **owner approval to merge/deploy** |
+
+## Phase 2 status (local validation, 2026-12-22)
+
+Phase 2 acceptance is tracked in [PHASE_2_ACCEPTANCE_MATRIX.md](PHASE_2_ACCEPTANCE_MATRIX.md) and
+the evidence in [PHASE_2_TEST_REPORT.md](PHASE_2_TEST_REPORT.md). The reference runner is now
+`scripts/ops/test-baseline.sh` (TD-08, `docs/ops/test-baseline.md`). The Phase 1 baseline is unit
+1909/0 failed and DB 583/0 failed; Phase 2 is unit 2297/0 failed and DB 667/0 failed. The 19 DB
+failures listed in §6 of this document were environment- and date-dependent tests and are
+resolved on the baseline branch.
