@@ -21,7 +21,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import signal
+import socket
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -152,6 +154,12 @@ class ResearchWorker:
         self.lanes = {s.id: AgentLane(s, asyncio.Queue(maxsize=qmax)) for s in SPECS}
         self.watch: dict[tuple[int, str], list[research.WatchItem]] = {}
         self.ticks = research.TickAggregator()
+        # Durable backtests (migration 0040): this worker's lease identity and the runs it
+        # holds (claimed, queued in the lane or running), whose leases it renews.
+        # A container keeps its hostname and often its pid across restarts: the random part
+        # keeps a restarted worker from passing for the one that held the old leases.
+        self.worker_id = f"{socket.gethostname()[:32]}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        self.held_backtests: set[uuid.UUID] = set()
 
     def lane(self, spec: AgentSpec) -> AgentLane:
         return self.lanes[spec.id]
@@ -213,7 +221,15 @@ class ResearchWorker:
         await research.assess_signal(self.maker, signal_id, self.adapters, self.settings)
 
     async def do_backtest(self, run_id: uuid.UUID) -> None:
-        await research.run_backtest(self.maker, run_id, self.settings)
+        try:
+            out = await research.run_backtest(
+                self.maker, run_id, self.settings, worker_id=self.worker_id
+            )
+        finally:
+            self.held_backtests.discard(run_id)
+        if out.get("status") == "lease_lost":
+            lane = self.lane(BACKTEST)
+            lane.extra["lease_lost"] = int(lane.extra.get("lease_lost", 0)) + 1
 
     async def do_screener(self, run_id: uuid.UUID) -> None:
         status = await screener.execute_run(self.maker, run_id, self.settings, redis=self.redis)
@@ -285,14 +301,51 @@ class ResearchWorker:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), self.settings.RESEARCH_TICK_SECONDS)
 
-    async def backtest_loop(self, stop: asyncio.Event) -> None:
+    async def backtest_maintenance(self) -> None:
+        """Renew the leases of the runs this worker holds, then sweep expired ones (a worker
+        that restarted or died): requeued, or failed with `lease_expired` after the attempts.
+        Errors are counted in the heartbeat and retried on the next pass."""
         lane = self.lane(BACKTEST)
+        try:
+            held = set(self.held_backtests)
+            renewed = await research.renew_backtest_leases(
+                self.maker, list(held), worker_id=self.worker_id, settings=self.settings
+            )
+            for lost in held - renewed:  # taken back: its result will not be written
+                self.held_backtests.discard(lost)
+            out = await research.recover_stale_backtests(self.maker, self.settings)
+            for k, v in out.items():
+                if v:
+                    lane.extra[f"recovered_{k}"] = int(lane.extra.get(f"recovered_{k}", 0)) + v
+        except Exception as exc:
+            lane.extra["lease_errors"] = int(lane.extra.get("lease_errors", 0)) + 1
+            log.warning("backtest_lease_maintenance_failed", error=type(exc).__name__)
+
+    async def backtest_loop(self, stop: asyncio.Event) -> None:
+        """Claim one run at a time (one waiting in the lane at most), so a `running` row is a
+        run this worker is really about to execute; renew and sweep leases every third of
+        BACKTEST_LEASE_SECONDS, and once at start (runs left `running` by a restart)."""
+        lane = self.lane(BACKTEST)
+        lane.extra["worker_id"] = self.worker_id
+        every = self.settings.BACKTEST_LEASE_SECONDS / 3
+        await self.backtest_maintenance()
+        last = time.monotonic()
         while not stop.is_set():
+            if time.monotonic() - last >= every:
+                await self.backtest_maintenance()
+                last = time.monotonic()
             run_id = None
-            if not lane.paused and lane.queue.qsize() < lane.queue.maxsize:
-                run_id = await research.claim_backtest(self.maker)
+            if not lane.paused and lane.queue.empty():
+                try:
+                    run_id = await research.claim_backtest(
+                        self.maker, worker_id=self.worker_id, settings=self.settings
+                    )
+                except Exception as exc:
+                    log.warning("backtest_claim_failed", error=type(exc).__name__)
             if run_id is not None:
-                lane.offer(run_id)
+                self.held_backtests.add(run_id)
+                if not lane.offer(run_id):  # not with an empty queue; the sweep would requeue
+                    self.held_backtests.discard(run_id)
                 continue
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), 5)
@@ -515,6 +568,16 @@ async def main() -> int:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # Graceful stop: hand back the backtests this worker held, so a restart does not wait
+        # for their leases to lapse (a crash is covered by the stale sweep instead).
+        try:
+            released = await research.release_backtests(
+                maker, list(worker.held_backtests), worker_id=worker.worker_id
+            )
+            if released:
+                log.info("backtests_released", count=released)
+        except Exception as exc:
+            log.warning("backtests_release_failed", error=type(exc).__name__)
         for hb in beats:
             await hb.stop()
         if dhan is not None:

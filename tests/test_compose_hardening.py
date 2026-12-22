@@ -23,6 +23,7 @@ WORKERS = {
     "imaging-worker",
     "github-webhook-worker",
     "music-worker",
+    "orchestrator-worker",
 }
 
 
@@ -43,6 +44,7 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["research-worker"] == ("research",)
     assert profiles["github-webhook-worker"] == ("github",)
     assert profiles["music-worker"] == ("music",)
+    assert profiles["orchestrator-worker"] == ("orchestrator",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):
         assert profiles[core] == (), core
 
@@ -143,6 +145,7 @@ def test_docker_compose_config_validates(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text((ROOT / ".env.example").read_text())
     profiles = ["--profile", "imaging", "--profile", "coding", "--profile", "dhan"]
     profiles += ["--profile", "research", "--profile", "github", "--profile", "music"]
+    profiles += ["--profile", "orchestrator"]
     r = subprocess.run(
         ["docker", "compose", *profiles, "config", "-q"],
         cwd=tmp_path,
@@ -247,3 +250,18 @@ def test_music_worker_is_opt_in_bounded_and_unpublished(
     assert "--no-install-recommends ffmpeg" in stage and "rm -rf /var/lib/apt/lists/*" in stage
     assert 'CMD ["python", "-m", "app.workers.music"]' in stage
     assert stage.index("USER aureon") > stage.index("apt-get install")
+
+
+def test_orchestrator_worker_is_opt_in_and_like_the_research_worker(
+    services: dict[str, dict[str, Any]],
+) -> None:
+    # Phase 1 stabilization: defined, not activated (a COMPOSE_PROFILES change enables it).
+    s, research = services["orchestrator-worker"], services["research-worker"]
+    assert s["command"] == ["python", "-m", "app.workers.orchestrator"]
+    assert s["image"] == research["image"] == "aureon-agentic:${IMAGE_TAG:-dev}"
+    assert set(s["networks"]) == {"aureon", "private-ai"}
+    assert "ports" not in s and "volumes" not in s  # no data root, no Docker socket
+    assert s["env_file"] == research["env_file"] == ".env"
+    assert s["healthcheck"]["test"][-2:] == ["--max-age", "300"]
+    src = (ROOT / "app" / "workers" / "orchestrator.py").read_text()
+    assert "touch_heartbeat_file" in src  # the healthcheck has a file to read

@@ -659,6 +659,10 @@ class Settings(BaseSettings):
     # Backtests
     BACKTEST_MAX_GRID: int = Field(default=50, ge=1, le=500)
     BACKTEST_MAX_BARS: int = Field(default=200_000, ge=100)
+    # Durable claims (migration 0040): a running backtest holds a lease its worker renews; a
+    # lease that expires (worker restarted or died) is requeued, or failed after the attempts.
+    BACKTEST_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
+    BACKTEST_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=10)
     # AI research agent (explanations only), through the Claude gateway (app/ai).
     RESEARCH_AI_QUEUE_MAX: int = Field(default=20, ge=1, le=1000)
     RESEARCH_AI_TIMEOUT_SECONDS: float = Field(default=600.0, gt=0)

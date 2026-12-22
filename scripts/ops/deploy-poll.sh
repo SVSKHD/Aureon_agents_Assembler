@@ -15,7 +15,7 @@ BACKEND_DIR="${BACKEND_DIR:-/opt/private-ai/aureon}"
 # target|repo dir|branch
 TARGETS=(
   "backend|$BACKEND_DIR|main"
-  "frontend|${FRONTEND_DIR:-/srv/projects/ASTRA-FRONTEND}|dev01"
+  "frontend|${FRONTEND_DIR:-/srv/projects/ASTRA-FRONTEND-dev02}|${FRONTEND_BRANCH:-dev02}"
 )
 
 log() { printf '%s poll %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$LOG_FILE"; }
@@ -113,7 +113,7 @@ fi
 rc=0
 for t in "${TARGETS[@]}"; do
   IFS='|' read -r name dir branch <<<"$t"
-  [[ -d "$dir/.git" ]] || { log "$name: $dir is not a git checkout, skipped"; continue; }
+  [[ "$(git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]] || { log "$name: $dir is not a git checkout, skipped"; continue; }
   remote="$(git -C "$dir" ls-remote --quiet origin "refs/heads/$branch" | cut -f1)" || remote=""
   [[ "$remote" =~ ^[0-9a-f]{40}$ ]] || { log "$name: cannot read origin/$branch, skipped"; continue; }
   deployed="$(cat "$LOG_DIR/.deployed-$name" 2>/dev/null || true)"
@@ -141,7 +141,11 @@ for t in "${TARGETS[@]}"; do
   drc=0
   # Run the deploy and report its progress while it runs (every PROGRESS_SECONDS when the
   # stages or the log changed, and at least once a minute so it never looks stale).
-  "$script" &
+  if [[ "$name" == "frontend" ]]; then
+    SPASTA_WEB_ROOT=/srv/www/spasta SMOKE_HOST=spasta.online DEPLOY_BRANCH="$branch" DEPLOY_TAG=frontend "$script" &
+  else
+    "$script" &
+  fi
   dpid=$!
   last_sig=""
   last_sent=$SECONDS
