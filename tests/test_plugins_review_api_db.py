@@ -168,3 +168,33 @@ async def test_openapi_names_are_unique_and_enums_are_typed(make_env: Any) -> No
     }  # fmt: skip
     tokens = comp["AiCallOut"]["properties"]["input_tokens"]
     assert {"type": "null"} in tokens["anyOf"]
+
+
+async def test_refused_calls_count_running_is_not_ran_and_filter_is_live(
+    make_env: Any, registered: None
+) -> None:
+    async with make_env() as env:
+        await _register(env)
+        e1 = await _run(env, "a", "test.text.upper@1.0.0", {"text": "x"})
+        e2 = await _run(env, "a", "test.text.count@1.0.0", {"text": "x y"})
+        maker: async_sessionmaker[Any] = env.app.state.sessionmaker
+        async with maker() as db:
+            # a model refusal is a real, billed call attributed to e1
+            db.add(Usage(agent="t", budget="chat", model="m", outcome="refused", execution_id=e1,
+                         input_tokens=7, output_tokens=1, tokens_known=True))  # fmt: skip
+            # e2 still running (e.g. a worker mid-flight): not part of the ratio denominator
+            await db.execute(
+                text(
+                    "UPDATE plugins.executions SET status='running', finished_at=NULL WHERE id=:i"
+                ),
+                {"i": e2},
+            )
+            await db.commit()
+        a = (await env.get("a", "/api/v1/observatory/analytics")).json()
+        ai_only = (await env.get("a", "/api/v1/observatory/executions?python_only=false")).json()
+        py_only = (await env.get("a", "/api/v1/observatory/executions?python_only=true")).json()
+    assert a["ai_calls"] == 1 and a["ai_tokens"]["input_tokens"] == 7
+    assert a["totals"]["ai_assisted"] == 1 and a["totals"]["python_only"] == 0
+    assert a["ai_dependency_ratio"] == 1.0  # 1 of 1 finished; the running one is not counted
+    assert [x["id"] for x in ai_only["items"]] == [str(e1)]  # live, not the stored snapshot
+    assert str(e1) not in [x["id"] for x in py_only["items"]]
