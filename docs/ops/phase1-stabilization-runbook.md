@@ -56,6 +56,12 @@ Manual equivalent: `scripts/deploy.sh --force`.
 - Settings (defaults, no `.env` change needed): `BACKTEST_LEASE_SECONDS=300`,
   `BACKTEST_MAX_ATTEMPTS=2`. API `BacktestRunOut` adds `attempts`, `lease_expires_at`.
 
+**Ordering caveat (VERIFIED 2026-12-22).** The deploy does not recreate `aureon-research`
+(profile `research` is not in `COMPOSE_PROFILES`), so after this deploy the *old* research
+container keeps running pre-0040 code: it still claims backtests without a lease and runs no
+stale sweep. Durability takes effect only after section 7 recreates the research worker.
+Until then the fix is in the schema and code but not in the running worker.
+
 **Deploy (PROPOSED).** Normal deploy applies 0040 (the `migrate` one-shot). Manual:
 
 ```bash
@@ -164,6 +170,11 @@ is waiting first:
 ```bash
 docker exec private-ai-postgres-1 psql -U aureon_app -d spasta -Atc \
   "select status, count(*) from orch.tasks group by 1"
+# Postgres is only reachable on the server-local `spasta-db` network, which every DB service joins
+# through the UNTRACKED compose.override.yaml. Add the worker there first, or it cannot reach the DB:
+#   orchestrator-worker:   { networks: [aureon, private-ai, spasta-db] }
+docker compose config --services | grep -x orchestrator-worker   # with the profile enabled
+docker compose config | sed -n '/orchestrator-worker:/,/^  [a-z]/p' | grep -A4 'networks:'   # must list spasta-db
 # edit .env (by hand, owner): COMPOSE_PROFILES=coding,imaging,dhan,music,research,orchestrator
 docker compose up -d orchestrator-worker
 ```
