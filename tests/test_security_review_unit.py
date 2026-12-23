@@ -126,14 +126,9 @@ def test_sr02_compiler_self_referencing_schema_is_a_compile_error() -> None:
     assert e.value.code == "schema_too_complex"
 
 
-# --- SR-08: python-only scope does not follow plain threads ----------------------------------
+# --- SR-08: python-only scope follows plain threads (fixed) -----------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-08: the python-only scope is a contextvar; threading.Thread / run_in_executor "
-    "start with an empty context, so a model call from such a thread is not refused",
-)
 def test_sr08_python_only_scope_follows_threads() -> None:
     refused: list[BaseException] = []
 
@@ -148,6 +143,56 @@ def test_sr08_python_only_scope_follows_threads() -> None:
         t.start()
         t.join()
     assert refused, "a model call from a worker thread inside a python-only step was allowed"
+
+
+def _refused(fn_name: str = "claude_gateway.call") -> bool:
+    try:
+        check_model_call_allowed(fn_name)
+    except PythonOnlyViolation:
+        return True
+    return False
+
+
+def test_sr08_raw_start_new_thread_and_pools() -> None:
+    import _thread
+    from concurrent.futures import ThreadPoolExecutor
+
+    done = threading.Event()
+    seen: list[bool] = []
+
+    def raw() -> None:
+        seen.append(_refused())
+        done.set()
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        with python_only_scope(run_id="r", step_id="s", plugin_ref="p@1.0.0"):
+            _thread.start_new_thread(raw, ())
+            assert done.wait(5)
+            # The pool's only worker is created inside the scope ...
+            assert pool.submit(_refused).result(5) is True
+            # ... and a thread started inside the scope keeps it after the scope ends.
+            t_seen: list[bool] = []
+            gate = threading.Event()
+            t = threading.Thread(target=lambda: (gate.wait(5), t_seen.append(_refused())))
+            t.start()
+        gate.set()
+        t.join(5)
+        # Outside the scope the same worker answers for the submitter's context: allowed.
+        assert pool.submit(_refused).result(5) is False
+    finally:
+        pool.shutdown(wait=True)
+    assert seen == [True]
+    assert t_seen == [True]
+    assert _refused() is False
+
+
+def test_sr08_threads_outside_scope_unaffected() -> None:
+    seen: list[bool] = []
+    t = threading.Thread(target=lambda: seen.append(_refused()))
+    t.start()
+    t.join(5)
+    assert seen == [False]
 
 
 def test_python_only_scope_covers_to_thread_and_tasks() -> None:
@@ -426,3 +471,16 @@ def test_sr08_whisper_transcription_is_a_guarded_model_call() -> None:
     with python_only_scope(run_id="r", step_id="s", plugin_ref="p@1.0.0"):
         with pytest.raises(PythonOnlyViolation):
             asyncio.run(transcribe.transcribe(Settings.model_construct(), b"", None))
+
+
+def test_untrusted_isolation_cannot_be_lowered_by_configuration() -> None:
+    import pydantic
+
+    from app.core.config import Settings
+
+    base = {"DATABASE_URL": "postgresql+asyncpg://u:p@h/d", "SECRET_KEY": "k" * 40}
+    with pytest.raises(pydantic.ValidationError):
+        Settings(**base, SANDBOX_MIN_ISOLATION_UNTRUSTED="runc_hardened")
+    s = Settings(**base)
+    assert s.SANDBOX_MIN_ISOLATION_UNTRUSTED == "runsc"
+    assert s.SANDBOX_ENABLED is False

@@ -493,13 +493,18 @@ async def test_orphans_are_reaped(launcher: L.DockerSandboxLauncher) -> None:
     cfg = L.build_container_config(
         j, image=IMAGE, runtime="runc", seccomp_json=launcher.seccomp_json, deadline_ts=1
     )
-    cid = await launcher.api.create(f"{L.NAME_PREFIX}orphan-{uuid.uuid4().hex[:6]}", cfg)
+    cid = await launcher.api.create(
+        f"{L.NAME_PREFIX}{uuid.uuid4().hex[:12]}-{uuid.uuid4().hex[:6]}", cfg
+    )
     try:
         assert cid in [c["Id"] for c in await launcher.api.list_labelled()]
         assert await launcher.reap_orphans() >= 1
         assert cid not in [c["Id"] for c in await launcher.api.list_labelled()]
+        with pytest.raises(L.DockerRequestRefused):  # reaped: no longer ours to touch
+            await launcher.api.remove(cid)
     finally:
-        await launcher.api.remove(cid)
+        launcher.api.adopt(cid)
+        await launcher.api.remove(cid)  # 404 is fine
 
 
 # --- the container boundary alone (no supervisor, no audit hook) ------------------------------
@@ -635,7 +640,7 @@ async def _probe(la: L.DockerSandboxLauncher, gateway: str) -> dict[str, Any]:
     )  # fmt: skip
     cfg["Entrypoint"] = ["python", "-I", "-c", PROBE, gateway]
     api = la.api
-    cid = await api.create(f"{L.NAME_PREFIX}probe-{uuid.uuid4().hex[:6]}", cfg)
+    cid = await api.create(f"{L.NAME_PREFIX}{uuid.uuid4().hex[:12]}-{uuid.uuid4().hex[:6]}", cfg)
     try:
         reader, writer = await api.attach(cid)
         await api.start(cid)

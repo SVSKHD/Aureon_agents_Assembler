@@ -618,3 +618,86 @@ def test_hook_events_are_documented_by_base64_free_frames() -> None:
     job = _job()
     body = json.loads(L.job_frame(job, memory_bytes=1 << 27).split(b"\n", 1)[1])
     assert base64.b64decode(body["bundle_b64"]) == job.bundle
+
+
+# --- SR-09: the launcher's Docker API allowlist ----------------------------------------------
+
+CID = "a" * 64
+
+
+def _api() -> L.DockerAPI:
+    return L.DockerAPI("/nonexistent.sock", allowed_image=IMAGE)
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", f"/containers/{CID}/exec"),
+        ("POST", "/images/create"),
+        ("POST", "/build"),
+        ("POST", "/volumes/create"),
+        ("POST", "/networks/create"),
+        ("GET", f"/containers/{CID}/archive"),
+        ("PUT", f"/containers/{CID}/archive"),
+        ("POST", f"/containers/{CID}/update"),
+        ("POST", "/commit"),
+        ("POST", "/plugins/pull"),
+        ("POST", "/swarm/init"),
+        ("DELETE", "/images/x"),
+        ("POST", "/containers/../exec"),
+        ("POST", "/containers/abc/start"),  # not a full id
+    ],
+)
+def test_sr09_allowlist_refuses_other_engine_calls(method: str, path: str) -> None:
+    with pytest.raises(L.DockerRequestRefused):
+        _api()._guard(method, path)
+
+
+def test_sr09_container_ops_only_on_owned_ids() -> None:
+    api = _api()
+    with pytest.raises(L.DockerRequestRefused, match="not created by this launcher"):
+        api._guard("POST", f"/containers/{CID}/start")
+    api.adopt(CID)
+    api._guard("POST", f"/containers/{CID}/start")
+    api._guard("DELETE", f"/containers/{CID}")
+    with pytest.raises(L.DockerRequestRefused):
+        api.adopt("../../x")
+
+
+def test_sr09_create_name_listing_and_image_are_pinned() -> None:
+    api = _api()
+    api._guard("POST", "/containers/create", {"name": f"{L.NAME_PREFIX}{'0' * 12}-abcdef"})
+    with pytest.raises(L.DockerRequestRefused, match="name"):
+        api._guard("POST", "/containers/create", {"name": "aureon-api"})
+    with pytest.raises(L.DockerRequestRefused, match="label"):
+        api._guard("GET", "/containers/json", {"all": "true"})
+    api._guard("GET", "/containers/json", {"filters": f'{{"label": ["{L.LABEL}=1"]}}'})
+    with pytest.raises(L.DockerRequestRefused, match="image"):
+        api._guard("GET", "/images/postgres%3A17/json")
+
+
+def test_sr09_create_body_guard_accepts_the_built_config() -> None:
+    L.guard_create_body(_cfg(), allowed_image=IMAGE)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    [
+        (lambda c: c["HostConfig"].__setitem__("Binds", ["/:/host"]), "Binds"),
+        (lambda c: c["HostConfig"].__setitem__("Privileged", True), "Privileged"),
+        (lambda c: c["HostConfig"].__setitem__("PidMode", "host"), "PidMode"),
+        (lambda c: c["HostConfig"].__setitem__("NetworkMode", "host"), "NetworkMode"),
+        (lambda c: c["HostConfig"].__setitem__("CapAdd", ["SYS_ADMIN"]), "CapAdd"),
+        (lambda c: c["HostConfig"].__setitem__("Runtime", "kata"), "Runtime"),
+        (lambda c: c["HostConfig"].__setitem__("CgroupParent", "/"), "host keys"),
+        (lambda c: c["HostConfig"].__setitem__("SecurityOpt", ["seccomp=unconfined"]), "Security"),
+        (lambda c: c.__setitem__("Image", "alpine"), "image"),
+        (lambda c: c.__setitem__("User", "0"), "User"),
+        (lambda c: c.__setitem__("Volumes", {"/x": {}}), "top-level"),
+    ],
+)
+def test_sr09_create_body_guard_refuses_weakening(mutate: Any, needle: str) -> None:
+    cfg = _cfg()
+    mutate(cfg)
+    with pytest.raises(L.DockerRequestRefused, match=needle):
+        L.guard_create_body(cfg, allowed_image=IMAGE)

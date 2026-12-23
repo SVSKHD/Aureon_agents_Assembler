@@ -557,7 +557,9 @@ class Settings(BaseSettings):
     # seccomp + cgroups). Minimum isolation per trust level; a plugin whose minimum is not
     # met is refused, never downgraded.
     SANDBOX_RUNTIME: Literal["runc", "runsc"] = "runsc"
-    SANDBOX_MIN_ISOLATION_UNTRUSTED: Literal["runc_hardened", "runsc"] = "runsc"
+    # Untrusted plugins need gVisor, and the setting cannot be lowered (Phase 3 deployment
+    # decision): with runsc not installed on the host every untrusted plugin is refused.
+    SANDBOX_MIN_ISOLATION_UNTRUSTED: Literal["runsc"] = "runsc"
     SANDBOX_MIN_ISOLATION_REVIEWED: Literal["runc_hardened", "runsc"] = "runc_hardened"
     SANDBOX_MAX_CONCURRENCY: int = Field(default=2, ge=1, le=16)
     SANDBOX_MAX_MEMORY_MB: int = Field(default=512, ge=32, le=4096)

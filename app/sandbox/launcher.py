@@ -389,12 +389,102 @@ def result_from_supervisor(
 # --- the Docker Engine API --------------------------------------------------------------------
 
 
-class DockerAPI:
-    """The handful of Engine API calls the launcher needs, over the unix socket."""
+_CID = r"[0-9a-f]{64}"
+CID_RE = re.compile(rf"^{_CID}$")
+CONTAINER_NAME_RE = re.compile(rf"^{re.escape(NAME_PREFIX)}[0-9a-f]{{12}}-[0-9a-f]{{6}}$")
+# The ONLY Engine API requests the launcher may send (SR-09). Anything else (exec, build,
+# images/create, volumes, networks, swarm, plugins, commit, archive, update, ...) is refused
+# before a byte reaches the socket, whatever code path asks for it.
+ALLOWED_REQUESTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("GET", re.compile(r"^/info$")),
+    ("GET", re.compile(r"^/images/[^/]+/json$")),
+    ("POST", re.compile(r"^/containers/create$")),
+    ("POST", re.compile(rf"^/containers/{_CID}/(start|kill|wait|attach)$")),
+    ("GET", re.compile(rf"^/containers/{_CID}/json$")),
+    ("DELETE", re.compile(rf"^/containers/{_CID}$")),
+    ("GET", re.compile(r"^/containers/json$")),
+)
+# Create-body invariants checked again at the transport, independently of _assert_hardened.
+_HOST_PINNED: dict[str, Any] = {
+    "NetworkMode": "none", "ReadonlyRootfs": True, "Privileged": False, "CapAdd": [],
+    "CapDrop": ["ALL"], "IpcMode": "none", "PidMode": "", "UTSMode": "", "UsernsMode": "",
+    "CgroupnsMode": "private", "Binds": [], "Mounts": [], "Devices": [], "DeviceRequests": [],
+    "VolumesFrom": [], "PortBindings": {}, "PublishAllPorts": False, "ExtraHosts": [],
+    "Dns": [], "Sysctls": {}, "GroupAdd": [], "RestartPolicy": {"Name": "no"},
+}  # fmt: skip
+_HOST_KEYS = frozenset(_HOST_PINNED) | {
+    "Runtime", "SecurityOpt", "PidsLimit", "Memory", "MemorySwap", "MemoryReservation",
+    "OomKillDisable", "OomScoreAdj", "NanoCpus", "Tmpfs", "Ulimits", "LogConfig", "AutoRemove",
+    "Init",
+}  # fmt: skip
+_TOP_KEYS = frozenset(
+    {
+        "Image", "Entrypoint", "Cmd", "User", "WorkingDir", "Env", "Hostname", "AttachStdin",
+        "AttachStdout", "AttachStderr", "OpenStdin", "StdinOnce", "Tty", "NetworkDisabled",
+        "StopSignal", "Labels", "HostConfig",
+    }
+)  # fmt: skip
 
-    def __init__(self, socket_path: str, api_version: str = API_VERSION) -> None:
+
+class DockerRequestRefused(DockerError):
+    """A request outside the launcher's allowlist; never sent."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(0, f"refused by the launcher allowlist: {message}")
+        log.error("sandbox_docker_request_refused", reason=message[:120])
+
+
+def guard_create_body(config: dict[str, Any], *, allowed_image: str | None) -> None:
+    problems: list[str] = []
+    if set(config) - _TOP_KEYS:
+        problems.append(f"top-level keys {sorted(set(config) - _TOP_KEYS)}")
+    if allowed_image is not None and config.get("Image") != allowed_image:
+        problems.append("image")
+    if config.get("NetworkDisabled") is not True:
+        problems.append("NetworkDisabled")
+    user = str(config.get("User", ""))
+    if user in ("", "0", "root") or user.startswith(("0:", "root:")):
+        problems.append("User")
+    hc = config.get("HostConfig")
+    if not isinstance(hc, dict):
+        problems.append("HostConfig")
+        hc = {}
+    if set(hc) - _HOST_KEYS:
+        problems.append(f"host keys {sorted(set(hc) - _HOST_KEYS)}")
+    for k, v in _HOST_PINNED.items():
+        if hc.get(k) != v:
+            problems.append(k)
+    if hc.get("Runtime") not in ("runc", "runsc"):
+        problems.append("Runtime")
+    opts = hc.get("SecurityOpt") or []
+    if "no-new-privileges:true" not in opts or not any(
+        isinstance(o, str) and o.startswith("seccomp=") and o != "seccomp=unconfined" for o in opts
+    ):
+        problems.append("SecurityOpt")
+    if any(
+        isinstance(o, str) and ("unconfined" in o or o.startswith("label=disable")) for o in opts
+    ):
+        problems.append("SecurityOpt unconfined")
+    if problems:
+        raise DockerRequestRefused("create body refused: " + ", ".join(problems))
+
+
+class DockerAPI:
+    """The handful of Engine API calls the launcher needs, over the unix socket.
+
+    Attack-surface reduction (SR-09): every request passes `_guard` (method + path allowlist,
+    container ids must be full hex ids this instance created or explicitly adopted after the
+    reaper's label/name/image check, create names must carry the sandbox prefix, container
+    listing must filter on the sandbox label, image lookups only for the configured image) and
+    the create body is checked again by `guard_create_body`."""
+
+    def __init__(
+        self, socket_path: str, api_version: str = API_VERSION, *, allowed_image: str | None = None
+    ) -> None:
         self.socket_path = socket_path
         self.api_version = api_version
+        self.allowed_image = allowed_image
+        self._owned: set[str] = set()
         self._client = httpx.AsyncClient(
             transport=httpx.AsyncHTTPTransport(uds=socket_path),
             base_url=f"http://docker/{api_version}",
@@ -404,9 +494,36 @@ class DockerAPI:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def adopt(self, cid: str) -> None:
+        """Let the orphan reaper act on a container it identified as ours (label, name prefix
+        and image all checked by the caller)."""
+        if not CID_RE.match(cid):
+            raise DockerRequestRefused("container id")
+        self._owned.add(cid)
+
+    def _guard(self, method: str, path: str, params: dict[str, Any] | None = None) -> None:
+        if not any(m == method and rx.match(path) for m, rx in ALLOWED_REQUESTS):
+            raise DockerRequestRefused(f"{method} {path.split('?')[0][:80]}")
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[1] == "containers" and CID_RE.match(parts[2]):
+            if parts[2] not in self._owned:
+                raise DockerRequestRefused("container not created by this launcher")
+        if path == "/containers/create":
+            name = str((params or {}).get("name", ""))
+            if not CONTAINER_NAME_RE.match(name):
+                raise DockerRequestRefused("container name")
+        if path == "/containers/json":
+            filters = str((params or {}).get("filters", ""))
+            if f'"{LABEL}=1"' not in filters:
+                raise DockerRequestRefused("container listing must filter on the sandbox label")
+        if path.startswith("/images/") and self.allowed_image is not None:
+            if path != f"/images/{quote(self.allowed_image, safe='')}/json":
+                raise DockerRequestRefused("image")
+
     async def _call(
         self, method: str, path: str, *, ok: tuple[int, ...] = (200,), **kw: Any
     ) -> httpx.Response:
+        self._guard(method, path, kw.get("params"))
         r = await self._client.request(method, path, **kw)
         if r.status_code not in ok:
             raise DockerError(r.status_code, r.text)
@@ -417,7 +534,9 @@ class DockerAPI:
         return data
 
     async def image(self, name: str) -> dict[str, Any] | None:
-        r = await self._client.get(f"/images/{quote(name, safe='')}/json")
+        path = f"/images/{quote(name, safe='')}/json"
+        self._guard("GET", path)
+        r = await self._client.get(path)
         if r.status_code == 404:
             return None
         if r.status_code != 200:
@@ -426,9 +545,13 @@ class DockerAPI:
         return data
 
     async def create(self, name: str, config: dict[str, Any]) -> str:
+        guard_create_body(config, allowed_image=self.allowed_image)
         r = await self._call("POST", "/containers/create", ok=(201,), params={"name": name},
                              json=config)  # fmt: skip
         cid: str = r.json()["Id"]
+        if not CID_RE.match(cid):
+            raise DockerError(0, "unexpected container id")
+        self._owned.add(cid)
         return cid
 
     async def start(self, cid: str) -> None:
@@ -456,6 +579,7 @@ class DockerAPI:
     async def remove(self, cid: str) -> None:
         await self._call("DELETE", f"/containers/{cid}", ok=(204, 404),
                          params={"force": "true", "v": "true"})  # fmt: skip
+        self._owned.discard(cid)
 
     async def list_labelled(self) -> list[dict[str, Any]]:
         filters = json.dumps({"label": [f"{LABEL}=1"]})
@@ -467,6 +591,7 @@ class DockerAPI:
         """Hijacked `attach` (stdin + stdout + stderr). httpx cannot half-close a hijacked
         connection, which is how stdin EOF reaches the container, so this one request is
         written by hand."""
+        self._guard("POST", f"/containers/{cid}/attach")
         reader, writer = await asyncio.open_unix_connection(self.socket_path, limit=1 << 20)
         req = (
             f"POST /{self.api_version}/containers/{cid}/attach"
@@ -516,7 +641,9 @@ async def _pump(reader: asyncio.StreamReader, *, stdout_cap: int) -> tuple[bytes
 class DockerSandboxLauncher(SandboxRunner):
     def __init__(self, config: LauncherConfig, *, api: DockerAPI | None = None) -> None:
         self.config = config
-        self.api = api or DockerAPI(config.docker_socket, config.api_version)
+        self.api = api or DockerAPI(
+            config.docker_socket, config.api_version, allowed_image=config.image or None
+        )
         self._sem = asyncio.Semaphore(config.max_concurrency)
         self._active: dict[str, uuid.UUID] = {}
         self._iso_cache: tuple[float, Isolation | None] | None = None
@@ -771,6 +898,7 @@ class DockerSandboxLauncher(SandboxRunner):
             created = float(row.get("Created") or 0)
             if now > deadline or now - created > max_age_seconds:
                 with contextlib.suppress(DockerError, httpx.HTTPError, OSError):
+                    self.api.adopt(cid)
                     await self.api.remove(cid)
                     removed += 1
                     log.warning("sandbox_orphan_reaped", container=cid[:12])
@@ -779,10 +907,12 @@ class DockerSandboxLauncher(SandboxRunner):
 
 __all__ = [
     "DockerAPI",
+    "DockerRequestRefused",
     "DockerSandboxLauncher",
     "LauncherConfig",
     "SandboxConfigError",
     "build_container_config",
+    "guard_create_body",
     "job_frame",
     "load_seccomp",
     "parse_supervisor_line",

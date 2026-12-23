@@ -9,7 +9,8 @@ only program the sandbox image runs. One container runs exactly one job:
    unpack the zip bundle into the size-capped tmpfs (regular files only, no absolute or
    ``..`` paths, no links, bounded count and size, no native extensions);
 3. fork the plugin child: own process group, stdin ``/dev/null``, stdout/stderr into a
-   bounded log pipe, every other descriptor closed but the result pipe, hard rlimits (CPU,
+   bounded log pipe, every other descriptor closed but the result pipe (fd 3) and the
+   violation pipe (fd 4, written only by the audit hook), hard rlimits (CPU,
    data/address space, file size, open files, no core dumps, no locked memory), cwd the
    scratch directory, ``sys.path`` = bundle + stdlib only, and an audit hook
    (``sys.addaudithook``) that refuses process creation, sockets, ctypes, gc introspection
@@ -34,6 +35,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -59,6 +61,14 @@ MAX_BUNDLE_FILES = 512
 MAX_BUNDLE_UNPACKED = 16 * 1024 * 1024
 MAX_VIOLATIONS = 32
 RESULT_FD = 3
+# Violation reports have their own pipe (SR-06c): the plugin's result traffic (forged records,
+# an oversized result) can never drown or reorder them. The hook writes through builtins it
+# captured at install time and checks the descriptor is still that pipe before every report;
+# if the descriptor was closed, replaced or made non-blocking the child exits with
+# EXIT_CHANNEL_TAMPERED, which the supervisor classifies as a policy violation.
+VIOLATION_FD = 4
+EXIT_CHANNEL_TAMPERED = 86
+MAX_VIOLATION_BYTES = MAX_VIOLATIONS * 600
 ENTRY_RE = re.compile(
     r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,7}:[A-Za-z_][A-Za-z0-9_]*$"
 )
@@ -421,19 +431,72 @@ def _set_limits(spec: dict) -> None:
     # pids cgroup limit (PidsLimit) is the process-count boundary.
 
 
-def run_child(spec: dict, res_w: int, log_w: int) -> None:
+def violation_reporter(fd: int, limit: int = MAX_VIOLATIONS):
+    """The hook's report function. Everything it calls is a builtin captured here (the plugin
+    can rebind ``os.write`` or ``json.dumps`` in its own namespace, not these references), and
+    the record is hex-framed without the json module: ``V <event-hex> <detail-hex>\n``."""
+    write, fstat, exit_ = os.write, os.fstat, os._exit
+    st = fstat(fd)
+    ident = (st.st_dev, st.st_ino)
+    if not stat.S_ISFIFO(st.st_mode):
+        raise RuntimeError("violation channel is not a pipe")
+    count = [0]
+
+    def report(event: str, detail: str) -> None:
+        if count[0] >= limit:
+            return
+        count[0] += 1
+        line = b"V " + str(event)[:40].encode("utf-8", "replace").hex().encode()
+        line += b" " + str(detail)[:120].encode("utf-8", "replace").hex().encode() + b"\n"
+        try:
+            now = fstat(fd)
+            if (now.st_dev, now.st_ino) != ident:
+                exit_(EXIT_CHANNEL_TAMPERED)
+            view = memoryview(line)
+            while view:
+                n = write(fd, view)
+                if n <= 0:
+                    exit_(EXIT_CHANNEL_TAMPERED)
+                view = view[n:]
+        except InterruptedError:
+            exit_(EXIT_CHANNEL_TAMPERED)
+        except OSError:  # closed (EBADF), non-blocking and full (EAGAIN), reader gone (EPIPE)
+            exit_(EXIT_CHANNEL_TAMPERED)
+
+    return report
+
+
+def parse_violations(buf: bytes) -> list[str]:
+    out: list[str] = []
+    for line in buf.split(b"\n"):
+        parts = line.split(b" ")
+        if len(parts) != 3 or parts[0] != b"V" or len(out) >= MAX_VIOLATIONS:
+            continue
+        try:
+            ev = bytes.fromhex(parts[1].decode("ascii")).decode("utf-8", "replace")[:40]
+            detail = bytes.fromhex(parts[2].decode("ascii")).decode("utf-8", "replace")[:120]
+        except ValueError:
+            continue
+        out.append(f"{ev}:{detail}" if detail else (ev or "?"))
+    return out
+
+
+def run_child(spec: dict, res_w: int, log_w: int, viol_w: int) -> None:
     """In the forked child. Never returns."""
     code = 70
     try:
         os.setpgid(0, 0)
+        # Move the pipes clear of 0-4 first so the dup2s below cannot clobber one another.
+        res_hi = fcntl.fcntl(res_w, fcntl.F_DUPFD_CLOEXEC, 64)
+        viol_hi = fcntl.fcntl(viol_w, fcntl.F_DUPFD_CLOEXEC, 64)
+        log_hi = fcntl.fcntl(log_w, fcntl.F_DUPFD_CLOEXEC, 64)
         devnull = os.open("/dev/null", os.O_RDONLY)
         os.dup2(devnull, 0)
-        os.dup2(log_w, 1)
-        os.dup2(log_w, 2)
-        if res_w != RESULT_FD:
-            os.dup2(res_w, RESULT_FD)
-        os.closerange(RESULT_FD + 1, 65536)
-        os.set_inheritable(RESULT_FD, False)
+        os.dup2(log_hi, 1)
+        os.dup2(log_hi, 2)
+        os.dup2(res_hi, RESULT_FD, inheritable=False)
+        os.dup2(viol_hi, VIOLATION_FD, inheritable=False)
+        os.closerange(VIOLATION_FD + 1, 65536)
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGPIPE, signal.SIGXFSZ):
             signal.signal(sig, signal.SIG_DFL)
         _set_limits(spec)
@@ -449,13 +512,7 @@ def run_child(spec: dict, res_w: int, log_w: int) -> None:
         for name in list(sys.modules):
             if name.split(".")[0] in DENIED_MODULES:
                 del sys.modules[name]
-        violations = [0]
-
-        def report(event: str, detail: str) -> None:
-            if violations[0] < MAX_VIOLATIONS:
-                violations[0] += 1
-                _send(RESULT_FD, {"t": "violation", "event": event, "detail": detail})
-
+        report = violation_reporter(VIOLATION_FD)
         sys.addaudithook(
             make_audit_hook(
                 report,
@@ -597,6 +654,7 @@ def supervise(spec: dict) -> dict:
     pids_before = _cgroup_counter("pids.events", "max")
     res_r, res_w = os.pipe()
     log_r, log_w = os.pipe()
+    viol_r, viol_w = os.pipe()
     _not_dumpable()
     try:
         pid = os.fork()
@@ -605,14 +663,17 @@ def supervise(spec: dict) -> dict:
     if pid == 0:
         os.close(res_r)
         os.close(log_r)
-        run_child(spec, res_w, log_w)
+        os.close(viol_r)
+        run_child(spec, res_w, log_w, viol_w)
     os.close(res_w)
     os.close(log_w)
+    os.close(viol_w)
     spec["bundle"] = b""
     deadline = t0 + spec["timeout_seconds"]
     result_buf = bytearray()
     log_tail = bytearray()
-    open_fds = {res_r, log_r}
+    viol_buf = bytearray()
+    open_fds = {res_r, log_r, viol_r}
     status_raw: int | None = None
     reason: str | None = None
     while True:
@@ -655,6 +716,9 @@ def supervise(spec: dict) -> dict:
                 result_buf += chunk
                 if len(result_buf) > pipe_cap:
                     reason = "output_too_large"
+            elif fd == viol_r:
+                if len(viol_buf) < MAX_VIOLATION_BYTES:
+                    viol_buf += chunk[: MAX_VIOLATION_BYTES - len(viol_buf)]
             else:
                 log_tail += chunk
                 if len(log_tail) > LOG_TAIL_BYTES:
@@ -669,6 +733,14 @@ def supervise(spec: dict) -> dict:
             break
     _kill_everything()
     _reap_all(time.monotonic() + 3.0)
+    if viol_r in open_fds:  # the loop may stop early (timeout, cap): collect what is buffered
+        os.set_blocking(viol_r, False)
+        with contextlib.suppress(OSError):
+            while len(viol_buf) < MAX_VIOLATION_BYTES:
+                chunk = os.read(viol_r, 65536)
+                if not chunk:
+                    break
+                viol_buf += chunk[: MAX_VIOLATION_BYTES - len(viol_buf)]
     for fd in open_fds:
         try:
             os.close(fd)
@@ -689,7 +761,9 @@ def supervise(spec: dict) -> dict:
     )
     out["exit_signal"] = sig
     out["exit_code"] = exit_code
-    violations: list[str] = []
+    violations = parse_violations(bytes(viol_buf))
+    if exit_code == EXIT_CHANNEL_TAMPERED and len(violations) < MAX_VIOLATIONS:
+        violations.append("violation_channel:tampered")
     record: dict | None = None
     for line in bytes(result_buf).split(b"\n"):
         if not line.strip() or reason == "output_too_large":
@@ -700,11 +774,7 @@ def supervise(spec: dict) -> dict:
             continue
         if not isinstance(rec, dict):
             continue
-        if rec.get("t") == "violation" and len(violations) < MAX_VIOLATIONS:
-            ev = str(rec.get("event", "?"))[:40]
-            detail = str(rec.get("detail", ""))[:120]
-            violations.append(f"{ev}:{detail}" if detail else ev)
-        elif rec.get("t") == "result":
+        if rec.get("t") == "result":
             record = rec
     out["violations"] = violations
     oom_after = _cgroup_counter("memory.events", "oom_kill")
@@ -717,12 +787,12 @@ def supervise(spec: dict) -> dict:
         out.update(status=status, error_code=code, kind=kind, **kw)
         return out
 
+    if violations:  # first: a timeout or an oversized result cannot hide a violation
+        return done("policy_violation", "policy_violation", "policy")
     if reason == "wall_timeout":
         return done("timed_out", "wall_timeout")
     if reason == "output_too_large":
         return done("resource_exhausted", "output_too_large")
-    if violations:
-        return done("policy_violation", "policy_violation", "policy")
     if sig in (signal.SIGXCPU,) or (
         sig == signal.SIGKILL and cpu_ms >= spec["cpu_seconds"] * 1000 - 50 and not oom
     ):

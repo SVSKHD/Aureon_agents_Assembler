@@ -498,8 +498,8 @@
    "root": "app.plugins.library.transform"
   },
   "document.spreadsheet.text@1.0.0": {
-   "closure_checksum": "a85e8e2c670c48cb8eef6737fc7414353ff16ef82accd333bb054c28cbfa55b7",
-   "code_checksum": "13f0d0b65683583e8845267b085b43f0e236aad276753bbe738e2054fe9a6b06",
+   "closure_checksum": "d6c23271b7733ab7365f069414bf7018d01007657c7e99be7c2d74e144b79d2f",
+   "code_checksum": "da225e93ef28b977d5a71694acd0d65cc50f23d2d244a84cd213120ccf7bd338",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4",
@@ -508,7 +508,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.core": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.core.config": "a3fc1a9cab16f2f10d0b54e5964f20347e45404443f61877ef4cec4f59736c48",
+    "app.core.config": "12fec4fa5e522fb8d02ac9c0102e665eb1799fcad4c3a6d249178a2713e96e3c",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.documents": "13e6b36045cb8af904b558abb263b398a127970c09401f67e01abe49dad03603",

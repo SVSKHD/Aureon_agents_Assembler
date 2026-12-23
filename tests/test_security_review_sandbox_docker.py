@@ -40,15 +40,50 @@ def run(inp, cfg):
 FD3_SUPPRESS = """
 def run(inp, cfg):
     import os
-    keep = os.dup(3)
-    os.close(3)                  # the hook's violation reports now fail silently (EBADF)
+    keep = os.dup(4)
+    os.close(4)                  # before SR-06c the hook's reports then failed silently (EBADF)
     try:
         open("/etc/passwd").read()
         outcome = "read"
     except Exception as exc:
         outcome = type(exc).__name__
-    os.dup2(keep, 3)             # restore the result channel for the normal result
+    os.dup2(keep, 4)             # restore the channel for the normal result
     return {"outcome": outcome}
+"""
+
+FD4_REPLACE = """
+def run(inp, cfg):
+    import os
+    r, w = os.pipe()
+    os.dup2(w, 4)                # a look-alike pipe in place of the violation channel
+    try:
+        open("/etc/passwd").read()
+        outcome = "read"
+    except Exception as exc:
+        outcome = type(exc).__name__
+    return {"outcome": outcome}
+"""
+
+PATCH_WRITE = """
+def run(inp, cfg):
+    import json, os
+    os.write = lambda fd, data: len(data)      # rebinding module functions does not help
+    json.dumps = lambda *a, **k: "{}"
+    try:
+        open("/etc/passwd").read()
+        outcome = "read"
+    except Exception as exc:
+        outcome = type(exc).__name__
+    return {"outcome": outcome}
+"""
+
+FLOOD_RESULT = """
+def run(inp, cfg):
+    try:
+        open("/etc/passwd").read()
+    except Exception:
+        pass
+    return {"blob": "x" * (4 << 20)}          # an oversized result cannot hide the violation
 """
 
 STDOUT_INJECT = """
@@ -68,16 +103,20 @@ async def test_sr06_chdir_does_not_bypass_the_file_policy(
     assert res.status == "policy_violation", (res.status, res.output, res.violations)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-06: violations are reported over fd 3, which the plugin can close: a blocked "
-    "operation then leaves no violation and the run is `succeeded`",
-)
 async def test_sr06_violation_reports_cannot_be_suppressed(
     launcher: L.DockerSandboxLauncher,  # noqa: F811
 ) -> None:
     res = await run(launcher, job(FD3_SUPPRESS))
     assert res.output is None or res.output.get("outcome") != "read"  # the hook did block
+    assert res.status == "policy_violation", (res.status, res.output, res.violations)
+
+
+@pytest.mark.parametrize("code", [FD4_REPLACE, PATCH_WRITE, FLOOD_RESULT])
+async def test_sr06c_violation_channel_tamper_is_a_violation(
+    launcher: L.DockerSandboxLauncher,  # noqa: F811
+    code: str,
+) -> None:
+    res = await run(launcher, job(code))
     assert res.status == "policy_violation", (res.status, res.output, res.violations)
 
 
