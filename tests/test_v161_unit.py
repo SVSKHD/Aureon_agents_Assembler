@@ -95,11 +95,13 @@ def test_classify_never_migrated_lists_every_revision_oldest_first() -> None:
 
 
 def test_classify_behind_lists_only_the_missing_revisions() -> None:
-    head = _head()
-    prev = f"{int(head) - 2:04d}"
-    r = migrate.classify([prev])
+    # the real chain, not arithmetic on revision ids (ids may skip numbers: Phase 3 removed
+    # the unused reserved revisions 0046 and 0048)
+    chain = migrate.classify(None)["pending"]
+    assert chain[-1] == _head()
+    r = migrate.classify([chain[-3]])
     assert r["state"] == "pending"
-    assert r["pending"] == [f"{int(head) - 1:04d}", head]
+    assert r["pending"] == chain[-2:]
 
 
 def test_classify_unknown_revision_is_diverged_not_pending() -> None:
