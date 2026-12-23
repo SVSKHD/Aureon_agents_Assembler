@@ -87,7 +87,7 @@ def catalogue() -> Catalogue:
 
 
 def ref_kind(ref: str) -> str | None:
-    """"cat" / "custom" for a well-formed ref, else None (the id part is checked elsewhere)."""
+    """ "cat" / "custom" for a well-formed ref, else None (the id part is checked elsewhere)."""
     if ref.startswith(CAT) and len(ref) > len(CAT):
         return "cat"
     if ref.startswith(CUSTOM) and len(ref) > len(CUSTOM):

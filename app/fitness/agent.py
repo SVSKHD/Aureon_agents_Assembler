@@ -140,9 +140,41 @@ def numbers(text: str) -> set[str]:
     return {_norm(n) for n in _NUMBER.findall(text)}
 
 
+_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def source_numbers(source: str) -> set[str]:
+    """The figures in what was sent. `source` is the JSON the model saw: numbers are taken from
+    its values and from free text in it, but not from dates (so "12" in 2026-12-05 is not a
+    figure the model may quote)."""
+    try:
+        data = json.loads(source)
+    except ValueError:
+        return numbers(source)
+    found: set[str] = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, bool) or v is None:
+            return
+        if isinstance(v, int | float):
+            found.add(_norm(str(v)))
+        elif isinstance(v, str):
+            if not _ISO_DAY.match(v):
+                found.update(numbers(v))
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(data)
+    return found
+
+
 def ungrounded(texts: Sequence[str], source: str, extra: Sequence[Any] = ()) -> list[str]:
-    """Numbers in `texts` that occur neither in `source` nor in `extra`."""
-    allowed = numbers(source) | {_norm(str(x)) for x in extra if x is not None}
+    """Numbers in `texts` that occur neither in `source` (see source_numbers) nor in `extra`."""
+    allowed = source_numbers(source) | {_norm(str(x)) for x in extra if x is not None}
     return sorted({n for t in texts for n in numbers(t)} - allowed)
 
 
