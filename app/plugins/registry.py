@@ -212,13 +212,17 @@ def closure_verdict(spec: PluginSpec) -> ClosureVerdict:
     c = closure_mod.closure_for_spec(spec)
     if c is None:
         return ClosureVerdict(None, None, None)
+    # The recorded/compared value is the *code* checksum: dependency drift (a rebuilt image
+    # with other third-party or Python versions) is reported, never a refusal, because the
+    # recorded value is immutable and a refusal would disable every built-in at once.
+    code = c.code_checksum
     entry = closure_mod.locked_entry(spec.ref)
     if entry is None:
-        return ClosureVerdict(c.checksum, c.checksum, "unlocked")
+        return ClosureVerdict(code, code, "unlocked")
     if not closure_mod.code_matches_lock(c, entry):
-        return ClosureVerdict(c.checksum, None, "lock_mismatch")
+        return ClosureVerdict(code, None, "lock_mismatch")
     drift = "dependency_drift" if c.checksum != entry.get("closure_checksum") else None
-    return ClosureVerdict(c.checksum, c.checksum, drift)
+    return ClosureVerdict(code, code, drift)
 
 
 def builtin_integrity(row: Any, spec: PluginSpec | None = None) -> bool | None:
@@ -384,6 +388,10 @@ async def _sync_closure(
         report.integrity_mismatches.append(spec.ref)
         _closure_conflict(db, spec, client, "closure differs from catalogue.lock.json")
         return
+    if verdict.problem == "dependency_drift":
+        # same reviewed code, other third-party/Python versions than the lock: executable,
+        # but visible (CI's `--check-distributions` fails until the lock is refreshed)
+        log.warning("plugin_dependency_drift", plugin=spec.ref)
     if stored is None and verdict.record is not None:
         # NULL -> value once (the trigger refuses any later change). Concurrent syncs: the
         # WHERE keeps the first writer's value; a second identical write changes nothing.

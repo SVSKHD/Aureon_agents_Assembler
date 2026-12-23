@@ -201,7 +201,7 @@ anything:
 The committed lock `app/plugins/catalogue.lock.json` holds 45 in-process built-ins.
 
 - **CLI:** `python -m app.plugins.closure --check | --write | --check-distributions`.
-- **Sync:** records `closure_checksum` NULL→value once, only when the code matches the lock.
+- **Sync:** records `closure_checksum` NULL→value once, only when the code matches the lock. The recorded value is the code-only checksum; dependency drift is logged (`plugin_dependency_drift`) and fails CI `--check-distributions`, but never disables a version (lead integration change).
   A later mismatch (code differs from the lock or from the recorded value) makes the version
   non-executable (`integrity_mismatch`) and is audited as `plugin_version_conflict`. It is
   never fatal.

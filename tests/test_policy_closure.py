@@ -192,3 +192,23 @@ def test_cli_check_passes() -> None:
         timeout=120, check=False,
     )  # fmt: skip
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_dependency_drift_is_reported_not_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rebuilt image with another third-party version keeps the reviewed code executable:
+    the recorded value is the code checksum; the drift is reported by the verdict (and by
+    `--check-distributions` in CI)."""
+    spec = next(s for s in builtin_plugins() if s.ref == "text.regex.match@1.1.0")
+    v = registry.closure_verdict(spec)
+    row = SimpleNamespace(plugin_id=spec.plugin_id, version=spec.version, closure_checksum=v.record)
+    assert registry.builtin_integrity(row, spec) is True
+    lock = dict(cl.load_lock())
+    entry = dict(lock[spec.ref])
+    entry["distributions"] = {**entry["distributions"], "pydantic": "0.0.0-other"}
+    entry["closure_checksum"] = cl.lock_closure_checksum(entry)
+    lock[spec.ref] = entry
+    monkeypatch.setattr(cl, "_lock_cached", lambda: lock)
+    drifted = registry.closure_verdict(spec)
+    assert drifted.problem == "dependency_drift"
+    assert drifted.record == drifted.current == v.record  # same code, same recorded value
+    assert registry.builtin_integrity(row, spec) is True

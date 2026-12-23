@@ -20,9 +20,12 @@ Enforcement (app/plugins/registry.py):
   plugin version and a lock update (`python -m app.plugins.closure --write`): version
   immutability is enforced before merge.
 * catalogue sync records `closure_checksum` once (NULL -> value; the DB trigger refuses any
-  later change). A later mismatch (code or dependency changed under a published version)
-  makes that version non-executable (`integrity_mismatch`) and logs
-  `plugin_version_conflict`. Never fatal.
+  later change). The recorded value is the *code* checksum (modules only, Closure.
+  code_checksum). A later code mismatch under a published version makes that version
+  non-executable (`integrity_mismatch`) and logs `plugin_version_conflict`. Dependency drift
+  (other third-party/Python versions than the lock) is logged as `plugin_dependency_drift`
+  and fails CI's `--check-distributions`, but never disables a version: the recorded value
+  is immutable, so a refusal would take every built-in down on an image rebuild.
 
 Nothing here imports a module named by data: modules are located with
 `importlib.util.find_spec` and read from disk, never executed.
@@ -70,9 +73,18 @@ class Closure:
     def checksum(self) -> str:
         return closure_digest(self.modules, self.distributions, self.python)
 
+    @property
+    def code_checksum(self) -> str:
+        """The repository code alone (module set and bytes). This is the value recorded
+        immutably in `plugins.plugin_versions.closure_checksum`: a third-party or Python
+        upgrade is dependency drift (logged, `--check-distributions` in CI), not a code
+        change, so an image rebuild cannot make every built-in non-executable."""
+        return code_digest(self.modules)
+
     def as_lock_entry(self) -> dict[str, Any]:
         return {
             "closure_checksum": self.checksum,
+            "code_checksum": self.code_checksum,
             "root": self.root,
             "modules": dict(sorted(self.modules.items())),
             "distributions": dict(sorted(self.distributions.items())),
@@ -89,6 +101,14 @@ def closure_digest(
     }
     return hashlib.sha256(
         json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def code_digest(modules: Mapping[str, str]) -> str:
+    """sha256 over the closure's repository modules only (see Closure.code_checksum)."""
+    doc = {"modules": dict(sorted(modules.items()))}
+    return hashlib.sha256(
+        b"code:" + json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
@@ -303,11 +323,13 @@ def closure_for_spec(spec: PluginSpec) -> Closure | None:
 
 @functools.lru_cache(maxsize=512)
 def _cached_checksum(module: str) -> str:
-    return compute_closure(module).checksum
+    return compute_closure(module).code_checksum
 
 
 def closure_checksum(spec: PluginSpec) -> str | None:
-    """The current process's closure checksum of `spec` (cached per handler module)."""
+    """The current process's recorded-form closure checksum of `spec`: the code checksum
+    (Closure.code_checksum), as stored in `plugin_versions.closure_checksum`. Cached per
+    handler module."""
     if spec.handler is None:
         return None
     return _cached_checksum(spec.handler.__module__)

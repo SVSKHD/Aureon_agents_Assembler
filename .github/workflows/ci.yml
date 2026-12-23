@@ -26,6 +26,10 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
+      # Phase 3: built-in plugin closures must match the committed lock (no helper or
+      # dependency change under a published plugin version).
+      - run: python -m app.plugins.closure --check
+      - run: python -m app.plugins.closure --check-distributions
       - run: pytest -q -m "not db"
       # docs/ui-manifest.md: every route has x-ui (tests/test_ui_manifest.py, part of pytest
       # above) and the typed OpenAPI document is kept as an artifact for the frontend client.
