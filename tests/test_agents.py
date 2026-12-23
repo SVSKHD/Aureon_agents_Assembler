@@ -137,9 +137,10 @@ async def test_api_registers_claude_agent_and_heartbeats(make_env: EnvFactory) -
         await asyncio.sleep(0.3)
         assert (await env.wait_agent("claude"))["last_heartbeat_at"] > first
         listing = (await env.user.get("/api/agents")).json()["agents"]
-        # The API process also heartbeats the Fitness Agent (docs/49).
+        # The API process also heartbeats the Fitness Agent (docs/49) and the Trip Assistant
+        # (docs/50).
         ids = [a["id"] for a in listing]
-        assert "claude" in ids and set(ids) <= {"claude", "fitness"}
+        assert "claude" in ids and set(ids) <= {"claude", "fitness", "places"}
     # Shutdown marks it stopped.
     engine = create_async_engine(env.settings.DATABASE_URL.get_secret_value())
     async with engine.connect() as conn:
@@ -429,6 +430,7 @@ async def test_default_jobs_and_builtin_tasks(make_env: EnvFactory) -> None:
             "incident-scan",
             "approval-expire",
             "devops-purge",  # DevOps retention (docs/32)
+            "places-cache-cleanup",  # Google content cache window (docs/50)
         }
         assert all(j["next_run_at"] for j in jobs)
         # Keep the every-minute incident scan and approval sweep out of the ticks below.

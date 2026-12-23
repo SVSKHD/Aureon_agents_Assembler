@@ -60,6 +60,7 @@ from app.models.orch import (
     OrchWorkflow,
     OrchWorkflowVersion,
 )
+from app.models.places import Place, SuggestionRun, Trip, TripStop
 from app.models.plugins import Plugin, PluginArtifact, PluginExecution, PluginVersion
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
@@ -115,6 +116,7 @@ __all__ = [
     "OrchTask",
     "OrchWorkflow",
     "OrchWorkflowVersion",
+    "Place",
     "Plugin",
     "PluginArtifact",
     "PluginExecution",
@@ -126,6 +128,9 @@ __all__ = [
     "ScheduledJob",
     "Service",
     "ServiceSnapshot",
+    "SuggestionRun",
+    "Trip",
+    "TripStop",
     "User",
     "UserSession",
 ]

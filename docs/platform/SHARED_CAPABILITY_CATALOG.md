@@ -5,9 +5,9 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 `python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md`;
 `tests/test_plugins_catalogue_doc.py` fails when this file is stale.
 
-**Built-ins: 49** (all `creation_method=builtin`, `trust=builtin`). **Future contracts: 5** (registered as `draft`, no handler: they cannot execute in Phase 2). Mode `worker` = wraps an existing orch action; not executable by the Phase 2 in-process adapter.
+**Built-ins: 57** (all `creation_method=builtin`, `trust=builtin`). **Future contracts: 5** (registered as `draft`, no handler: they cannot execute in Phase 2). Mode `worker` = wraps an existing orch action; not executable by the Phase 2 in-process adapter.
 
-## analysis (8)
+## analysis (15)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
@@ -19,6 +19,13 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 | `analysis.stats.summary` | 1.0.0 | analysis.stats.summary | deterministic | none | inproc | 60 | — | 6 |
 | `analysis.threshold` | 1.0.0 | analysis.threshold | deterministic | none | inproc | 60 | — | 6 |
 | `analysis.timeseries.resample` | 1.0.0 | analysis.ohlc.resample, analysis.timeseries.resample | deterministic | none | inproc | 60 | — | 6 |
+| `places.candidates.filter` | 1.0.0 | trip.candidates.filter | deterministic | none | inproc | 10 | — | 6 |
+| `places.dedupe` | 1.0.0 | geo.dedupe | deterministic | none | inproc | 10 | — | 6 |
+| `places.geo.legs` | 1.0.0 | geo.distance | deterministic | none | inproc | 10 | — | 6 |
+| `places.hours.check` | 1.0.0 | geo.hours.check | deterministic | none | inproc | 10 | — | 6 |
+| `places.route.order` | 1.0.0 | geo.route.order | deterministic | none | inproc | 10 | — | 6 |
+| `places.schedule.suggest` | 1.0.0 | trip.schedule.suggest | deterministic | none | inproc | 10 | — | 6 |
+| `places.trip.conflicts` | 1.0.0 | trip.conflicts | deterministic | none | inproc | 10 | — | 6 |
 
 ## ingestion (9)
 
@@ -63,10 +70,11 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 | `research.strategy.signals` | 1.0.0 | research.strategy.signals | deterministic | none | inproc | 60 | `app.agents.research.strategies:REGISTRY` | 6 |
 | `research.structure.detect` | 1.0.0 | research.structure | deterministic | none | inproc | 60 | `app.agents.research.indicators:structure` | 6 |
 
-## text (8)
+## text (9)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
+| `places.maps_url.parse` | 1.0.0 | geo.parse.maps_url | deterministic | none | inproc | 10 | — | 6 |
 | `text.duplicates` | 1.0.0 | text.detect.duplicates | deterministic | none | inproc | 60 | — | 6 |
 | `text.extract.fields` | 1.0.0 | text.extract.fields | deterministic | none | inproc | 60 | — | 6 |
 | `text.extract.fields` | 1.1.0 | text.extract.fields | deterministic | none | inproc | 60 | — | 4 |

@@ -523,6 +523,166 @@
    "python": "3.12",
    "root": "app.plugins.adapters.documents"
   },
+  "places.candidates.filter@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.dedupe@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.geo.legs@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.hours.check@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.maps_url.parse@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.route.order@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.schedule.suggest@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
+  "places.trip.conflicts@1.0.0": {
+   "closure_checksum": "344b753729c149086919e5da5b4e76982badef3647d48206bbbb2038e6618b75",
+   "code_checksum": "d6cb4d9be301f31b8f672199ab97f451ff3e9297abda18a0c227b870944fe55a",
+   "distributions": {
+    "pydantic": "2.14.4"
+   },
+   "modules": {
+    "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.places": "init:2786ab3d5d524cc67f2500012d2455f300fa1002f0d4ee06aae73374091342f9",
+    "app.places.pure": "bfb675be65b9e3f8b0631ef47759d6f0a4c22eb4ff17b57819c197189bf2c10a",
+    "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
+    "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
+    "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
+    "app.plugins.library.places": "6adceebe628532d15a7131604ff243de3309dac228055e91796c0c5565f58c7a",
+    "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
+   },
+   "python": "3.12",
+   "root": "app.plugins.library.places"
+  },
   "report.artifact.draft@1.0.0": {
    "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "code_checksum": "5d3978e372bc240888b7f70d67c4b50223e07a3a0958e726d7a6cfb18626a066",

@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from redis.asyncio import Redis
 
-from app.agents.registry import CLAUDE, FITNESS, AgentRegistry, Heartbeat
+from app.agents.registry import CLAUDE, FITNESS, PLACES, AgentRegistry, Heartbeat
 from app.agents.trading.dhan import build_dhan_adapter
 from app.agents.trading.mt5 import build_mt5_adapter
 from app.ai import providers as ai_providers
@@ -35,6 +35,7 @@ from app.db.session import build_engine, build_sessionmaker
 from app.fitness.agent import WORKFLOWS as FITNESS_WORKFLOWS
 from app.integrations.claude_cli import ClaudeCLI
 from app.integrations.github import build_github_client
+from app.models.places import ACTIONS as PLACES_ACTIONS
 from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import build_identity
 from app.orchestrator.registry import build_registry, db_internal_state
@@ -164,6 +165,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             registry, FITNESS, settings.AGENT_HEARTBEAT_SECONDS, fitness_state, fitness_paused
         )
         fitness_heartbeat.start()
+
+        def places_state() -> tuple[str, dict[str, object]]:
+            # Server-wide switches only: never a user, a trip or a result.
+            from app.places.settings import places_settings
+
+            s: Settings = app.state.settings
+            ps = places_settings()
+            return (
+                "idle",
+                {
+                    "enabled": ps.PLACES_AI_ENABLED,
+                    "model": ps.places_model(s, "fast") or None,
+                    "model_capable": ps.places_model(s, "capable") or None,
+                    "actions": list(PLACES_ACTIONS),
+                    "google_configured": bool(ps.google_maps_key),
+                    "osm_enabled": ps.PLACES_OSM_ENABLED,
+                },
+            )
+
+        def places_paused(paused: bool) -> None:
+            app.state.agent_paused[PLACES.id] = paused
+
+        places_heartbeat = Heartbeat(
+            registry, PLACES, settings.AGENT_HEARTBEAT_SECONDS, places_state, places_paused
+        )
+        places_heartbeat.start()
         # Incidents (docs/21-self-repair.md): captured exceptions are written in the
         # background, and Docker health is probed here (only the API reaches the proxy).
         flusher = incidents.start_exception_flusher(app.state.sessionmaker, settings, "api")
@@ -202,6 +229,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await live_hub.stop_hub(app)  # closes live WebSockets (docs/38)
             await heartbeat.stop()
             await fitness_heartbeat.stop()
+            await places_heartbeat.stop()
             await app.state.review_runner.aclose()
             # The current clients: a settings change may have replaced the startup ones.
             await app_settings_runtime.close_clients(app)

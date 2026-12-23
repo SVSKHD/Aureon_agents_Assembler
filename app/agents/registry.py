@@ -46,6 +46,9 @@ GITHUB = AgentSpec("github", "GitHub integration", "integration")
 # The Fitness Agent's workflows (docs/49-fitness.md): heartbeat from the API process; an admin
 # pause stops every workflow (503 ai_paused).
 FITNESS = AgentSpec("fitness", "Fitness agent", "llm")
+# The Trip Assistant of Places to Visit (docs/50-places.md): heartbeat from the API process; an
+# admin pause stops every model call (503 ai_unavailable). Python-only actions keep working.
+PLACES = AgentSpec("places", "Trip Assistant", "llm")
 
 
 def effective_state(agent: Agent, stale_after: float, now: datetime | None = None) -> str:

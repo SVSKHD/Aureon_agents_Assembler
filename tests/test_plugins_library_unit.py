@@ -115,6 +115,29 @@ TEXTS = [
     "Nothing to see here",
 ]
 
+PLACE_POINTS = [
+    {"id": "a", "name": "Meenakshi Amman Temple", "lat": 9.9195, "lng": 78.1193},
+    {"id": "b", "name": "Gandhi Museum", "lat": 9.9300, "lng": 78.1390},
+    {"id": "c", "name": "Thirumalai Nayakkar Palace", "lat": 9.9149, "lng": 78.1238},
+    {"id": "d", "name": "No location"},
+]
+MON_FRI_9_17 = {
+    "weekday_text": ["Mo-Fr 09:00-17:00"],
+    "periods": [
+        {"open": {"day": d, "time": "09:00"}, "close": {"day": d, "time": "17:00"}}
+        for d in range(1, 6)
+    ],
+}
+PLACE_STOPS = [
+    {"id": "s1", "day": "2030-03-01", "position": 0, "time": "10:00", "duration_min": 90,
+     "lat": 9.9195, "lng": 78.1193, "name": "Temple"},
+    {"id": "s2", "day": "2030-03-01", "position": 1, "time": "11:00", "duration_min": 30,
+     "lat": 9.93, "lng": 78.139, "name": "Museum", "opening_hours": MON_FRI_9_17},
+    {"id": "s3", "day": "2030-03-09", "position": 0, "name": "Later"},
+    {"id": "s4", "day": "2030-03-02", "position": 0, "time": "10:00", "duration_min": 60,
+     "lat": 9.93, "lng": 78.139, "name": "Museum again", "opening_hours": MON_FRI_9_17},
+]  # fmt: skip
+
 SAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "data.csv.parse": ({"text": PRODUCTS_CSV}, {}),
     "data.excel.parse": ({"content_base64": b64(xlsx_bytes(FLIGHTS))}, {}),
@@ -252,6 +275,62 @@ SAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {"content_base64": b64(PRODUCTS_CSV.encode()), "media_type": "text/csv"},
         {},
     ),
+    # Places (app/plugins/library/places.py, docs/50-places.md)
+    "places.maps_url.parse": (
+        {
+            "url": "https://www.google.com/maps/place/Meenakshi+Amman+Temple/@9.91,78.11,17z/"
+            "data=!3m1!4b1!4m6!3m5!1s0x3b00c58461cf6b4b:0x5a9a4c8e9bfb7d2c!8m2!3d9.9195045"
+            "!4d78.1193418"
+        },
+        {},
+    ),
+    "places.geo.legs": ({"points": PLACE_POINTS}, {}),
+    "places.route.order": ({"points": PLACE_POINTS, "start": {"lat": 9.92, "lng": 78.12}}, {}),
+    "places.dedupe": (
+        {
+            "candidates": [
+                {"id": "x", "name": "Meenakshi Amman Témple!", "lat": 9.91951, "lng": 78.11935}
+            ],
+            "existing": PLACE_POINTS,
+        },
+        {"radius_m": 75},
+    ),
+    "places.trip.conflicts": (
+        {"start_date": "2030-03-01", "end_date": "2030-03-02", "stops": PLACE_STOPS},
+        {},
+    ),
+    "places.hours.check": (
+        {"opening_hours": MON_FRI_9_17, "day": "2030-03-04", "time": "10:00", "duration_min": 60},
+        {},
+    ),
+    "places.candidates.filter": (
+        {
+            "candidates": [
+                {
+                    "key": "c1",
+                    "name": "Kazimar Big Mosque",
+                    "lat": 9.9139,
+                    "lng": 78.1176,
+                    "rating": 4.4,
+                    "rating_count": 30000,
+                },
+                {"key": "c2", "name": "Far Away Fort", "lat": 10.9, "lng": 78.1, "rating": 4.9},
+                {"key": "c3", "name": "Meenakshi Amman Temple", "lat": 9.9195, "lng": 78.1193},
+            ],
+            "exclude": PLACE_POINTS,
+            "center": {"lat": 9.92, "lng": 78.12},
+        },
+        {"radius_km": 15},
+    ),
+    "places.schedule.suggest": (
+        {
+            "start_date": "2030-03-01",
+            "end_date": "2030-03-02",
+            "stops": PLACE_STOPS,
+            "wants": [None, MON_FRI_9_17],
+        },
+        {"duration_min": 60},
+    ),
 }
 
 
@@ -339,8 +418,10 @@ def test_determinism(pid: str) -> None:
 
 
 def test_capabilities_in_vocabulary() -> None:
+    from app.plugins.library.places import PLACES_CAPABILITIES
+
     for s in [*SPECS.values(), *future_contracts()]:
-        assert s.capabilities <= CAPABILITIES, s.plugin_id
+        assert s.capabilities <= CAPABILITIES | PLACES_CAPABILITIES, s.plugin_id
 
 
 def test_test_refs_resolve() -> None:
@@ -1538,3 +1619,46 @@ def test_future_contracts() -> None:
     draft = next(s for s in fut if s.plugin_id == "gmail.draft")
     assert draft.security.approval_required and draft.side_effect is SideEffect.external_write
     assert not EXECUTABLE_STATES & {"draft"}
+
+
+# --- places (docs/50-places.md) -----------------------------------------------------------
+
+
+def test_places_maps_url_plugin() -> None:
+    out = run("places.maps_url.parse", SAMPLES["places.maps_url.parse"][0])
+    assert out["kind"] == "maps" and out["name"] == "Meenakshi Amman Temple"
+    assert (out["lat"], out["lng"]) == (9.9195045, 78.1193418)  # !3d/!4d over the @ viewport
+    assert out["cid"] == str(0x5A9A4C8E9BFB7D2C) and out["precision"] == "feature"
+    short = run("places.maps_url.parse", {"url": "https://maps.app.goo.gl/AbCdEf123"})
+    assert short["kind"] == "short" and short["name"] is None
+    assert refused("places.maps_url.parse", {"url": "http://maps.google.com/?q=x"}) == (
+        "url_not_allowed"
+    )
+    assert refused("places.maps_url.parse", {"url": "https://www.google.com/maps/dir/a/b"}) == (
+        "unsupported_url"
+    )
+
+
+def test_places_geo_plugins() -> None:
+    legs = run("places.geo.legs", {"points": PLACE_POINTS})["legs"]
+    assert [(x["from_id"], x["to_id"]) for x in legs] == [("a", "b"), ("b", "c")]
+    assert all(x["estimate"] and x["method"] == "haversine" for x in legs)
+    order = run("places.route.order", SAMPLES["places.route.order"][0])["order"]
+    assert order[-1] == "d" and sorted(order) == ["a", "b", "c", "d"]
+    dup = run("places.dedupe", *SAMPLES["places.dedupe"])["items"]
+    assert dup == [{"id": "x", "duplicate_of": "a"}]
+
+
+def test_places_trip_plugins() -> None:
+    kinds = {c["kind"] for c in run("places.trip.conflicts", SAMPLES["places.trip.conflicts"][0])[
+        "conflicts"]}  # fmt: skip
+    # 2030-03-01 is a Friday (overlap), 2030-03-02 a Saturday (the museum is closed)
+    assert kinds == {"overlap", "outside_trip", "closed"}
+    assert run("places.hours.check", SAMPLES["places.hours.check"][0]) == {"open": True}
+    sat = {**SAMPLES["places.hours.check"][0], "day": "2030-03-09"}
+    assert run("places.hours.check", sat) == {"open": False}
+    kept = run("places.candidates.filter", *SAMPLES["places.candidates.filter"])
+    assert [k["key"] for k in kept["kept"]] == ["c1"]
+    assert kept["dropped"]["distance"] == 1 and kept["dropped"]["duplicate"] == 1
+    slots = run("places.schedule.suggest", *SAMPLES["places.schedule.suggest"])["slots"]
+    assert all(x["day"] in ("2030-03-01", "2030-03-02") for x in slots if x["day"])

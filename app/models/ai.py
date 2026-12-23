@@ -175,7 +175,7 @@ class Usage(Base):
     __table_args__ = (
         CheckConstraint("outcome IN ('reserved','ok','error','refused')", name="outcome"),
         CheckConstraint(
-            "budget IN ('investments','business','chat','reserve','kratos','fitness')",
+            "budget IN ('investments','business','chat','reserve','kratos','fitness','places')",
             name="budget",
         ),
         Index("ix_ai_usage_at", "at"),

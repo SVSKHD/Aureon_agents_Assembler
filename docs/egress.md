@@ -20,6 +20,9 @@ lock you out of SSH.
 | AI | `api.anthropic.com` | Claude: chat, agents, reports, research, voice | yes |
 | AI | `generativelanguage.googleapis.com` | Gemini text chat (Compare), model list | only if `GEMINI_API_KEY` is set |
 | AI | `api.openai.com` | OpenAI text chat (Compare), model list | only if `OPENAI_API_KEY` is set |
+| Places | `places.googleapis.com`, `routes.googleapis.com` | Google Places API (New), photos, Routes ([50](50-places.md)) | only if `GOOGLE_MAPS_API_KEY` is set (Routes also needs `PLACES_ROUTES_ENABLED`) |
+| Places | `maps.app.goo.gl`, `goo.gl` | expanding pasted short Maps links (the `Location` header only) | yes, if people paste short links |
+| Places | `nominatim.openstreetmap.org`, `overpass-api.de`, `www.wikidata.org`, `commons.wikimedia.org` | OpenStreetMap search / nearby places, Commons photos | only if `PLACES_OSM_ENABLED` (default on) |
 | Internal | `WHISPER_URL` (e.g. `http://whisper:8000`) | faster-whisper transcription | only if set; never leaves the server's network |
 | Broker | `api.dhan.co` | Dhan REST (read-only) | yes |
 | Broker | `api-feed.dhan.co` | Dhan live feed (WebSocket over 443) | yes |

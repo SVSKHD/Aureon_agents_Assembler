@@ -19,7 +19,15 @@ from app.plugins.contract import PluginSpec
 
 def builtin_plugins() -> list[PluginSpec]:
     from app.plugins.adapters import documents, orch_actions, research
-    from app.plugins.library import analysis, bounded, ingestion, reporting, text, transform
+    from app.plugins.library import (
+        analysis,
+        bounded,
+        ingestion,
+        places,
+        reporting,
+        text,
+        transform,
+    )
 
     specs: list[PluginSpec] = []
     for module in (
@@ -32,6 +40,7 @@ def builtin_plugins() -> list[PluginSpec]:
         documents,
         orch_actions,
         bounded,  # Phase 3: 1.1.0 of the regex plugins on the bounded engine (RE2)
+        places,
     ):
         specs.extend(module.plugins())
     refs = [s.ref for s in specs]

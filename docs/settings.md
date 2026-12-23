@@ -22,6 +22,7 @@ Only the keys in `REGISTRY` (`app/services/app_settings.py`) can be set. Keys ma
 | Transcription | `WHISPER_URL` (re-auth; internal hosts only), `WHISPER_MODEL` ([44](44-voice-sound-interfaces.md)) |
 | AI         | `AI_DEFAULT_EXTERNAL_PROVIDER`, `AI_EXTERNAL_FALLBACK_PROVIDERS` ([30](30-external-first-ai.md)), `AI_EXTERNAL_DAILY_LIMIT_USD`, `AI_EXTERNAL_MAX_OUTPUT_TOKENS`, `AI_EXTERNAL_MAX_RETRIES`, `AI_EXTERNAL_REQUESTS_PER_MINUTE` |
 | Fitness    | `FITNESS_AI_ENABLED` (default off), `FITNESS_AI_MODEL` (blank = `AI_MODEL_FAST`), `FITNESS_AI_REQUESTS_PER_MINUTE`; the Fitness Agent's cap is `"fitness"` in `AI_AGENT_BUDGETS_USD` (default 0 = refused). `.env` only: `FITNESS_ACTIVE_STATE_MAX_BYTES`, `FITNESS_CHANGES_MAX_ROWS`, `FITNESS_EXPORT_PER_HOUR` ([49](49-fitness.md#settings)) |
+| Places     | Not in this registry: all Places settings are `.env` only (`app/places/settings.py`; core config is in a released plugin's integrity closure). `GOOGLE_MAPS_API_KEY`, `PLACES_ROUTES_ENABLED`, `PLACES_OSM_ENABLED`, `NOMINATIM_CONTACT`, `PLACES_AI_ENABLED`, `PLACES_AI_BUDGET_USD` (the Trip Assistant's cap, default 0 = refused), `PLACES_AI_MODEL`, `PLACES_AI_MODEL_CAPABLE`, `PLACES_AI_REQUESTS_PER_MINUTE` and the limits ([50](50-places.md#settings)) |
 | Discord    | `DISCORD_WEBHOOK_URL` (secret, re-auth) |
 | MT5        | `MT5_INGEST_TOKEN` (secret, re-auth), `MT5_RECORDS_TOKEN` (secret, re-auth), `MT5_RECORDS_MAX_BATCH`, `MT5_RECORDS_RATE_PER_MINUTE`, `MT5_RECORDS_RETENTION_DAYS` ([36](36-mt5-records.md#7-settings)) |
 

@@ -29,6 +29,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.core.logging import get_logger
+from app.models.places import ACTIONS as PLACES_ACTIONS
 from app.orchestrator.scopes import AUDIENCES, SCOPES
 
 log = get_logger(__name__)
@@ -235,6 +236,17 @@ def builtin_manifests(freefall_base_url: str = "") -> list[Manifest]:
                 "fitness.progression",
                 "fitness.voice_interpret",
             ),
+            role="user",
+        ),
+        _internal(
+            "places",
+            "Trip Assistant",
+            "Places to Visit: optional trip suggestions on Claude over provider-verified "
+            "candidates (Google Places or OpenStreetMap), plus Python-only route order and "
+            "conflict checks. Off until enabled, consented and switched on per action; "
+            "suggestions are applied only when accepted (docs/50).",
+            ("places",),
+            tuple(f"places.{a}" for a in PLACES_ACTIONS),
             role="user",
         ),
         _not_implemented(

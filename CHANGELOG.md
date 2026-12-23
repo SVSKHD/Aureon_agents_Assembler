@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased: Places to Visit, trips and the Trip Assistant
+
+- New module [docs/50](docs/50-places.md), `/api/v1/places` and `/api/v1/trips`: saved places
+  from Google Maps links (short links expanded by reading only the `Location` header through
+  the new SSRF-safe `app/core/safe_http.py`; the Maps page is never fetched), explicit search,
+  manual places, duplicates (same provider place, or the same name within 75 m → 409
+  `duplicate_place`), collections, visit history, bulk actions, provider refresh, photos as a
+  302 to a fresh provider URL, trips with day-by-day stops, bulk schedule, duplication with day
+  shifting, deterministic routes (haversine estimates; Routes API optional) and conflicts,
+  export and delete-all. Every row is owner-scoped (404 for others, admins included).
+- Providers ([docs/places/providers.md](docs/places/providers.md)): Google Places API (New)
+  when `GOOGLE_MAPS_API_KEY` is set (minimal field masks; only the place id kept beyond 30
+  days; photo bytes, names and `photoUri` never stored; a daily `places-cache-cleanup` job
+  clears stale Google content), otherwise OpenStreetMap (Nominatim one request/s app-wide,
+  Overpass, Wikidata/Commons photos with licences). Verify the terms before enabling.
+- Trip Assistant (`POST /trips/{id}/suggest`): Python-only `optimize_order` and `conflicts`;
+  ten AI actions gated by `PLACES_AI_ENABLED` (default off), the agent pause, consent, a
+  per-action switch, a rate limit and the new `places` budget (`PLACES_AI_BUDGET_USD`, default 0 = refused), all before
+  any call. The model only picks provider candidates by key; extra names are verified with the
+  provider or returned as `unverified`; days and windows come from Python inside the trip's
+  dates. Runs are recorded with steps, model and tokens/cost (null when unknown), and appear in
+  the Observatory as the person's own orch runs (never claimed by the worker).
+- Deterministic logic registered as 8 built-in plugins (`places.*`, `app/plugins/library/places.py`).
+- Migration **0050** (renumbered from 0045; follows the Phase 3 head 0049): schema `places` (8 tables, composite owner keys, one saved place per
+  provider id), `ai.usage` budget check accepts `places`, grants as in 0044. Downgrade refuses
+  while any places row exists. `deploy/sql/roles.sql` lists `places`: re-run it after migrating.
+- New `.env` settings (`app/places/settings.py`, not the admin registry: core config is in a
+  released plugin's integrity closure): `GOOGLE_MAPS_API_KEY` (secret), `PLACES_ROUTES_ENABLED`,
+  `PLACES_OSM_ENABLED`, `NOMINATIM_CONTACT`, `PLACES_AI_*`, `PLACES_AI_BUDGET_USD` (the `places`
+  budget, default 0 = refused) and limits ([docs/50-places.md](docs/50-places.md)). The 8
+  `places.*` plugins are added to the closure lock; no released closure changed. New agent `places`. Egress hosts in
+  [docs/egress.md](docs/egress.md).
+
 ## Unreleased: Fitness (API, Fitness Agent)
 
 - New module [docs/49](docs/49-fitness.md), `/api/v1/fitness`: custom exercises, favourites,
