@@ -152,6 +152,10 @@ class RuntimeRetryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     step_keys: list[str] | None = Field(default=None, max_length=256)
+    # F-1: the retried run's pause state is set here, never inherited. False (default): it
+    # runs at once, even if it was paused before it failed or was cancelled. True: it is
+    # re-queued paused and waits for Resume.
+    paused: bool = False
 
 
 class RuntimeReconcileIn(BaseModel):

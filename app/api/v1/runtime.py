@@ -616,19 +616,22 @@ async def retry_run(
     idempotency_key: IdemKey,
     body: RuntimeRetryIn | None = None,
 ) -> RuntimeRunDetail:
-    """Re-queue the failed, uncertain and cancelled steps (or the given ones) and the
-    dependents skipped or cancelled because of them. Succeeded steps keep their outputs."""
+    """Re-queue the failed and cancelled steps (or the given ones) and the dependents
+    skipped or cancelled because of them. Succeeded steps keep their outputs. `paused` sets
+    the run's pause state explicitly (default false: it runs at once, whatever it was before);
+    uncertain steps need an admin reconcile instead."""
     payload = body or RuntimeRetryIn()
     keys = sorted(set(payload.step_keys)) if payload.step_keys else None
 
     async def apply(task: OrchTask, actor: str) -> None:
         if not _graph(task):
             raise TaskError(409, "sequential_run", "retry exists for graph runs only")
-        await graph_store.retry_run(db, task.id, actor=actor, step_keys=keys)
+        await graph_store.retry_run(db, task.id, actor=actor, step_keys=keys, paused=payload.paused)
 
     return await _control(
         action="retry", run_id=run_id, request=request, response=response, current=current,
-        db=db, key=idempotency_key, body={"step_keys": keys}, apply=apply,
+        db=db, key=idempotency_key, body={"step_keys": keys, "paused": payload.paused},
+        apply=apply,
     )  # fmt: skip
 
 

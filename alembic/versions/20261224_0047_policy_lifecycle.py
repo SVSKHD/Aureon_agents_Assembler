@@ -6,7 +6,8 @@ caller's Idempotency-Key: replaying the same request returns the recorded outcom
 key for a different request is a 409. Unique (actor_user_id, idempotency_key). Append-only
 for the app role (SELECT, INSERT); the read-only role gets SELECT.
 
-Additive: the Phase 2 image never reads or writes it. Downgrade drops it.
+Additive: the Phase 2 image never reads or writes it. Downgrade drops it after keeping its
+rows in aureon_rollback_kept; a later upgrade restores them (F-2).
 
 Revision ID: 0047
 Revises: 0045
@@ -51,6 +52,47 @@ END $$;
 """
 
 
+# Rollback keep (F-2), as in 0045: a downgrade copies the rows of the table it drops into the
+# private schema aureon_rollback_kept; a later upgrade puts them back.
+KEEP = "aureon_rollback_kept"
+
+
+def _kept(name: str) -> bool:
+    return bool(
+        op.get_bind().scalar(sa.text("SELECT to_regclass(:n) IS NOT NULL"), {"n": f"{KEEP}.{name}"})
+    )
+
+
+def _keep_table(name: str, qualified: str) -> None:
+    if not op.get_bind().scalar(sa.text(f"SELECT count(*) FROM {qualified}")):
+        return
+    if _kept(name):
+        raise RuntimeError(f"{KEEP}.{name} still holds rows from an earlier downgrade")
+    op.execute(f"CREATE SCHEMA IF NOT EXISTS {KEEP}")
+    op.execute(f"REVOKE ALL ON SCHEMA {KEEP} FROM PUBLIC")
+    op.execute(f"CREATE TABLE {KEEP}.{name} AS SELECT * FROM {qualified}")
+
+
+def _restore_table(name: str, qualified: str, cols: str) -> None:
+    if not _kept(name):
+        return
+    op.execute(
+        f"INSERT INTO {qualified} ({cols}) OVERRIDING SYSTEM VALUE "
+        f"SELECT {cols} FROM {KEEP}.{name} ON CONFLICT DO NOTHING"
+    )
+    op.execute(
+        f"SELECT setval(pg_get_serial_sequence('{qualified}', 'id'), "
+        f"GREATEST((SELECT max(id) FROM {qualified}), 1))"
+    )
+    op.execute(f"DROP TABLE {KEEP}.{name}")
+    if not op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = :k"),
+        {"k": KEEP},
+    ):  # fmt: skip
+        op.execute(f"DROP SCHEMA IF EXISTS {KEEP}")
+
+
 def upgrade() -> None:
     op.create_table(
         "lifecycle_requests",
@@ -78,8 +120,14 @@ def upgrade() -> None:
         "ix_lifecycle_requests_plugin", "lifecycle_requests", ["plugin_id", "version"], schema=PLG
     )
     op.execute(GRANTS)
+    _restore_table(
+        "plugins_lifecycle_requests", "plugins.lifecycle_requests",
+        "id, actor_user_id, idempotency_key, operation, plugin_id, version, request_digest, "
+        "result, created_at",
+    )  # fmt: skip
 
 
 def downgrade() -> None:
+    _keep_table("plugins_lifecycle_requests", "plugins.lifecycle_requests")
     op.drop_index("ix_lifecycle_requests_plugin", "lifecycle_requests", schema=PLG)
     op.drop_table("lifecycle_requests", schema=PLG)

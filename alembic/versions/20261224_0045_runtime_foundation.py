@@ -26,11 +26,21 @@ working on this schema (it never reads or writes the new columns; legacy tasks k
 Downgrade maps the new enum values back onto Phase 2 ones (pending_approval -> validated,
 uncertain -> failed, stop -> external_write, cancelled -> failed) before narrowing the CHECKs.
 
+Rollback keeps Phase 3 data (F-2). Before it drops anything, downgrade copies the rows and
+columns it is about to lose into the private schema `aureon_rollback_kept` (owner only, no
+grants, no constraints): graph workflow definitions' schema_version / plan / plan_sha256, graph
+run and step metadata, plugin version definition columns, execution resource records, the
+side-effect ledger and the artifact store. It refuses while a graph run is unfinished. A later
+upgrade restores what is unchanged since the downgrade (identity columns match; runs and
+executions still have the status and timestamp they had) and drops the kept tables it
+emptied. Rows that changed meanwhile stay in the kept schema for an operator, with a warning.
+
 Revision ID: 0045
 Revises: 0044
 Create Date: 2026-12-24
 """
 
+import logging
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -46,7 +56,9 @@ depends_on: str | Sequence[str] | None = None
 ORCH = "orch"
 PLG = "plugins"
 
-STEP_STATUS_OLD = "'pending','awaiting_approval','running','succeeded','failed','skipped','cancelled'"
+STEP_STATUS_OLD = (
+    "'pending','awaiting_approval','running','succeeded','failed','skipped','cancelled'"
+)
 STEP_STATUS_NEW = STEP_STATUS_OLD + ",'uncertain'"
 LIFECYCLE_OLD = "'draft','validated','approved','active','disabled','deprecated','revoked'"
 LIFECYCLE_NEW = LIFECYCLE_OLD + ",'pending_approval'"
@@ -153,6 +165,260 @@ def _swap_check(table: str, schema: str, name: str, expr: str, *, restore: bool 
     old, new = (clean, legacy) if restore else (legacy, clean)
     op.drop_constraint(op.f(old), table, schema=schema, type_="check")
     op.create_check_constraint(op.f(new), table, expr, schema=schema)
+
+
+# --- Rollback keep (F-2) --------------------------------------------------------------------
+# Self-contained on purpose (migrations never import app code); 0047 and 0049 carry the same
+# small row helpers.
+KEEP = "aureon_rollback_kept"
+LOG = logging.getLogger("alembic.runtime.migration")
+
+TASK_KEEP_WHERE = (
+    "t.engine <> 'sequential' OR t.max_parallel IS NOT NULL OR t.budget <> '{}'::jsonb "
+    "OR t.budget_used <> '{}'::jsonb OR t.python_only OR t.plan_sha256 IS NOT NULL "
+    "OR t.cancel_reason IS NOT NULL"
+)
+TASK_COLS = (
+    "engine", "max_parallel", "budget", "budget_used", "python_only", "plan_sha256",
+    "cancel_reason",
+)  # fmt: skip
+STEP_COLS = (
+    "step_key", "depends_on", "trigger_rule", "condition", "on_failure", "foreach",
+    "parent_step_id", "iteration_index", "lease_owner", "locked_until", "fence",
+    "heartbeat_at", "ready_at", "next_attempt_at", "checkpoint", "checkpoint_seq",
+    "checkpoint_at", "input_digest", "skip_reason", "max_backoff_seconds",
+)  # fmt: skip
+VERSION_COLS = (
+    "closure_checksum", "artifact_sha256", "lockfile_sha256", "sandbox_image", "policy",
+    "approval_request_id",
+)  # fmt: skip
+EXEC_COLS = (
+    "isolation", "worker_id", "sandbox_id", "fence", "queued_at", "queue_ms", "cpu_ms",
+    "peak_memory_bytes", "resource_source", "policy_digest", "policy_violations",
+    "artifact_sha256",
+)  # fmt: skip
+
+
+def _kept(name: str) -> bool:
+    return bool(
+        op.get_bind().scalar(sa.text("SELECT to_regclass(:n) IS NOT NULL"), {"n": f"{KEEP}.{name}"})
+    )
+
+
+def _keep(name: str, select_sql: str) -> int:
+    """Copy rows a downgrade is about to drop into KEEP.<name>. Nothing is created for none."""
+    n = op.get_bind().scalar(sa.text(f"SELECT count(*) FROM ({select_sql}) q"))
+    if not n:
+        return 0
+    if _kept(name):
+        raise RuntimeError(
+            f"{KEEP}.{name} still holds rows from an earlier downgrade that were not restored; "
+            "review and archive them before downgrading again"
+        )
+    op.execute(f"CREATE SCHEMA IF NOT EXISTS {KEEP}")
+    op.execute(f"REVOKE ALL ON SCHEMA {KEEP} FROM PUBLIC")
+    op.execute(f"CREATE TABLE {KEEP}.{name} AS {select_sql}")
+    LOG.info("rollback keep: %s rows kept in %s.%s", n, KEEP, name)
+    return int(n)
+
+
+def _columns(schema: str, table: str) -> list[str]:
+    rows = op.get_bind().execute(
+        sa.text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = :s AND table_name = :t ORDER BY ordinal_position"
+        ),
+        {"s": schema, "t": table},
+    )
+    return [r[0] for r in rows]
+
+
+def _finish_kept(name: str, target: str | None = None) -> None:
+    """Forget kept rows whose target row was deleted meanwhile (nothing to restore onto), drop
+    an emptied kept table (and the schema once it is empty); warn about changed leftovers."""
+    if target is not None:
+        op.execute(
+            f"DELETE FROM {KEEP}.{name} k WHERE NOT EXISTS "
+            f"(SELECT 1 FROM {target} x WHERE x.id = k.id)"
+        )
+    left = op.get_bind().scalar(sa.text(f"SELECT count(*) FROM {KEEP}.{name}"))
+    if left:
+        LOG.warning(
+            "rollback keep: %s rows in %s.%s changed after the downgrade and were not "
+            "restored; they stay there for review",
+            left, KEEP, name,
+        )  # fmt: skip
+        return
+    op.execute(f"DROP TABLE {KEEP}.{name}")
+    empty = not op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = :k"),
+        {"k": KEEP},
+    )  # fmt: skip
+    if empty:
+        op.execute(f"DROP SCHEMA IF EXISTS {KEEP}")
+
+
+def _restore_rows(name: str, schema: str, table: str) -> None:
+    """Re-insert kept rows of a table the downgrade dropped (identity values kept)."""
+    if not _kept(name):
+        return
+    have = set(_columns(KEEP, name))
+    cols = ", ".join(c for c in _columns(schema, table) if c in have)
+    op.execute(
+        f"INSERT INTO {schema}.{table} ({cols}) OVERRIDING SYSTEM VALUE "
+        f"SELECT {cols} FROM {KEEP}.{name} ON CONFLICT DO NOTHING"
+    )
+    if "id" in have and op.get_bind().scalar(
+        sa.text("SELECT pg_get_serial_sequence(:t, 'id') IS NOT NULL"), {"t": f"{schema}.{table}"}
+    ):
+        op.execute(
+            f"SELECT setval(pg_get_serial_sequence('{schema}.{table}', 'id'), "
+            f"GREATEST((SELECT max(id) FROM {schema}.{table}), 1))"
+        )
+    op.execute(
+        f"DELETE FROM {KEEP}.{name} k WHERE EXISTS "
+        f"(SELECT 1 FROM {schema}.{table} r WHERE r.{_pk(schema, table)} = k.{_pk(schema, table)})"
+    )
+    _finish_kept(name)
+
+
+def _pk(schema: str, table: str) -> str:
+    return "sha256" if (schema, table) == (PLG, "artifacts") else "id"
+
+
+def _set(cols: tuple[str, ...], alias: str = "k") -> str:
+    return ", ".join(f"{c} = {alias}.{c}" for c in cols)
+
+
+def _keep_all() -> None:
+    """Downgrade, before anything is changed or dropped."""
+    live = op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM orch.tasks WHERE engine = 'graph' "
+                "AND status NOT IN ('succeeded','failed','cancelled')")
+    )  # fmt: skip
+    if live:
+        raise RuntimeError(
+            f"{live} graph run(s) are unfinished: let them finish or cancel them before "
+            "downgrading below 0045 (the Phase 2 engine cannot run them)"
+        )
+    _keep(
+        "orch_workflow_versions",
+        "SELECT id, workflow_id, version, sha256, schema_version, plan, plan_sha256 "
+        "FROM orch.workflow_versions "
+        "WHERE schema_version <> 1 OR plan IS NOT NULL OR plan_sha256 IS NOT NULL",
+    )
+    _keep(
+        "orch_tasks",
+        f"SELECT t.id, t.status, t.updated_at, {', '.join('t.' + c for c in TASK_COLS)} "
+        f"FROM orch.tasks t WHERE {TASK_KEEP_WHERE}",
+    )
+    _keep(
+        "orch_task_steps",
+        f"SELECT s.id, s.task_id, s.status, s.max_attempts, "
+        f"{', '.join('s.' + c for c in STEP_COLS)} "
+        f"FROM orch.task_steps s JOIN orch.tasks t ON t.id = s.task_id WHERE {TASK_KEEP_WHERE}",
+    )
+    _keep(
+        "plugins_plugin_versions",
+        f"SELECT id, checksum, lifecycle, side_effect, {', '.join(VERSION_COLS)} "
+        "FROM plugins.plugin_versions WHERE closure_checksum IS NOT NULL "
+        "OR artifact_sha256 IS NOT NULL OR lockfile_sha256 IS NOT NULL "
+        "OR sandbox_image IS NOT NULL OR policy <> '{}'::jsonb "
+        "OR approval_request_id IS NOT NULL OR lifecycle = 'pending_approval' "
+        "OR side_effect = 'stop'",
+    )
+    _keep(
+        "plugins_executions",
+        f"SELECT id, status, finished_at, {', '.join(EXEC_COLS)} FROM plugins.executions "
+        "WHERE status = 'cancelled' OR policy_violations <> '[]'::jsonb OR "
+        + " OR ".join(f"{c} IS NOT NULL" for c in EXEC_COLS if c != "policy_violations"),
+    )
+    _keep("orch_side_effects", "SELECT * FROM orch.side_effects")
+    _keep("plugins_artifacts", "SELECT * FROM plugins.artifacts")
+
+
+def _restore_all() -> None:
+    """Upgrade, after every column, CHECK and trigger exists again."""
+    _restore_rows("plugins_artifacts", PLG, "artifacts")
+    if _kept("orch_side_effects"):
+        # orch.side_effects.task_id is ON DELETE SET NULL: runs deleted meanwhile lose the link.
+        op.execute(
+            f"UPDATE {KEEP}.orch_side_effects k SET task_id = NULL WHERE task_id IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM orch.tasks t WHERE t.id = k.task_id)"
+        )
+        _restore_rows("orch_side_effects", ORCH, "side_effects")
+
+    if _kept("orch_workflow_versions"):
+        match = (
+            "w.id = k.id AND w.workflow_id = k.workflow_id AND w.version = k.version "
+            "AND w.sha256 = k.sha256"
+        )
+        op.execute("ALTER TABLE orch.workflow_versions DISABLE TRIGGER workflow_versions_immutable")
+        op.execute(
+            "UPDATE orch.workflow_versions w SET schema_version = k.schema_version, "
+            f"plan = k.plan, plan_sha256 = k.plan_sha256 FROM {KEEP}.orch_workflow_versions k "
+            f"WHERE {match}"
+        )
+        op.execute("ALTER TABLE orch.workflow_versions ENABLE TRIGGER workflow_versions_immutable")
+        op.execute(
+            f"DELETE FROM {KEEP}.orch_workflow_versions k USING orch.workflow_versions w "
+            f"WHERE {match}"
+        )
+        _finish_kept("orch_workflow_versions", "orch.workflow_versions")
+
+    if _kept("orch_tasks"):
+        same = "t.id = kt.id AND t.status = kt.status AND t.updated_at = kt.updated_at"
+        if _kept("orch_task_steps"):
+            op.execute(
+                f"UPDATE orch.task_steps s SET status = k.status, max_attempts = k.max_attempts, "
+                f"{_set(STEP_COLS)} FROM {KEEP}.orch_task_steps k "
+                f"WHERE s.id = k.id AND s.task_id = k.task_id AND EXISTS (SELECT 1 FROM "
+                f"{KEEP}.orch_tasks kt JOIN orch.tasks t ON {same} WHERE kt.id = k.task_id)"
+            )
+            op.execute(
+                f"DELETE FROM {KEEP}.orch_task_steps k WHERE EXISTS (SELECT 1 FROM "
+                f"{KEEP}.orch_tasks kt JOIN orch.tasks t ON {same} WHERE kt.id = k.task_id)"
+            )
+            _finish_kept("orch_task_steps", "orch.task_steps")
+        op.execute(
+            f"UPDATE orch.tasks t SET {_set(TASK_COLS, 'kt')} FROM {KEEP}.orch_tasks kt "
+            f"WHERE {same}"
+        )
+        op.execute(f"DELETE FROM {KEEP}.orch_tasks kt USING orch.tasks t WHERE {same}")
+        _finish_kept("orch_tasks", "orch.tasks")
+
+    if _kept("plugins_plugin_versions"):
+        match = "v.id = k.id AND v.checksum = k.checksum"
+        op.execute("ALTER TABLE plugins.plugin_versions DISABLE TRIGGER plugin_versions_immutable")
+        op.execute(
+            f"UPDATE plugins.plugin_versions v SET {_set(VERSION_COLS)}, "
+            "lifecycle = CASE WHEN k.lifecycle = 'pending_approval' AND v.lifecycle = 'validated' "
+            "THEN 'pending_approval' ELSE v.lifecycle END, "
+            "side_effect = CASE WHEN k.side_effect = 'stop' AND v.side_effect = 'external_write' "
+            f"THEN 'stop' ELSE v.side_effect END FROM {KEEP}.plugins_plugin_versions k "
+            f"WHERE {match}"
+        )
+        op.execute("ALTER TABLE plugins.plugin_versions ENABLE TRIGGER plugin_versions_immutable")
+        op.execute(
+            f"DELETE FROM {KEEP}.plugins_plugin_versions k USING plugins.plugin_versions v "
+            f"WHERE {match}"
+        )
+        _finish_kept("plugins_plugin_versions", "plugins.plugin_versions")
+
+    if _kept("plugins_executions"):
+        match = (
+            "e.id = k.id AND e.finished_at IS NOT DISTINCT FROM k.finished_at AND "
+            "(e.status = k.status OR (k.status = 'cancelled' AND e.status = 'failed'))"
+        )
+        op.execute(
+            f"UPDATE plugins.executions e SET status = k.status, {_set(EXEC_COLS)} "
+            f"FROM {KEEP}.plugins_executions k WHERE {match}"
+        )
+        op.execute(
+            f"DELETE FROM {KEEP}.plugins_executions k USING plugins.executions e WHERE {match}"
+        )
+        _finish_kept("plugins_executions", "plugins.executions")
 
 
 def upgrade() -> None:
@@ -335,9 +601,11 @@ def upgrade() -> None:
     )  # fmt: skip
 
     op.execute(GRANTS)
+    _restore_all()
 
 
 def downgrade() -> None:
+    _keep_all()
     e = "executions"
     op.execute("UPDATE plugins.executions SET status = 'failed' WHERE status = 'cancelled'")
     op.drop_constraint(op.f("ck_executions_resource_source"), e, schema=PLG, type_="check")
