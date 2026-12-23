@@ -283,9 +283,7 @@ GRAPH_SPECS = [
     CRASH_EFFECT,
     EFFECT_ONCE,
 ]
-# The Phase 2 kit minus its sandbox draft (ck_plugin_versions_sandbox_artifact, migration
-# 0045, refuses an imported/generated sandbox version without an artifact).
-KIT_SPECS = [s for s in kit.ALL if s is not kit.DRAFT]
+KIT_SPECS = list(kit.ALL)  # the Phase 2 test kit
 ALL_SPECS = KIT_SPECS + GRAPH_SPECS
 
 
