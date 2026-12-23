@@ -1,6 +1,7 @@
 # Phase 3: deployment report (2026-12-23)
 
-Phase 3 is deployed: backend first, then the Astra frontend. Untrusted plugins and the
+Phase 3 is deployed: backend first, then the Astra frontend. The closure fixes F-1 and F-2
+followed on the same day (§9: `main` **ee1be99**, `dev02` **13feb2d**). Untrusted plugins and the
 sandbox launcher stay **off**. No Docker restart, no host package, no gVisor install, and
 Phase 4 has not started.
 
@@ -238,9 +239,121 @@ Not covered:
 
 ### Remaining limitations
 
-1. PR #92 (F-1/F-2) and Astra #139 are **not deployed**: merging #92 is a production deploy and needs owner approval.
+1. ~~PR #92 (F-1/F-2) and Astra #139 are not deployed.~~ Deployed with owner approval; see §9.
 2. PR #89 (Places) cannot merge yet. Its edits to shared modules change the integrity closures of all 45 released built-ins. The owner of that PR must move those edits out of the closure modules and add only the 8 Places lock entries.
 3. gVisor is not installed (owner runs `scripts/ops/gvisor-owner.sh`). Untrusted plugin execution and the sandbox launcher stay **disabled**.
 4. TD-07 (server CI gate, sudo) and retention windows are still open.
 5. The approval controls have no live test target.
 6. The coding-worker Redis reachability and the Anthropic credential warning are outside Phase 3 and are reported for the owner.
+
+## 9. Final deployment (2026-12-23, owner-approved)
+
+The owner approved deploying PR #92 and Astra PR #139. Places PR #89, gVisor, the sandbox
+launcher and untrusted plugins were left alone. Phase 4 has not started.
+
+### Commits
+
+| | Before | Deployed |
+|---|---|---|
+| Backend `main` | `3a3ceb7` | **`ee1be99`**: merge of PR #92 (`fix/phase3-closure` @ `74cb560` = `0025981` + `main` `3a3ceb7`) |
+| Frontend `dev02` | `7af2ca4` | **`13feb2d`**: merge of PR #139 (`fix/phase3-retry-pause` @ `a00d3ce`), release `13feb2d1d9cd` |
+| Migration head | `0049` | **`0049`**: no new revision. F-2 changes only the downgrade/upgrade bodies of 0045, 0047 and 0049. |
+
+Deploy log:
+- `14:59:30Z backend deploy 3a3ceb73a4c3 -> ee1be9955f9c`, then `15:04:07Z backend OK ee1be9955f9c healthy and verified`.
+- `15:05:24Z frontend deploy 7af2ca48a1e1 -> 13feb2d1d9cd`, then `15:07:03Z frontend OK 13feb2d1d9cd live`.
+
+### CI (PR #92 @ `74cb560`, after updating with `main`)
+
+| Check | Result |
+|---|---|
+| `test` (required) | pass, 7m55s |
+| `db-test` (required; PostgreSQL 17, `pytest -m db`, includes `test_migrations_rollback_keep_db.py`) | pass, 32m9s |
+| Astra `build` (PR #139 @ `a00d3ce`, contains `dev02` `7af2ca4`) | pass, 1m47s |
+
+### Backups and rollback readiness (before merging)
+
+Backups are in `/mnt/spasta-data/backups/predeploy-phase3-final-20261223T142348Z/`:
+- `spasta-full.dump`, `globals.sql`, `spasta_migration.dump`;
+- `www-spasta.tgz` (release `7af2ca48a1e1` plus `current`);
+- `config/` (env, compose override, deploy poller, nginx, `containers.txt`, `images.txt`, `deployed-shas.txt`).
+
+Checks and tags:
+- **Checksums:** `SHA256SUMS`.
+- **Dumps:** both list cleanly with `pg_restore -l`.
+- **Restore:** a full restore into a throwaway PostgreSQL 17 matched production exactly on the Phase 3 data digest. Counts were:
+  - 7 workflow versions, 14 tasks, 152 steps, 54 plugin versions, 149 executions;
+  - 6 side effects, 4 control requests, 724 events;
+  - 1 384 audit rows; `ai.usage` 317 / 5 923 459.
+- **Image tags:** images were tagged `aureon-{agentic,coding,music,imaging,sandbox}:rollback-p3final` (from `:dev`) and `aureon-{imaging,coding,music}:running-p3final` (the running worker images). This is on top of the `:rollback` tags `deploy.sh` rotates and the older `:rollback-phase3`. The list is in `config/rollback-tags.txt`. Nothing was deleted.
+
+### F-2 on a populated production copy
+
+This ran on the restored copy with the PR code (`74cb560`), as `aureon_migrator`.
+
+1. **Downgrade `0049 → 0044`** kept rows in the private `aureon_rollback_kept` schema:
+   - 3 workflow versions, 6 tasks, 86 steps;
+   - 46 plugin versions, 116 executions, 6 side effects;
+   - 4 control requests.
+
+   `aureon_app` and `aureon_readonly` have no `USAGE` on that schema.
+2. **Upgrade back to `0049`** restored everything:
+   - The Phase 3 digest is **identical** to production's.
+   - The kept schema is gone.
+   - `workflow_versions_immutable`, `plugin_versions_immutable` and `artifacts_immutable` are enabled again.
+
+**Restore finding:** database-level grants are not part of `pg_dump`. On the first attempt the downgrade refused, transactionally, with `permission denied for database spasta`. After applying production's database ACL it passed. That ACL is `aureon_migrator=CTc`, `aureon_app=Tc`, `aureon_readonly=c` (the grants in `deploy/sql/roles.sql`) plus the default `PUBLIC=Tc`.
+
+So, after a restore from dump, re-run `deploy/sql/roles.sql` (or those `GRANT … ON DATABASE` lines) before any downgrade. Production already has the grants.
+
+### Backend and frontend validation
+
+- **Containers:** all `aureon-*` containers were recreated and are healthy. `/api/health` returns 200 locally and on the public site. No `sandbox-launcher` container exists.
+- **Settings:** `SANDBOX_ENABLED=False`, `SANDBOX_LAUNCHER_URL` is empty, and `SANDBOX_MIN_ISOLATION_UNTRUSTED=runsc`.
+- **Plugin closure lock:** `python -m app.plugins.closure --check` exits 0.
+- **API schema:** `RuntimeRetryIn` fields are `paused` and `step_keys`.
+- **Astra:** the lazy chunk `RuntimeConfirmDialog-hGSLw8GD.js` is served (200) and contains "Keep the run paused" and the was-paused note.
+- **Prod deploy stash:** intact.
+
+### Authenticated test on the live site (F-1 deployed)
+
+- **Accounts:** two new temporary accounts, `p3-final-a@example.invalid` (A, desktop 1440×900) and `p3-final-b@example.invalid` (B, iPhone 13).
+  - Role `user`, scopes `agents:read`.
+  - Same handling as §8: random passwords in a 0600 file via stdin, never printed, then shredded.
+- **Result:** **15/15 checks passed**, 0 page errors. Evidence (18 screenshots, logs, query output) is in `…/predeploy-phase3-final-20261223T142348Z/evidence/`.
+
+| Check | Result |
+|---|---|
+| Sign-in as a `user`; runtime empty state | passed |
+| Permissions | admin's run: GET 404, pause 404; create version 403; plugin `validate` 403; reconcile 403 |
+| Cross-user (B on mobile) | B lists 0 runs; A's run: GET 404, retry 404 |
+| Graph run paused → DAG → cancel while paused | passed (`paused=true` kept on the cancelled run) |
+| **Retry, default ("run immediately")** | dialog shows the pause choice and the was-paused note. Afterwards the run is **not paused** and succeeds without Resume. Trace `run_retry_requested` shows `paused:false, was_paused:true`, 13 steps. |
+| **Retry with "Keep the run paused"** | the note says nothing runs until Resume. The run is held `queued · paused` with 15 steps pending, then Resume → succeeded. |
+| Recovery: worker restart | a products run was held paused (15 pending), and `orchestrator-worker` was restarted. The pause survived (`queued`, `paused=true`, 15 pending). Resume → succeeded. |
+| Exactly-once | in all 4 test runs, executions = steps (13, 13, 15, 15), one per step, all `succeeded`, isolation `inproc` (trusted built-ins) |
+| Traces | 73 events on the retried run. Every execution has a `correlation_id`. |
+| Artifacts | 4 artifact refs (one per `artifact` step). All resolve to stored artifacts with a version, owned by the run's owner. Checked in the database; a cross-user artifact fetch over the API was not run. |
+| Zero AI | all runs `ai_calls 0`, `ai_tokens 0`. No `ai.usage` row references a test run. `ai.usage` 317 / 5 923 459 before and after. Month spend $0.011016 unchanged; the last usage row is from 03:07Z. |
+| Sign-out | `POST /api/auth/logout` → 204 for every session (the §8 path error is fixed) |
+
+**Afterwards:**
+- Both accounts are `is_active=false`, with 0 live sessions (A had 2 sessions, B had 1, all revoked by sign-out). Audit event `test_account_disabled` was recorded.
+- Audit history is kept: create 2, login 3, logout 3, run started 4, pause 3, cancel 2, retry 2, resume 2, disable 2.
+- No audit detail since the test contains a password.
+
+### Existing services (15:13 UTC)
+
+- **Containers:** 22 production containers are up (the rehearsal container has been removed). Every container with a health check is `healthy`. KRATOS, OpenSEO and private-ai were not restarted.
+- **Logs since the deploy:** no errors in orchestrator, dhan-feed, market-live, research, music or imaging.
+- **Scheduler:** all jobs succeeded except `dhan-auto-login`, which still fails with `dhan_refused`, as before.
+- **Warnings that predate this work** (both unchanged; see §8):
+  - API `ai_models_unavailable` / `ai_auth_failed`;
+  - coding worker `app_settings_report_failed` / `ConnectionError`.
+
+### Still open
+
+1. PR #89 (Places) is **not merged**. The plugin closure-lock conflicts must be resolved first.
+2. gVisor is not installed. The owner runs `scripts/ops/gvisor-owner.sh`. Untrusted plugins and the sandbox launcher stay **disabled**.
+3. F-3 is deferred to Phase 6. TD-07 and retention windows are open. The approval controls still have no live test target.
+4. Owner items outside Phase 3: the Anthropic credential, and coding-worker reachability to Redis.
