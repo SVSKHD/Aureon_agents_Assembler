@@ -125,17 +125,15 @@ async def test_lifecycle_moves_are_enforced_and_audited(pctx: Ctx) -> None:
             )
         assert err.value.code == "illegal_lifecycle_move"
         await db.rollback()
-        await registry.transition(
-            db, "test.generated.summarise", "0.1.0", Lifecycle.validated, actor="t", reason="ok"
-        )
-        await registry.transition(
-            db, "test.generated.summarise", "0.1.0", Lifecycle.approved, actor="t", reason="ok"
-        )
+        # Phase 3: a generated version is validated only by the validation pipeline (its
+        # evidence) and approved only by an executed `plugin.version` ApprovalGate request
+        # (tests/test_lifecycle_api_db.py covers the full path).
         with pytest.raises(registry.IllegalLifecycleMove) as err2:
             await registry.transition(
-                db, "test.generated.summarise", "0.1.0", Lifecycle.active, actor="t", reason="x"
-            )
-        assert err2.value.code == "no_test_evidence"
+                db, "test.generated.summarise", "0.1.0", Lifecycle.validated, actor="t",
+                reason="ok",
+            )  # fmt: skip
+        assert err2.value.code == "validation_required"
         await db.rollback()
         await registry.transition(
             db, "test.text.count", "1.0.0", Lifecycle.deprecated, actor="admin", reason="v2 soon"

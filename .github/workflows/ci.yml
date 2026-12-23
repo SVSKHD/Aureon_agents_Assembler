@@ -26,6 +26,10 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
+      # Phase 3: built-in plugin closures must match the committed lock (no helper or
+      # dependency change under a published plugin version).
+      - run: python -m app.plugins.closure --check
+      - run: python -m app.plugins.closure --check-distributions
       - run: pytest -q -m "not db"
       # docs/ui-manifest.md: every route has x-ui (tests/test_ui_manifest.py, part of pytest
       # above) and the typed OpenAPI document is kept as an artifact for the frontend client.
@@ -35,3 +39,54 @@ jobs:
           name: openapi
           path: openapi.json
           retention-days: 30
+
+  db-test:
+    # Phase 3: the database suite gates every PR too (it was nightly only). Postgres 17 as
+    # in production (private-ai-postgres-1 runs postgres:17). The 17 client for the restore
+    # drill comes from the PostgreSQL apt repository (PGDG) for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: aureon
+          POSTGRES_PASSWORD: aureon-ci-only
+          POSTGRES_DB: aureon_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aureon" --health-interval 5s --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s
+          --health-retries 20
+    env:
+      # A throwaway database in a throwaway container: never the real one.
+      TEST_DATABASE_URL: postgresql+asyncpg://aureon:aureon-ci-only@127.0.0.1:5432/aureon_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379/15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
+      # Postgres 17 service; client and server major versions must match (production runs
+      # pg_dump inside its postgres:17 container), so install the 17 client from PGDG.
+      - name: Postgres 17 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - run: pytest -q -m db

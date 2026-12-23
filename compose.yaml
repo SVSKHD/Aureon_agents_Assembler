@@ -298,7 +298,9 @@ services:
     environment:
       ENV: ${ENV:-prod}
     command: ["python", "-m", "app.workers.orchestrator"]
-    networks: [aureon, private-ai]   # Redis + Postgres (+ outbound to Freefall when configured)
+    # Redis + Postgres (+ outbound to Freefall when configured); aureon-sandbox: the sandbox
+    # launcher (Phase 3, only reachable when the `sandbox` profile runs it).
+    networks: [aureon, private-ai, aureon-sandbox]
     # NO ports.
     <<: *hardened
     tmpfs: ["/tmp:size=32m"]
@@ -443,6 +445,59 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Phase 3 sandbox launcher (docs/platform/phase3-notes/sandbox.md). The ONLY service with
+  # container-engine access: it starts one hardened container per sandbox plugin execution
+  # (image SANDBOX_IMAGE only; config built and asserted by app/sandbox/launcher.py) and
+  # removes it. The API and the workers never get the socket; the orchestrator worker talks to
+  # this service over the internal aureon-sandbox network with SANDBOX_LAUNCHER_TOKEN.
+  # No env_file: it holds no application secret, only its own settings. NO ports.
+  # Opt-in and NOT enabled anywhere: `docker compose --profile sandbox up -d sandbox-launcher`
+  # after building the image (docker build -f sandbox/Dockerfile -t aureon-sandbox:<tag> .)
+  # and setting SANDBOX_IMAGE (pin by digest), SANDBOX_LAUNCHER_TOKEN and DOCKER_SOCKET_GID.
+  # The orchestrator then needs SANDBOX_ENABLED=true, SANDBOX_LAUNCHER_URL and the same token.
+  sandbox-launcher:
+    image: aureon-agentic:${IMAGE_TAG:-dev}
+    container_name: aureon-sandbox-launcher
+    command: ["python", "-m", "app.workers.sandbox_launcher"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SANDBOX_LAUNCHER_TOKEN: ${SANDBOX_LAUNCHER_TOKEN:-}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-}
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-runsc}
+      SANDBOX_MAX_CONCURRENCY: ${SANDBOX_MAX_CONCURRENCY:-2}
+      SANDBOX_DOCKER_SOCKET: /var/run/docker.sock
+      SANDBOX_LAUNCHER_PORT: "8088"
+      SANDBOX_SECCOMP_PROFILE: /app/sandbox/seccomp.json
+    # The socket's group (stat -c %g /var/run/docker.sock); the process stays uid 10001.
+    # Unset = nogroup (65534): the socket is then unreadable and every job is refused.
+    group_add: ["${DOCKER_SOCKET_GID:-65534}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./sandbox/seccomp.json:/app/sandbox/seccomp.json:ro
+    networks: [aureon-sandbox]
+    <<: *hardened
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 64
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,sys,urllib.request as u;
+          r=u.Request('http://127.0.0.1:8088/v1/health',
+          headers={'Authorization':'Bearer '+os.environ['SANDBOX_LAUNCHER_TOKEN']});
+          sys.exit(0 if u.urlopen(r,timeout=4).status==200 else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    profiles: [sandbox]
+    restart: unless-stopped
+
   # One-shot on every `up`: waits for the existing Postgres, then `alembic upgrade head`
   # (additive, idempotent at head). The API starts only after it exits 0.
   # Ad-hoc: `docker compose run --rm migrate` (same) or `... migrate <other command>`.
@@ -474,6 +529,9 @@ networks:
   aureon-docker:
     name: aureon-docker
     internal: true   # no route out; only the API and the read-only Docker proxy are on it
+  aureon-sandbox:
+    name: aureon-sandbox
+    internal: true   # no route out; only the orchestrator worker and the sandbox launcher
   private-ai:
     external: true
     name: ${PRIVATE_AI_NETWORK:?set PRIVATE_AI_NETWORK in .env (see docs/00-inspection.md)}

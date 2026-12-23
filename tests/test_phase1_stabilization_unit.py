@@ -134,5 +134,7 @@ def test_deploy_poll_follows_dev02_and_is_worktree_safe() -> None:
 def test_orchestrator_worker_touches_its_liveness_file() -> None:
     src = (ROOT / "app" / "workers" / "orchestrator.py").read_text()
     loop = src.split("while not stopping.is_set():", 1)[1]
-    assert loop.index("touch_heartbeat_file") > loop.index("await run_once(")
+    # Phase 3: a pass is the legacy pass plus the graph pool fill (was `run_once`)
+    assert loop.index("touch_heartbeat_file") > loop.index("await pool.fill(")
+    assert loop.index("await pool.fill(") > loop.index("await legacy_pass(")
     assert loop.index("touch_heartbeat_file") < loop.index("except Exception")

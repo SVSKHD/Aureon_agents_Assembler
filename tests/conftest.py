@@ -14,6 +14,26 @@ from app.main import create_app
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 
+# What `db_clean` empties before each DB test (CASCADE also empties tables with FKs into these).
+DB_CLEAN_TRUNCATE = (
+    "TRUNCATE music.track_usage, music.render_jobs, music.tracks, music.api_keys, "
+    "music.clients, plugins.executions, plugins.lifecycle_requests, "
+    "plugins.plugin_versions, plugins.plugins, orch.control_requests, "
+    "orch.task_events, orch.task_steps, orch.tasks, orch.workflow_versions, "
+    "orch.workflows, "
+    "agents.agent_logs, agents.agent_runs, agents.scheduled_jobs, "
+    "agents.agents, agents.repair_tasks, agents.incidents, "
+    "agents.generated_assets, agents.image_jobs, "
+    "ai.messages, ai.conversations, ai.model_inventory, "
+    "ai.tool_calls, ai.usage, ai.approvals, ai.artifact_versions, ai.artifacts, "
+    "fitness.active_state, fitness.session_sets, fitness.scheduled_workouts, "
+    "fitness.sessions, fitness.routines, fitness.programs, fitness.exercises, "
+    "fitness.favorites, fitness.body_metrics, fitness.ai_invocations, "
+    "fitness.ai_preferences, fitness.tombstones, "
+    "audit.audit_events, core.app_settings, core.sessions, core.users "
+    "RESTART IDENTITY CASCADE"
+)
+
 
 @pytest.fixture
 def data_root(tmp_path: Path) -> Path:
@@ -84,25 +104,7 @@ async def db_clean(migrated: str) -> AsyncIterator[str]:
 
     engine = create_async_engine(migrated)
     async with engine.begin() as conn:
-        await conn.execute(
-            text(
-                "TRUNCATE music.track_usage, music.render_jobs, music.tracks, music.api_keys, "
-                "music.clients, plugins.executions, plugins.plugin_versions, plugins.plugins, "
-                "orch.task_events, orch.task_steps, orch.tasks, orch.workflow_versions, "
-                "orch.workflows, "
-                "agents.agent_logs, agents.agent_runs, agents.scheduled_jobs, "
-                "agents.agents, agents.repair_tasks, agents.incidents, "
-                "agents.generated_assets, agents.image_jobs, "
-                "ai.messages, ai.conversations, ai.model_inventory, "
-                "ai.tool_calls, ai.usage, ai.approvals, ai.artifact_versions, ai.artifacts, "
-                "fitness.active_state, fitness.session_sets, fitness.scheduled_workouts, "
-                "fitness.sessions, fitness.routines, fitness.programs, fitness.exercises, "
-                "fitness.favorites, fitness.body_metrics, fitness.ai_invocations, "
-                "fitness.ai_preferences, fitness.tombstones, "
-                "audit.audit_events, core.app_settings, core.sessions, core.users "
-                "RESTART IDENTITY CASCADE"
-            )
-        )
+        await conn.execute(text(DB_CLEAN_TRUNCATE))
     await engine.dispose()
     redis = Redis.from_url(TEST_REDIS_URL)
     await redis.flushdb()

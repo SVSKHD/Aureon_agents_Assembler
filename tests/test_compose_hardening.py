@@ -35,7 +35,9 @@ def services() -> dict[str, dict[str, Any]]:
 
 
 def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]) -> None:
-    assert set(services) == {"api", "redis", "docker-proxy", "migrate", *ONE_SHOTS, *WORKERS}
+    assert set(services) == {
+        "api", "redis", "docker-proxy", "migrate", "sandbox-launcher", *ONE_SHOTS, *WORKERS
+    }  # fmt: skip
     profiles = {n: tuple(s.get("profiles", ())) for n, s in services.items()}
     assert profiles["imaging-worker"] == ("imaging",)
     assert profiles["coding-worker"] == ("coding",)
@@ -45,6 +47,7 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["github-webhook-worker"] == ("github",)
     assert profiles["music-worker"] == ("music",)
     assert profiles["orchestrator-worker"] == ("orchestrator",)
+    assert profiles["sandbox-launcher"] == ("sandbox",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):
         assert profiles[core] == (), core
 
@@ -134,6 +137,21 @@ def test_no_docker_socket_except_the_read_only_proxy(services: dict[str, dict[st
             assert mounts == ["/var/run/docker.sock:/var/run/docker.sock:ro"]
             env = s["environment"]
             assert env["POST"] == "0" and env["EXEC"] == "0"
+        elif name == "sandbox-launcher":
+            # Phase 3: the ONE narrowly scoped launcher (app/sandbox/launcher.py builds and
+            # asserts every container config itself; token-authenticated, 3 endpoints). The
+            # socket is read-write, so everything around it is pinned: no ports, no env file,
+            # only the internal sandbox network, fail-closed socket group, seccomp read-only.
+            assert sorted(mounts) == sorted(
+                [
+                    "/var/run/docker.sock:/var/run/docker.sock",
+                    "./sandbox/seccomp.json:/app/sandbox/seccomp.json:ro",
+                ]
+            )
+            assert "ports" not in s and "env_file" not in s
+            assert s["networks"] == ["aureon-sandbox"]
+            assert s["group_add"] == ["${DOCKER_SOCKET_GID:-65534}"]
+            assert s["profiles"] == ["sandbox"]
         else:
             assert not any("docker.sock" in m for m in mounts), name
 
@@ -145,7 +163,7 @@ def test_docker_compose_config_validates(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text((ROOT / ".env.example").read_text())
     profiles = ["--profile", "imaging", "--profile", "coding", "--profile", "dhan"]
     profiles += ["--profile", "research", "--profile", "github", "--profile", "music"]
-    profiles += ["--profile", "orchestrator"]
+    profiles += ["--profile", "orchestrator", "--profile", "sandbox"]
     r = subprocess.run(
         ["docker", "compose", *profiles, "config", "-q"],
         cwd=tmp_path,
@@ -259,7 +277,8 @@ def test_orchestrator_worker_is_opt_in_and_like_the_research_worker(
     s, research = services["orchestrator-worker"], services["research-worker"]
     assert s["command"] == ["python", "-m", "app.workers.orchestrator"]
     assert s["image"] == research["image"] == "aureon-agentic:${IMAGE_TAG:-dev}"
-    assert set(s["networks"]) == {"aureon", "private-ai"}
+    # Phase 3: + the internal network it shares only with the sandbox launcher
+    assert set(s["networks"]) == {"aureon", "private-ai", "aureon-sandbox"}
     assert "ports" not in s and "volumes" not in s  # no data root, no Docker socket
     assert s["env_file"] == research["env_file"] == ".env"
     assert s["healthcheck"]["test"][-2:] == ["--max-age", "300"]

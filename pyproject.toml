@@ -30,6 +30,10 @@ dependencies = [
     # Claude, the only AI provider (docs/26-ai-providers.md). anthropic 2.x sends
     # anthropic-version 2026-10-21 and runs on httpx2. Imported only by app/ai/gateway.py.
     "anthropic>=2.4,<3",
+    # JSON Schema validation of sandbox plugin inputs/outputs (Phase 3, app/plugins/executor.py).
+    "jsonschema>=4.23,<5",
+    # Bounded regex engine for the plugin library (RE2, linear time; P2-D3).
+    "google-re2>=1.1.20240702,<2",
 ]
 
 [project.optional-dependencies]
@@ -109,4 +113,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["db: requires TEST_DATABASE_URL (isolated test database)"]
+markers = [
+    "db: requires TEST_DATABASE_URL (isolated test database)",
+    "sandbox: starts real sandbox containers (needs Docker and SANDBOX_TEST_DOCKER=1)",
+]

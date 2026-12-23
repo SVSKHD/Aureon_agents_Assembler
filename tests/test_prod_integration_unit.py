@@ -50,6 +50,11 @@ def test_mt5_adapter_and_broker_interface_have_no_order_methods() -> None:
         assert not [m for m in dir(cls) if ORDER_NAME.search(m)], cls
 
 
+# Phase 3 import validation: a static denylist of broker modules and order calls that an
+# imported plugin may not reference (app/plugins/validation.py).
+DENYLIST_FILES = frozenset({"app/plugins/validation.py"})
+
+
 def test_no_order_send_and_no_metatrader_import_anywhere() -> None:
     hits = []
     for top in ("app", "scripts", "deploy", "alembic"):
@@ -57,8 +62,11 @@ def test_no_order_send_and_no_metatrader_import_anywhere() -> None:
             if f.is_file() and f.suffix in (".py", ".sh", ".sql", ".conf", ".yml", ".yaml"):
                 text = f.read_text(errors="replace")
                 mt5_import = re.search(r"^\s*(import|from)\s+MetaTrader5", text, re.M)
+                rel = str(f.relative_to(ROOT))
+                if rel in DENYLIST_FILES and not mt5_import:
+                    continue  # names broker calls only to refuse them in imported plugins
                 if "order_send" in text or mt5_import:
-                    hits.append(str(f.relative_to(ROOT)))
+                    hits.append(rel)
     assert hits == []
 
 

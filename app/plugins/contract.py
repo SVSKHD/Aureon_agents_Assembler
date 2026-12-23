@@ -19,6 +19,7 @@ Rules enforced here (tests: tests/test_plugins_contract_unit.py):
 
 from __future__ import annotations
 
+import contextvars
 import enum
 import hashlib
 import inspect
@@ -59,6 +60,10 @@ class SideEffect(enum.StrEnum):
     artifact = "artifact"  # writes an artifact owned by the run's user (low risk)
     internal_write = "internal_write"  # writes Aureon state
     external_write = "external_write"  # acts outside Aureon (always approval)
+    # Phase 3: stops/cancels work elsewhere (e.g. orch.freefall.task.cancel). Not read-only:
+    # it needs an authorized, task-scoped target (app/runtime/policy.py) and is never
+    # retried blindly. Idempotent by nature (stopping twice = stopped).
+    stop = "stop"
 
 
 class NetworkAccess(enum.StrEnum):
@@ -81,6 +86,7 @@ class Trust(enum.StrEnum):
 class Lifecycle(enum.StrEnum):
     draft = "draft"
     validated = "validated"
+    pending_approval = "pending_approval"  # Phase 3: an ApprovalGate request is open
     approved = "approved"
     active = "active"
     disabled = "disabled"
@@ -104,7 +110,13 @@ class ExecutionMode(enum.StrEnum):
 # (with a warning event) `deprecated`.
 LIFECYCLE_MOVES: dict[Lifecycle, frozenset[Lifecycle]] = {
     Lifecycle.draft: frozenset({Lifecycle.validated, Lifecycle.revoked}),
-    Lifecycle.validated: frozenset({Lifecycle.approved, Lifecycle.draft, Lifecycle.revoked}),
+    # Phase 3: approval always goes through an ApprovalGate request (pending_approval).
+    Lifecycle.validated: frozenset(
+        {Lifecycle.pending_approval, Lifecycle.draft, Lifecycle.revoked}
+    ),
+    Lifecycle.pending_approval: frozenset(
+        {Lifecycle.approved, Lifecycle.validated, Lifecycle.revoked}
+    ),
     Lifecycle.approved: frozenset({Lifecycle.active, Lifecycle.revoked}),
     Lifecycle.active: frozenset({Lifecycle.disabled, Lifecycle.deprecated, Lifecycle.revoked}),
     Lifecycle.disabled: frozenset({Lifecycle.active, Lifecycle.deprecated, Lifecycle.revoked}),
@@ -304,6 +316,12 @@ class ErrorClass(enum.StrEnum):
     plugin_error = "plugin_error"  # final: the handler raised a PluginError
     internal_error = "internal_error"  # retryable when idempotent (unexpected exception)
     unresolved_reference = "unresolved_reference"  # final: a $ref did not resolve
+    # Phase 3
+    cancelled = "cancelled"  # final: the run or step was cancelled while executing
+    policy_violation = "policy_violation"  # final: the workload broke its execution policy
+    resource_exhausted = "resource_exhausted"  # final: memory/CPU/pids/output hard limit hit
+    isolation_unavailable = "isolation_unavailable"  # final: required isolation not present
+    integrity_error = "integrity_error"  # final: checksum/artifact verification failed
 
 
 RETRYABLE: frozenset[ErrorClass] = frozenset({ErrorClass.timeout, ErrorClass.internal_error})
@@ -346,9 +364,14 @@ class ExecutionRequest(BaseModel):
     timeout_seconds: int | None = Field(default=None, ge=1, le=900)
     attempt: int = Field(default=1, ge=1, le=10)
     parent_event_id: uuid.UUID | None = None
+    # Phase 3 (set by the graph engine; None for Phase 2 callers).
+    worker_id: str | None = Field(default=None, max_length=64)
+    fence: int | None = None  # the step lease fence this execution runs under
+    queued_at: datetime | None = None  # when the step became ready (queue duration)
+    python_only: bool = False  # the run forbids model calls (enforced at runtime)
 
 
-ExecStatus = Literal["succeeded", "failed", "timed_out", "refused"]
+ExecStatus = Literal["succeeded", "failed", "timed_out", "refused", "cancelled"]
 
 
 class ExecutionResult(BaseModel):
@@ -375,6 +398,16 @@ class ExecutionResult(BaseModel):
     replayed: bool = False  # True when the idempotency key matched a finished execution
 
 
+# Phase 3 (graph engine, additive): durable step services for the attempt a handler runs in
+# (checkpoints and the side-effect ledger, app/orchestrator/graph_runtime.py). Bound by the
+# engine around one graph step attempt; contextvars follow `asyncio.to_thread`, so the
+# handler's thread sees them. None outside graph runs.
+STEP_SERVICES: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "aureon_step_services", default=None
+)
+LEDGER_KINDS = frozenset({"artifact", "internal_write", "external_write", "stop"})
+
+
 @dataclass
 class PluginContext:
     """What a handler may see. No database session, no settings, no secrets in Phase 2."""
@@ -389,3 +422,48 @@ class PluginContext:
         self.side_effects.append(
             {"kind": kind[:40], **{k: str(v)[:200] for k, v in detail.items()}}
         )
+        # Phase 3: inside a graph step, a side effect with a ledger kind and an explicit
+        # `key` is also recorded (committed) in the idempotency ledger.
+        svc = STEP_SERVICES.get()
+        if svc is not None and kind in LEDGER_KINDS and "key" in detail:
+            svc.record(kind, str(detail["key"]), str(detail.get("target", "")))
+
+    # --- Phase 3 step services (graph runs only) ---------------------------------------------
+
+    @property
+    def last_checkpoint(self) -> dict[str, Any] | None:
+        """The state the previous attempt of this step saved with `checkpoint`, or None."""
+        svc = STEP_SERVICES.get()
+        return svc.last_checkpoint if svc is not None else None
+
+    def checkpoint(self, state: dict[str, Any]) -> int:
+        """Durably save resumable state (fenced: refused once this attempt lost its lease).
+        Returns the checkpoint sequence number."""
+        svc = STEP_SERVICES.get()
+        if svc is None:
+            raise PluginError("checkpoint_unavailable", "checkpoints need a graph step")
+        seq: int = svc.checkpoint(state)
+        return seq
+
+    def side_effect_once(
+        self,
+        name: str,
+        *,
+        kind: str,
+        perform: Callable[[], dict[str, Any]],
+        target: str = "",
+        atomic: bool = False,
+    ) -> dict[str, Any]:
+        """Perform a side effect at most once per step across attempts (ledger key = run +
+        step key + `name`). A committed effect returns its recorded result without calling
+        `perform`; an effect whose outcome is unknown raises PluginError
+        `side_effect_uncertain` (the step becomes `uncertain`). `atomic=True` declares that
+        `perform` leaves no effect unless it returns (a missing commit proves it did not
+        happen), so a dead attempt's pending entry may be taken over."""
+        svc = STEP_SERVICES.get()
+        if svc is None:
+            raise PluginError("side_effects_unavailable", "the ledger needs a graph step")
+        result: dict[str, Any] = svc.side_effect_once(
+            name, kind=kind, target=target, perform=perform, atomic=atomic
+        )
+        return result

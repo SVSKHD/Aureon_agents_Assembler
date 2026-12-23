@@ -26,6 +26,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Text,
@@ -39,11 +40,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
-LIFECYCLE_SQL = "'draft','validated','approved','active','disabled','deprecated','revoked'"
+LIFECYCLE_SQL = (
+    "'draft','validated','approved','active','disabled','deprecated','revoked','pending_approval'"
+)
 CATEGORY_SQL = (
     "'ingestion','transformation','analysis','text','reporting','research','integration','control'"
 )
-EXEC_STATUS_SQL = "'running','succeeded','failed','timed_out','refused'"
+EXEC_STATUS_SQL = "'running','succeeded','failed','timed_out','refused','cancelled'"
 
 
 class Plugin(Base):
@@ -77,7 +80,7 @@ class PluginVersion(Base):
         CheckConstraint("length(checksum) = 64", name="checksum_len"),
         CheckConstraint("determinism IN ('deterministic','nondeterministic')", name="determinism"),
         CheckConstraint(
-            "side_effect IN ('none','artifact','internal_write','external_write')",
+            "side_effect IN ('none','artifact','internal_write','external_write','stop')",
             name="side_effect",
         ),
         CheckConstraint("execution_mode IN ('inproc','worker','sandbox')", name="execution_mode"),
@@ -126,6 +129,39 @@ class PluginVersion(Base):
     lifecycle_reason: Mapped[str | None] = mapped_column(String(300))
     # Latest test evidence recorded by the registry's validation (results, not code).
     test_evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Phase 3 (migration 0045). closure_checksum: sha256 of a built-in handler's whole module
+    # closure (set once, then immutable). Sandbox plugins: the verified bundle, its dependency
+    # lockfile and the sandbox image they were validated with. policy: declared execution
+    # policy extras (network hosts, pids, tmpfs...). All immutable except approval_request_id.
+    closure_checksum: Mapped[str | None] = mapped_column(String(64))
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64))
+    lockfile_sha256: Mapped[str | None] = mapped_column(String(64))
+    sandbox_image: Mapped[str | None] = mapped_column(String(200))
+    policy: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    approval_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+
+
+class PluginArtifact(Base):
+    """An immutable, content-addressed bundle of a sandbox plugin (files + manifest +
+    lockfile). Never imported by the platform: only the sandbox supervisor loads it, inside
+    the sandbox container (docs/platform/PHASE_3_SANDBOX_ARCHITECTURE.md)."""
+
+    __tablename__ = "artifacts"
+    __table_args__ = (
+        CheckConstraint("length(sha256) = 64", name="sha_len"),
+        CheckConstraint("kind IN ('bundle')", name="kind"),
+        CheckConstraint("size_bytes BETWEEN 1 AND 2097152", name="size"),
+        CheckConstraint("octet_length(content) = size_bytes", name="size_matches"),
+        {"schema": "plugins"},
+    )
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), server_default=text("'bundle'"))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class PluginExecution(Base):
@@ -143,6 +179,20 @@ class PluginExecution(Base):
         Index("ix_plugin_executions_run", "run_id"),
         Index("ix_plugin_executions_plugin_started", "plugin_id", "started_at"),
         Index("ix_plugin_executions_workflow", "workflow_id", "workflow_version"),
+        # Retention (revision 0049): the batched cleanup never scans the whole table.
+        Index(
+            "ix_plugin_executions_finished",
+            "finished_at",
+            postgresql_where=text("finished_at IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "isolation IS NULL OR isolation IN ('inproc','runc_hardened','runsc')",
+            name="isolation",
+        ),
+        CheckConstraint(
+            "resource_source IS NULL OR resource_source IN ('rusage','cgroup','unknown')",
+            name="resource_source",
+        ),
         {"schema": "plugins"},
     )
 
@@ -183,3 +233,16 @@ class PluginExecution(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
+    # Phase 3 (migration 0045). Measurements that were not taken stay NULL (shown "unknown").
+    isolation: Mapped[str | None] = mapped_column(String(16))  # inproc|runc_hardened|runsc
+    worker_id: Mapped[str | None] = mapped_column(String(64))
+    sandbox_id: Mapped[str | None] = mapped_column(String(80))
+    fence: Mapped[int | None] = mapped_column(BigInteger)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    queue_ms: Mapped[int | None] = mapped_column(Integer)
+    cpu_ms: Mapped[int | None] = mapped_column(Integer)
+    peak_memory_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    resource_source: Mapped[str | None] = mapped_column(String(16))  # rusage|cgroup|unknown
+    policy_digest: Mapped[str | None] = mapped_column(String(64))
+    policy_violations: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64))

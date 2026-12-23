@@ -26,14 +26,14 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 TASK_STATUS_SQL = "'queued','running','awaiting_approval','succeeded','failed','cancelled'"
 STEP_STATUS_SQL = (
-    "'pending','awaiting_approval','running','succeeded','failed','skipped','cancelled'"
+    "'pending','awaiting_approval','running','succeeded','failed','skipped','cancelled','uncertain'"
 )
 
 
@@ -43,11 +43,21 @@ class OrchTask(Base):
         CheckConstraint(f"status IN ({TASK_STATUS_SQL})", name="status"),
         CheckConstraint("trigger IN ('now','at')", name="trigger"),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="title_len"),
+        CheckConstraint("engine IN ('sequential','graph')", name="engine"),
+        CheckConstraint(
+            "max_parallel IS NULL OR max_parallel BETWEEN 1 AND 16", name="max_parallel"
+        ),
         UniqueConstraint("owner_user_id", "idempotency_key", name="uq_orch_tasks_owner_idem"),
         Index("ix_orch_tasks_due", "status", "paused", "next_run_at"),
         Index("ix_orch_tasks_owner_created", "owner_user_id", "created_at"),
         Index("ix_orch_tasks_correlation", "correlation_id"),
         Index("ix_orch_tasks_workflow", "workflow_id", "workflow_version"),
+        # Retention (revision 0049): finished runs only.
+        Index(
+            "ix_orch_tasks_finished",
+            "finished_at",
+            postgresql_where=text("status IN ('succeeded','failed','cancelled')"),
+        ),
         {"schema": "orch"},
     )
 
@@ -78,13 +88,44 @@ class OrchTask(Base):
     workflow_id: Mapped[str | None] = mapped_column(String(100))
     workflow_version: Mapped[int | None] = mapped_column(Integer)
     correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # Phase 3 (migration 0045). `graph` tasks run by dependencies with step leases
+    # (app/orchestrator/graph_store.py); `sequential` is the Phase 1/2 engine, unchanged.
+    engine: Mapped[str] = mapped_column(String(12), server_default=text("'sequential'"))
+    max_parallel: Mapped[int | None] = mapped_column(SmallInteger)
+    budget: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    budget_used: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Runtime-enforced: no model call may happen while a step of this run executes.
+    python_only: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    plan_sha256: Mapped[str | None] = mapped_column(String(64))
+    cancel_reason: Mapped[str | None] = mapped_column(String(64))
 
 
 class OrchStep(Base):
     __tablename__ = "task_steps"
     __table_args__ = (
         CheckConstraint(f"status IN ({STEP_STATUS_SQL})", name="status"),
-        CheckConstraint("max_attempts BETWEEN 1 AND 5", name="max_attempts"),
+        CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
+        CheckConstraint(
+            "trigger_rule IN ('all_success','none_failed','all_done')", name="trigger_rule"
+        ),
+        CheckConstraint("on_failure IN ('fail_run','continue')", name="on_failure"),
+        CheckConstraint("(parent_step_id IS NULL) = (iteration_index IS NULL)", name="iteration"),
+        Index(
+            "uq_orch_task_steps_key",
+            "task_id",
+            "step_key",
+            unique=True,
+            postgresql_where=text("step_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_orch_task_steps_ready",
+            "status",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index(
+            "ix_orch_task_steps_lease", "locked_until", postgresql_where=text("status = 'running'")
+        ),
         CheckConstraint("timeout_seconds BETWEEN 1 AND 900", name="timeout"),
         UniqueConstraint("task_id", "ordinal", name="uq_orch_task_ordinal"),
         Index("ix_orch_task_steps_task", "task_id"),
@@ -117,6 +158,68 @@ class OrchStep(Base):
     # Phase 2: the exact plugin version a plugin step runs (pinned at task creation).
     plugin_id: Mapped[str | None] = mapped_column(String(100))
     plugin_version: Mapped[str | None] = mapped_column(String(32))
+    # Phase 3 graph execution (migration 0045; docs/platform/PHASE_3_WORKFLOW_ENGINE.md).
+    step_key: Mapped[str | None] = mapped_column(String(64))
+    depends_on: Mapped[list[str]] = mapped_column(ARRAY(String(64)), server_default=text("'{}'"))
+    trigger_rule: Mapped[str] = mapped_column(String(16), server_default=text("'all_success'"))
+    condition: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    on_failure: Mapped[str] = mapped_column(String(16), server_default=text("'fail_run'"))
+    foreach: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    parent_step_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    iteration_index: Mapped[int | None] = mapped_column(Integer)
+    # Step lease. `fence` increments on every claim; a result is accepted only with the
+    # fence it was claimed under (late results of an expired lease are discarded).
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fence: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checkpoint: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    checkpoint_seq: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    checkpoint_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    input_digest: Mapped[str | None] = mapped_column(String(64))
+    skip_reason: Mapped[str | None] = mapped_column(String(32))
+    max_backoff_seconds: Mapped[int | None] = mapped_column(Integer)
+
+
+class OrchSideEffect(Base):
+    """The idempotency ledger for side effects (Phase 3). One row per idempotency key: a
+    retried step that finds `committed` reuses the recorded result instead of acting again;
+    `uncertain` means the effect may have happened and needs reconciliation. No DELETE grant."""
+
+    __tablename__ = "side_effects"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_side_effects_idempotency_key"),
+        CheckConstraint(
+            "kind IN ('artifact','internal_write','external_write','stop')", name="kind"
+        ),
+        CheckConstraint(
+            "status IN ('pending','committed','uncertain','reconciled_done',"
+            "'reconciled_not_done','aborted')",
+            name="status",
+        ),
+        Index("ix_orch_side_effects_task", "task_id"),
+        Index("ix_orch_side_effects_execution", "execution_id"),
+        {"schema": "orch"},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orch.tasks.id", ondelete="SET NULL")
+    )
+    step_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    plugin_id: Mapped[str | None] = mapped_column(String(100))
+    plugin_version: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    target: Mapped[str] = mapped_column(String(300), server_default=text("''"))
+    status: Mapped[str] = mapped_column(String(24), server_default=text("'pending'"))
+    fence: Mapped[int | None] = mapped_column(BigInteger)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class OrchEvent(Base):
@@ -174,6 +277,7 @@ class OrchWorkflowVersion(Base):
         UniqueConstraint("workflow_id", "version", name="uq_orch_workflow_versions"),
         CheckConstraint("version >= 1", name="version_positive"),
         CheckConstraint("length(sha256) = 64", name="sha_len"),
+        CheckConstraint("schema_version IN (1, 2)", name="schema_version"),
         {"schema": "orch"},
     )
 
@@ -182,5 +286,10 @@ class OrchWorkflowVersion(Base):
     version: Mapped[int] = mapped_column(Integer)
     definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
     sha256: Mapped[str] = mapped_column(String(64))
+    # Phase 3: 1 = Phase 2 sequential definition, 2 = graph definition (app/workflows).
+    # `plan` is the compiled, validated graph; plan_sha256 pins it.
+    schema_version: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    plan_sha256: Mapped[str | None] = mapped_column(String(64))
     created_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
