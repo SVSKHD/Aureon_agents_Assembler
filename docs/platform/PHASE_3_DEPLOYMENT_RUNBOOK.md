@@ -74,29 +74,31 @@ Not part of the default deploy.
 
 1. **Frontend:** revert the merge commit on `dev02`; the poller redeploys it.
 2. **Backend code:** revert the merge on `main`. If the build is broken, retag `aureon-agentic:rollback-phase3` and `docker compose up -d`.
-3. **Database:** `docker compose run --rm migrate alembic downgrade 0044`. The downgrade maps the new enum values back:
-   - `pending_approval` → `validated`;
-   - `stop` → `external_write`;
-   - `uncertain` / `cancelled` → `failed`;
-   - `max_attempts` > 5 → 5.
-
-   It drops the Phase 3 tables. **This deletes the side-effect ledger, control requests and artifacts**, so export them first if any graph run happened.
+3. **Database:** `docker compose run --rm migrate alembic downgrade 0044`. Run it with an image that contains the F-2 fix (PR #92 or later); the code deployed at `e3d7edf` lacks it.
+   - **Before you run it:** every graph run must be finished. Cancel unfinished graph runs, or let them finish. Otherwise the downgrade refuses: the Phase 2 engine cannot run them.
+   - **Enum mapping (unchanged):**
+     - `pending_approval` → `validated`;
+     - `stop` → `external_write`;
+     - `uncertain` / `cancelled` → `failed`;
+     - `max_attempts` > 5 → 5.
+   - **What is kept (F-2):** before it drops anything, the downgrade copies all Phase 3 data into the private schema `aureon_rollback_kept`. That schema is owned by the migrator, has no grants, and the app cannot see it. It holds:
+     - graph workflow versions: `schema_version`, `plan`, `plan_sha256`;
+     - graph run and step metadata, plus the original step statuses;
+     - plugin version definition columns;
+     - execution resource records;
+     - the side-effect ledger and artifacts;
+     - control and lifecycle requests.
+   - **Re-upgrade** (`alembic upgrade head`) restores all of it for rows that did not change while the database was downgraded:
+     - immutable workflow and plugin versions are matched by id, checksum and definition digest, and are then immutable again;
+     - runs and executions are restored only if their status and timestamp are unchanged.
+   - **Leftovers:** rows that changed meanwhile stay in `aureon_rollback_kept`, and the migration log warns `... were not restored; they stay there for review`. Rows deleted meanwhile are dropped from the kept copy.
+   - **Second downgrade:** refused while leftovers remain. Review them, then `DROP TABLE aureon_rollback_kept.<table>` as the migrator.
+   - **Tested:** `tests/test_migrations_rollback_keep_db.py` (populated database, immutable versions, Phase 2 activity while downgraded).
 4. **Last resort:** restore the pre-deploy dump, as in the Phase 1/2 procedure.
 
-   **After a downgrade and a later re-upgrade (tested 2026-12-23 on the rehearsal copy):**
-   0045's downgrade drops `orch.workflow_versions.schema_version`, `plan` and `plan_sha256`.
-   On re-upgrade, existing v2 versions read as `schema_version = 1` with no plan, and starting
-   them fails (`plan_missing`, or a v1 validation error). The rows are immutable (trigger
-   `workflow_versions_immutable`), so repair them as the database superuser:
-
-   1. In the API container, recompile each affected version with `workflows.compile_v2(db,
-      WorkflowDefinitionV2.model_validate(definition), settings=...)`, where `definition->>
-      'schema_version' = '2'` and `plan IS NULL`. Emit one `UPDATE ... SET schema_version = 2,
-      plan = '<plan json>'::jsonb, plan_sha256 = '<sha>' WHERE workflow_id = ... AND version =
-      ...` per row.
-   2. Apply the updates as `spasta`, in one transaction:
-      `BEGIN; ALTER TABLE orch.workflow_versions DISABLE TRIGGER workflow_versions_immutable;
-      <updates>; ALTER TABLE orch.workflow_versions ENABLE TRIGGER workflow_versions_immutable; COMMIT;`
+   **Only after a downgrade made with the old 0045 (code at `e3d7edf`, before PR #92):** v2 versions come back with no plan (`plan_missing`). Repair them as the database superuser:
+   1. In the API container, recompile each affected version with `workflows.compile_v2(db, WorkflowDefinitionV2.model_validate(definition), settings=...)`, where `definition->>'schema_version' = '2'` and `plan IS NULL`. Emit one `UPDATE ... SET schema_version = 2, plan = '<plan json>'::jsonb, plan_sha256 = '<sha>' WHERE workflow_id = ... AND version = ...` per row.
+   2. Apply the updates as `spasta`, in one transaction: `BEGIN; ALTER TABLE orch.workflow_versions DISABLE TRIGGER workflow_versions_immutable; <updates>; ALTER TABLE orch.workflow_versions ENABLE TRIGGER workflow_versions_immutable; COMMIT;`
    3. Start one run per repaired workflow to confirm.
 5. **Sandbox only:** remove `sandbox` from `COMPOSE_PROFILES`, set `SANDBOX_ENABLED=false`, then `docker compose up -d`.
 
