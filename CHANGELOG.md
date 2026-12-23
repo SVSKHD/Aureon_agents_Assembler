@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased: Fitness (API, Fitness Agent)
+
+- New module [docs/49](docs/49-fitness.md), `/api/v1/fitness`: custom exercises, favourites,
+  routines and starter templates (PPL, upper/lower; catalogue exercises only), programs with
+  deterministic schedule generation (Monday = 0, rest days included), the schedule (the app links
+  its Calendar / Todo / Reminder entries), sessions (pause / resume / complete / abandon, one
+  unfinished per user), sets (idempotent on `client_id`), the active workout and its app state
+  (versioned, 256 KiB), records from completed non-warm-up sets (never an estimated 1RM), stats
+  from real rows only, body measurements, `/changes` with tombstones, a rate-limited audited
+  export and an audited delete-all. Every row is owner-scoped: 404 for others, admins included.
+- Fitness Agent, `/api/v1/fitness/ai`: six optional workflows (program builder, session and
+  weekly review, substitution, progression, voice fallback) through the Claude gateway, gated by
+  `FITNESS_AI_ENABLED` (default off), per-user consent and per-workflow switches before any model
+  call; strict, grounded outputs; no medical, diet or rehab advice; every call recorded in
+  `fitness.ai_invocations` (never content). Registered as agent `fitness` (heartbeat, admin pause,
+  orchestrator manifest). New budget `fitness` in `AI_AGENT_BUDGETS_USD`, default 0 (refused).
+- Bundled catalogue metadata from free-exercise-db (Unlicense, data only; images excluded because
+  their copyright is uncertain): `app/fitness/data/` with a provenance note.
+- Migration **0040**: schema `fitness` (12 tables, composite FK sets → sessions, one unfinished
+  session per user), `ai.usage` budget check accepts `fitness`, grants as in 0038. Downgrade
+  refuses while any fitness row exists. `deploy/sql/roles.sql` lists `fitness`: re-run it after
+  migrating.
+
 ## Unreleased: AI workspace (providers, Compare, cancel, fork, artifacts, transcription)
 
 - **Owner decision 2026-12-22:** Gemini and OpenAI are text-only chat providers beside Claude
