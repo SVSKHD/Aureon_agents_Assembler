@@ -26,6 +26,13 @@ from app.models.devops import (
     ServiceSnapshot,
 )
 from app.models.finance import FinanceAttachment, FinanceIdentity, FinanceTombstone
+from app.models.fitness import (
+    FitnessAiInvocation,
+    FitnessAiPreferences,
+    FitnessExercise,
+    FitnessSession,
+    FitnessSet,
+)
 from app.models.github import (
     GitHubConnection,
     GitHubIssueLink,
@@ -67,6 +74,11 @@ __all__ = [
     "FinanceAttachment",
     "FinanceIdentity",
     "FinanceTombstone",
+    "FitnessAiInvocation",
+    "FitnessAiPreferences",
+    "FitnessExercise",
+    "FitnessSession",
+    "FitnessSet",
     "GeneratedAsset",
     "GitHubConnection",
     "GitHubIssueLink",

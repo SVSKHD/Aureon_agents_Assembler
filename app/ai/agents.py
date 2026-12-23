@@ -22,6 +22,7 @@ BUDGET_OF: dict[str, str] = {
     "voice": "chat",
     "assist": "chat",
     "research": "investments",
+    "fitness": "fitness",  # the Fitness Agent, docs/49-fitness.md
 }
 
 _COMMON = (

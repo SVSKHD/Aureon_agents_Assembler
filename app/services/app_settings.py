@@ -152,7 +152,7 @@ REGISTRY: dict[str, Spec] = {
             "ai",
             "json_object",
             'Monthly caps per budget (USD): {"investments": 40, "business": 30, "chat": 20, '
-            '"reserve": 10}',
+            '"reserve": 10, "kratos": 0, "fitness": 0} (0 = refused until set)',
         ),
         _s(
             "AI_MODEL_PRICES",
@@ -160,6 +160,21 @@ REGISTRY: dict[str, Spec] = {
             "json_object",
             'Extra or override prices, USD per million tokens: {"<model>": {"input": .., '
             '"output": .., "cache_read": ..}} (a model without a price is never called)',
+        ),
+        # Fitness Agent (docs/49-fitness.md); per-user consent and switches live in
+        # fitness.ai_preferences, not here.
+        _s(
+            "FITNESS_AI_ENABLED",
+            "ai",
+            "bool",
+            "Fitness Agent: enabled (each person must also consent and turn on each workflow)",
+        ),
+        _s("FITNESS_AI_MODEL", "ai", "str", "Fitness Agent model (blank = AI_MODEL_FAST)"),
+        _s(
+            "FITNESS_AI_REQUESTS_PER_MINUTE",
+            "ai",
+            "int",
+            "Fitness Agent requests per user per minute",
         ),
         _s("AI_MAX_STEPS", "ai", "int", "Tool steps per answer (max model calls per turn)"),
         _s("AI_TRADE_MAX_LOSS_INR", "ai", "decimal", "propose_trade: max loss per trade (INR)"),

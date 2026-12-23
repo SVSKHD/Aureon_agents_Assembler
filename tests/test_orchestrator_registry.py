@@ -40,6 +40,7 @@ REQUIRED_AGENTS = {
     "browser",
     "social-media",
     "aquakart",
+    "fitness",
 }
 
 

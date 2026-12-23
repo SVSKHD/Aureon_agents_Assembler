@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from redis.asyncio import Redis
 
-from app.agents.registry import CLAUDE, AgentRegistry, Heartbeat
+from app.agents.registry import CLAUDE, FITNESS, AgentRegistry, Heartbeat
 from app.agents.trading.dhan import build_dhan_adapter
 from app.agents.trading.mt5 import build_mt5_adapter
 from app.ai import providers as ai_providers
@@ -32,6 +32,7 @@ from app.core.middleware import (
 )
 from app.core.prod_checks import assert_production_ready
 from app.db.session import build_engine, build_sessionmaker
+from app.fitness.agent import WORKFLOWS as FITNESS_WORKFLOWS
 from app.integrations.claude_cli import ClaudeCLI
 from app.integrations.github import build_github_client
 from app.orchestrator.freefall.client import FreefallClient, identity_minter
@@ -140,6 +141,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             registry, CLAUDE, settings.AGENT_HEARTBEAT_SECONDS, claude_state, claude_paused
         )
         heartbeat.start()  # registers in the background; a DB outage doesn't block startup
+
+        def fitness_state() -> tuple[str, dict[str, object]]:
+            # Server-wide switches only: never a user, a workflow input or a result.
+            s: Settings = app.state.settings
+            return (
+                "idle",
+                {
+                    "enabled": s.FITNESS_AI_ENABLED,
+                    "model": s.fitness_model or None,
+                    "workflows": list(FITNESS_WORKFLOWS),
+                },
+            )
+
+        def fitness_paused(paused: bool) -> None:
+            app.state.agent_paused[FITNESS.id] = paused
+
+        fitness_heartbeat = Heartbeat(
+            registry, FITNESS, settings.AGENT_HEARTBEAT_SECONDS, fitness_state, fitness_paused
+        )
+        fitness_heartbeat.start()
         # Incidents (docs/21-self-repair.md): captured exceptions are written in the
         # background, and Docker health is probed here (only the API reaches the proxy).
         flusher = incidents.start_exception_flusher(app.state.sessionmaker, settings, "api")
@@ -177,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await incidents.stop_exception_flusher(flusher)
             await live_hub.stop_hub(app)  # closes live WebSockets (docs/38)
             await heartbeat.stop()
+            await fitness_heartbeat.stop()
             await app.state.review_runner.aclose()
             # The current clients: a settings change may have replaced the startup ones.
             await app_settings_runtime.close_clients(app)

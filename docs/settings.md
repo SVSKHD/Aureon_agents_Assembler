@@ -21,6 +21,7 @@ Only the keys in `REGISTRY` (`app/services/app_settings.py`) can be set. Keys ma
 | Gemini, OpenAI | `GEMINI_API_KEY`, `OPENAI_API_KEY` (secrets, re-auth): text-only chat providers since 2026-12-22; their prices only in `AI_MODEL_PRICES` ([26](26-ai-providers.md)). `AI_MODEL_FAST` (correction / extraction) |
 | Transcription | `WHISPER_URL` (re-auth; internal hosts only), `WHISPER_MODEL` ([44](44-voice-sound-interfaces.md)) |
 | AI         | `AI_DEFAULT_EXTERNAL_PROVIDER`, `AI_EXTERNAL_FALLBACK_PROVIDERS` ([30](30-external-first-ai.md)), `AI_EXTERNAL_DAILY_LIMIT_USD`, `AI_EXTERNAL_MAX_OUTPUT_TOKENS`, `AI_EXTERNAL_MAX_RETRIES`, `AI_EXTERNAL_REQUESTS_PER_MINUTE` |
+| Fitness    | `FITNESS_AI_ENABLED` (default off), `FITNESS_AI_MODEL` (blank = `AI_MODEL_FAST`), `FITNESS_AI_REQUESTS_PER_MINUTE`; the Fitness Agent's cap is `"fitness"` in `AI_AGENT_BUDGETS_USD` (default 0 = refused). `.env` only: `FITNESS_ACTIVE_STATE_MAX_BYTES`, `FITNESS_CHANGES_MAX_ROWS`, `FITNESS_EXPORT_PER_HOUR` ([49](49-fitness.md#settings)) |
 | Discord    | `DISCORD_WEBHOOK_URL` (secret, re-auth) |
 | MT5        | `MT5_INGEST_TOKEN` (secret, re-auth), `MT5_RECORDS_TOKEN` (secret, re-auth), `MT5_RECORDS_MAX_BATCH`, `MT5_RECORDS_RATE_PER_MINUTE`, `MT5_RECORDS_RETENTION_DAYS` ([36](36-mt5-records.md#7-settings)) |
 
