@@ -38,7 +38,16 @@ from app.plugins.library.types import CAPABILITIES, MAX_CELL_CHARS, Table
 
 FIX = Path(__file__).parent / "fixtures" / "plugins"
 ROOT = Path(__file__).resolve().parents[1]
-SPECS = {s.plugin_id: s for s in builtin_plugins()}
+# The Phase 2 1.0.0 versions. Phase 3 bumps (bounded regex 1.1.0, Freefall stop 1.1.0) are
+# covered by tests/test_policy_regex_bounded.py and tests/test_policy_stop_scope_db.py.
+SPECS = {s.plugin_id: s for s in builtin_plugins() if s.version == "1.0.0"}
+PHASE3_BUMPS = {
+    "text.regex.match@1.1.0",
+    "text.extract.fields@1.1.0",
+    "data.table.filter@1.1.0",
+    "data.table.validate@1.1.0",
+    "orch.freefall.task.cancel@1.1.0",
+}
 INPROC = sorted(pid for pid, s in SPECS.items() if s.handler is not None)
 
 
@@ -254,7 +263,7 @@ def test_builtin_ids_unique_and_deterministic() -> None:
     b = [s.ref for s in builtin_plugins()]
     assert a == b
     assert len(a) == len(set(a))
-    assert all(r.endswith("@1.0.0") for r in a)
+    assert {r for r in a if not r.endswith("@1.0.0")} == PHASE3_BUMPS
 
 
 def test_every_inproc_plugin_has_a_sample() -> None:
@@ -284,7 +293,7 @@ def test_contract_valid(pid: str) -> None:
 @pytest.mark.parametrize("pid", sorted(SPECS))
 def test_checksum_stable(pid: str) -> None:
     s = SPECS[pid]
-    again = {x.plugin_id: x for x in builtin_plugins()}[pid]
+    again = {x.plugin_id: x for x in builtin_plugins() if x.version == s.version}[pid]
     assert source_checksum(s) == source_checksum(s) == source_checksum(again)
 
 
