@@ -17,7 +17,7 @@ max_parallel, ORCH_GRAPH_MAX_PARALLEL, the per-user cap and this worker's capaci
 them concurrently, each with a heartbeat that renews its step lease and watches for
 cancellation. In `main()` graph steps run in a pool, so a long step never blocks other claims.
 SIGTERM stops claiming, lets running steps finish for ORCH_GRAPH_SHUTDOWN_GRACE_SECONDS
-(environment, default 20), then cancels the rest and releases their leases (`lease_released`).
+(Settings, default 20), then cancels the rest and releases their leases (`lease_released`).
 
 The worker holds no secrets of its own. Freefall calls use a token minted per call for the
 task's owner (docs/43). Without FREEFALL_BASE_URL and a signing key, Freefall steps fail with
@@ -31,6 +31,7 @@ import contextlib
 import os
 import signal
 import socket
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import httpx
@@ -41,12 +42,13 @@ from app.core.config import Settings
 from app.core.heartbeat import touch_heartbeat_file
 from app.core.logging import configure_logging, get_logger
 from app.db.session import build_engine, build_sessionmaker
-from app.orchestrator import graph_store, task_store
+from app.orchestrator import graph_store, policy_hooks, task_store
 from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import Identity, build_identity
 from app.orchestrator.task_runner import run_action, run_graph_step
 from app.plugins import catalogue as plugin_catalogue
 from app.plugins import registry as plugin_registry
+from app.plugins.registry import RunningAction
 from app.services import app_settings
 from app.services.approvals import ApprovalGate
 
@@ -57,11 +59,9 @@ def _worker_id() -> str:
     return f"{socket.gethostname()[:32]}:{os.getpid()}"[:64]
 
 
-def _shutdown_grace() -> float:
-    try:
-        return max(0.0, min(float(os.environ.get("ORCH_GRAPH_SHUTDOWN_GRACE_SECONDS", "20")), 600))
-    except ValueError:
-        return 20.0
+def _shutdown_grace(settings: Settings) -> float:
+    """Seconds running graph steps get to finish on SIGTERM (Settings, default 20, 0..600)."""
+    return float(settings.ORCH_GRAPH_SHUTDOWN_GRACE_SECONDS)
 
 
 async def run_graph_claim(
@@ -75,9 +75,10 @@ async def run_graph_claim(
     Returns whether the result was accepted. `cancel` lets the owner (shutdown) stop it."""
     cancelled = cancel or asyncio.Event()
     lost = False
+    revocation: RunningAction = "none"
 
     async def heartbeat() -> None:
-        nonlocal lost
+        nonlocal lost, revocation
         poll = max(0.5, min(2.0, float(settings.ORCH_STEP_HEARTBEAT_SECONDS)))
         loop = asyncio.get_running_loop()
         next_renew = loop.time() + settings.ORCH_STEP_HEARTBEAT_SECONDS
@@ -97,6 +98,17 @@ async def run_graph_claim(
                         if r.cancel_requested:
                             cancelled.set()
                             return
+                        # Revocation (registry.RevocationStatus): a security revocation of a
+                        # sandbox execution is cancelled now (Hooks.cancelled kills the
+                        # container); anything else finishes and is flagged.
+                        action = await policy_hooks.heartbeat_action(db, claim)
+                        if action == "cancel_at_heartbeat":
+                            revocation = action
+                            log.warning("orch_step_revoked", step_id=str(claim.step_id))
+                            cancelled.set()
+                            return
+                        if action == "finish_flagged":
+                            revocation = action
                     elif await graph_store.cancel_requested(db, claim.task_id):
                         cancelled.set()
                         return
@@ -110,7 +122,26 @@ async def run_graph_claim(
         hb.cancel()
         with contextlib.suppress(BaseException):
             await hb
-    if cancel is not None and cancel.is_set() and not lost and not outcome.ok:
+    if revocation == "none":
+        # Revoked after the last heartbeat but before the step finished: it ran to the end.
+        async with sm() as db:
+            if await policy_hooks.heartbeat_action(db, claim) != "none":
+                revocation = "finish_flagged"
+    if revocation == "cancel_at_heartbeat":
+        outcome = replace(
+            outcome, ok=False, output=None, cancelled=False, error_code="plugin_revoked"
+        )
+    elif revocation == "finish_flagged":
+        async with sm() as db:
+            await policy_hooks.flag_revoked(db, outcome.execution_id)
+            await db.commit()
+    if (
+        revocation != "cancel_at_heartbeat"
+        and cancel is not None
+        and cancel.is_set()
+        and not lost
+        and not outcome.ok
+    ):
         # Shutdown: give the step back instead of counting the abandoned attempt.
         async with sm() as db:
             await graph_store.release_lease(db, claim, settings=settings)
@@ -319,7 +350,7 @@ async def main() -> int:
                 )
                 waiter.cancel()
         log.info("orch_worker_draining", worker_id=worker_id, inflight=len(pool.inflight))
-        await pool.drain(_shutdown_grace())
+        await pool.drain(_shutdown_grace(settings))
     await engine.dispose()
     await redis.aclose()
     log.info("orch_worker_stopped", worker_id=worker_id)

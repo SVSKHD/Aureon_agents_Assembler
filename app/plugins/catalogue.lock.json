@@ -2,7 +2,7 @@
  "format": "aureon.plugin-closure-lock.v1",
  "plugins": {
   "analysis.compare.numeric@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -10,7 +10,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -20,7 +20,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.outliers@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -28,7 +28,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -38,7 +38,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.percent@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -46,7 +46,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -56,7 +56,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.rank@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -64,7 +64,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -74,7 +74,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.score.weighted@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -82,7 +82,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -92,7 +92,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.stats.summary@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -100,7 +100,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -110,7 +110,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.threshold@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -118,7 +118,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -128,7 +128,7 @@
    "root": "app.plugins.library.analysis"
   },
   "analysis.timeseries.resample@1.0.0": {
-   "closure_checksum": "24b437e5493223ac6d4204326a51da7f3f7007f751dc795fcf700efdcdbec6c6",
+   "closure_checksum": "2a92961aef93b9f6ee522a03cbe5c2f147782f3f247937ec76ce7ac06e86540e",
    "distributions": {
     "numpy": "2.5.5",
     "pydantic": "2.14.4"
@@ -136,7 +136,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.analysis": "3d65d3d7433fe6ef3f81edf7f7d651680a31d2dd5055b3d5c0a7e685bed96052",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -146,7 +146,7 @@
    "root": "app.plugins.library.analysis"
   },
   "data.csv.parse@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -154,7 +154,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -164,7 +164,7 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.datetime.normalize@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -172,7 +172,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -182,7 +182,7 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.excel.parse@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -190,7 +190,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -200,7 +200,7 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.json.parse@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -208,7 +208,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -218,14 +218,14 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.table.aggregate@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -235,14 +235,14 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.dedupe@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -252,7 +252,7 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.detect_types@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -260,7 +260,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -270,14 +270,14 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.table.filter@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -287,7 +287,7 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.filter@1.1.0": {
-   "closure_checksum": "b1ea6eff00d7d85fa75b09e8e9363efeefddc078ec760b23f6017088cbc50940",
+   "closure_checksum": "b05bbd00a3dba4b16725ce2a7e7fac5f6774108d4ca7c061e3ae07e2e23c3b28",
    "distributions": {
     "google-re2": "1.1.20261208",
     "openpyxl": "3.1.5",
@@ -296,7 +296,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.bounded": "28f8d5982d0461145831a2ccca38bd9614ee26cf0397dd3129f7d4c32c099639",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -310,7 +310,7 @@
    "root": "app.plugins.library.bounded"
   },
   "data.table.inspect@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -318,7 +318,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -328,14 +328,14 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.table.join@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -345,7 +345,7 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.map_columns@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -353,7 +353,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -363,14 +363,14 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.table.missing@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -380,14 +380,14 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.sort@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -397,14 +397,14 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.transform@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -414,7 +414,7 @@
    "root": "app.plugins.library.transform"
   },
   "data.table.validate@1.0.0": {
-   "closure_checksum": "471a07e4117e9141d0e167a7acbf1b901666a37e17e04524264b677abcf4faa1",
+   "closure_checksum": "06c61d726eabd084cd1a491144978ce0a496ce41f769df0056cd34b419de1034",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4"
@@ -422,7 +422,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -432,7 +432,7 @@
    "root": "app.plugins.library.ingestion"
   },
   "data.table.validate@1.1.0": {
-   "closure_checksum": "b1ea6eff00d7d85fa75b09e8e9363efeefddc078ec760b23f6017088cbc50940",
+   "closure_checksum": "b05bbd00a3dba4b16725ce2a7e7fac5f6774108d4ca7c061e3ae07e2e23c3b28",
    "distributions": {
     "google-re2": "1.1.20261208",
     "openpyxl": "3.1.5",
@@ -441,7 +441,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.bounded": "28f8d5982d0461145831a2ccca38bd9614ee26cf0397dd3129f7d4c32c099639",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -455,14 +455,14 @@
    "root": "app.plugins.library.bounded"
   },
   "data.units.normalize@1.0.0": {
-   "closure_checksum": "5ff9a14974433ef011ac7fb6df58837cc652bdde02b18365928d8a29ef42c0d1",
+   "closure_checksum": "1e79d30ea6a9e676ff67f75804853af602b454e29faf9bdb8efc6d0a41923dd6",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.transform": "bbd4d18122a2081b72577b35a49be5df26472a6b49b593fc88e7b7db19e5aa4b",
@@ -472,7 +472,7 @@
    "root": "app.plugins.library.transform"
   },
   "document.spreadsheet.text@1.0.0": {
-   "closure_checksum": "687d91754ceef89b8839c8fc5715c3e3344a5370f571c25d5aa04582306506d4",
+   "closure_checksum": "a85e8e2c670c48cb8eef6737fc7414353ff16ef82accd333bb054c28cbfa55b7",
    "distributions": {
     "openpyxl": "3.1.5",
     "pydantic": "2.14.4",
@@ -481,11 +481,11 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.core": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.core.config": "93515abf952a7137d3b40b3b59d37681a20d51dc11ade533d60f39b8b9b2ba0e",
+    "app.core.config": "a3fc1a9cab16f2f10d0b54e5964f20347e45404443f61877ef4cec4f59736c48",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.documents": "13e6b36045cb8af904b558abb263b398a127970c09401f67e01abe49dad03603",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.ingestion": "ec3be434285223009c16ae23506e6f185abd239cc7b22943c18553f87a703140",
@@ -497,14 +497,14 @@
    "root": "app.plugins.adapters.documents"
   },
   "report.artifact.draft@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -514,14 +514,14 @@
    "root": "app.plugins.library.reporting"
   },
   "report.chart.data@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -531,14 +531,14 @@
    "root": "app.plugins.library.reporting"
   },
   "report.csv.export@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -548,14 +548,14 @@
    "root": "app.plugins.library.reporting"
   },
   "report.excel.export@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -565,14 +565,14 @@
    "root": "app.plugins.library.reporting"
   },
   "report.json.result@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -582,14 +582,14 @@
    "root": "app.plugins.library.reporting"
   },
   "report.table.summary@1.0.0": {
-   "closure_checksum": "d3af157d6826191bfe44716706e01e60f03f89b5beb454f71acb90656a00e013",
+   "closure_checksum": "c506e617a21e99230359273e33b302e2a8d16fe9d70192d9e5c445a5a0e64549",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.reporting": "4575153c675ef3276024c38dee0ed89c05fa92dcd6ba3d1a4a164e2be450eb12",
@@ -599,7 +599,7 @@
    "root": "app.plugins.library.reporting"
   },
   "research.indicators.compute@1.0.0": {
-   "closure_checksum": "16d305a2716ffc1645eb4d05e4cda2200a6dd096ac94caa038cd2c8acbc91c24",
+   "closure_checksum": "5f11505088674e329959f0ef0b5b62ea861e2c59e3265c2950728860a33897fe",
    "distributions": {
     "numpy": "2.5.5",
     "pandas": "3.1.2",
@@ -616,7 +616,7 @@
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.research": "2a279f752a2ce44c5cd3ae258a9c20350f4029245724e5a2102c6878c4a2e959",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
@@ -625,7 +625,7 @@
    "root": "app.plugins.adapters.research"
   },
   "research.ohlc.validate@1.0.0": {
-   "closure_checksum": "16d305a2716ffc1645eb4d05e4cda2200a6dd096ac94caa038cd2c8acbc91c24",
+   "closure_checksum": "5f11505088674e329959f0ef0b5b62ea861e2c59e3265c2950728860a33897fe",
    "distributions": {
     "numpy": "2.5.5",
     "pandas": "3.1.2",
@@ -642,7 +642,7 @@
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.research": "2a279f752a2ce44c5cd3ae258a9c20350f4029245724e5a2102c6878c4a2e959",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
@@ -651,7 +651,7 @@
    "root": "app.plugins.adapters.research"
   },
   "research.strategy.signals@1.0.0": {
-   "closure_checksum": "16d305a2716ffc1645eb4d05e4cda2200a6dd096ac94caa038cd2c8acbc91c24",
+   "closure_checksum": "5f11505088674e329959f0ef0b5b62ea861e2c59e3265c2950728860a33897fe",
    "distributions": {
     "numpy": "2.5.5",
     "pandas": "3.1.2",
@@ -668,7 +668,7 @@
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.research": "2a279f752a2ce44c5cd3ae258a9c20350f4029245724e5a2102c6878c4a2e959",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
@@ -677,7 +677,7 @@
    "root": "app.plugins.adapters.research"
   },
   "research.structure.detect@1.0.0": {
-   "closure_checksum": "16d305a2716ffc1645eb4d05e4cda2200a6dd096ac94caa038cd2c8acbc91c24",
+   "closure_checksum": "5f11505088674e329959f0ef0b5b62ea861e2c59e3265c2950728860a33897fe",
    "distributions": {
     "numpy": "2.5.5",
     "pandas": "3.1.2",
@@ -694,7 +694,7 @@
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins.adapters": "init:61b104b1e3748d3d2bb90b41e0e38ca9765ae01abeb5d7607c3ef76328afb889",
     "app.plugins.adapters.research": "2a279f752a2ce44c5cd3ae258a9c20350f4029245724e5a2102c6878c4a2e959",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.types": "ac52af43c485b27ce242d6930a4295b6684a78017d7028ced4e6d01127e09598"
@@ -703,14 +703,14 @@
    "root": "app.plugins.adapters.research"
   },
   "text.duplicates@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -720,14 +720,14 @@
    "root": "app.plugins.library.text"
   },
   "text.extract.fields@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -737,7 +737,7 @@
    "root": "app.plugins.library.text"
   },
   "text.extract.fields@1.1.0": {
-   "closure_checksum": "b1ea6eff00d7d85fa75b09e8e9363efeefddc078ec760b23f6017088cbc50940",
+   "closure_checksum": "b05bbd00a3dba4b16725ce2a7e7fac5f6774108d4ca7c061e3ae07e2e23c3b28",
    "distributions": {
     "google-re2": "1.1.20261208",
     "openpyxl": "3.1.5",
@@ -746,7 +746,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.bounded": "28f8d5982d0461145831a2ccca38bd9614ee26cf0397dd3129f7d4c32c099639",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
@@ -760,14 +760,14 @@
    "root": "app.plugins.library.bounded"
   },
   "text.extract.urls@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -777,14 +777,14 @@
    "root": "app.plugins.library.text"
   },
   "text.keywords.match@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -794,14 +794,14 @@
    "root": "app.plugins.library.text"
   },
   "text.normalize@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -811,14 +811,14 @@
    "root": "app.plugins.library.text"
   },
   "text.regex.match@1.0.0": {
-   "closure_checksum": "875eb515d2231d6fb059b99b57a37859c4b928de731cfd5fb9f0d00034572473",
+   "closure_checksum": "b35b939d374ea715125c65704f3ce6797d37083d33eeca9ffbbfc8e44cb0ae78",
    "distributions": {
     "pydantic": "2.14.4"
    },
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",
     "app.plugins.library.text": "43e67c396833d776ab8a5c22ceac1ec70c1df856ffc26d6a02f838a92a85e664",
@@ -828,7 +828,7 @@
    "root": "app.plugins.library.text"
   },
   "text.regex.match@1.1.0": {
-   "closure_checksum": "b1ea6eff00d7d85fa75b09e8e9363efeefddc078ec760b23f6017088cbc50940",
+   "closure_checksum": "b05bbd00a3dba4b16725ce2a7e7fac5f6774108d4ca7c061e3ae07e2e23c3b28",
    "distributions": {
     "google-re2": "1.1.20261208",
     "openpyxl": "3.1.5",
@@ -837,7 +837,7 @@
    "modules": {
     "app": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
     "app.plugins": "init:c2b4bfdb88a4533f60cf1849bf5214986a8b1601309ffcc608fbd70cf69880f1",
-    "app.plugins.contract": "27f59493377cf56509087c0cfef611ce55db87289cf74c34ffb8d91a8a967ed0",
+    "app.plugins.contract": "624c7a3979e8b9eef146bc68a0ca701e88ddfc1c82c44eb741dacc841d90919c",
     "app.plugins.library": "init:4cbfb62d81d0ba0a86fdbca8bdc88c7075510e10ec1fbbdc6cf0b9c68bd046ae",
     "app.plugins.library.bounded": "28f8d5982d0461145831a2ccca38bd9614ee26cf0397dd3129f7d4c32c099639",
     "app.plugins.library.common": "c9672fb43c29dfb6b933b1f15cabe72aa95ed14cbdfd7f296649f19ad2b67870",

@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.models.orch import OrchEvent, OrchStep
 from app.models.plugins import PluginExecution, PluginVersion
-from app.orchestrator import graph_store, task_store
+from app.orchestrator import graph_store, policy_hooks, task_store
 from app.orchestrator.freefall.client import FreefallClient, FreefallError
 from app.orchestrator.graph_store import GraphClaim, GraphOutcome
 from app.orchestrator.scopes import scopes_for_role
@@ -588,6 +588,34 @@ async def _run_graph_step(
     permission = await _owner_permission(sm, claim.owner_user_id)
     correlation_id = claim.correlation_id or claim.task_id
     finished_written = False
+
+    # Dispatch gate (policy_hooks): revocation and the stop scope, on the worker's path.
+    async with sm() as db:
+        gate = await policy_hooks.dispatch_gate(
+            db, claim, permission=permission, inputs=inputs, input_refs=refs, settings=settings
+        )
+        if not gate.allowed:
+            detail: dict[str, Any] = {
+                "step": claim.step_key,
+                "fence": claim.fence,
+                "codes": list(gate.refusals),
+            }
+            if gate.stop_scope is not None:
+                detail["stop_scope"] = gate.stop_scope.reason
+            await task_store.record_event(
+                db,
+                claim.task_id,
+                actor,
+                "dispatch_refused",
+                step_id=claim.step_id,
+                detail=detail,
+                correlation_id=claim.correlation_id,
+                plugin_id=claim.plugin_id,
+                plugin_version=claim.plugin_version,
+                status="refused",
+            )
+            await db.commit()
+            return GraphOutcome(ok=False, error_code=gate.refusals[0])
 
     def stamp(row: PluginExecution) -> None:
         # Phase 3 execution columns the engine knows (inside the executor's own transaction).

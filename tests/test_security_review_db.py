@@ -43,11 +43,6 @@ async def _passes(ctx: GCtx, n: int) -> None:
 # --- SR-03: revocation is never applied to running executions or their dependents -----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-03: the engine never calls registry.revocation_status: a step whose plugin is "
-    "revoked mid-run finishes unflagged and its dependents run (no upstream_revoked)",
-)
 async def test_sr03_revoked_plugin_dependents_are_skipped(gctx: GCtx) -> None:
     d = definition(
         "sr.revoke",
@@ -82,27 +77,49 @@ async def test_sr03_revoked_plugin_dependents_are_skipped(gctx: GCtx) -> None:
 # --- SR-04: foreach child keys are truncated to 64 chars and collide ------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-04: a foreach step with a 64-character key expands child `<key>[0]`[:64] == "
-    "<key>: the unique (task_id, step_key) index raises inside claim_ready_steps and every "
-    "worker pass fails, stalling all graph runs",
-)
-async def test_sr04_long_foreach_key_does_not_stall_the_engine(gctx: GCtx) -> None:
-    long_key = "f" + "x" * 63  # valid: ^[a-z][a-z0-9_]{0,63}$
-    poison = definition(
+def _poison(key: str) -> dict:
+    return definition(
         "sr.poison",
         [
             step("src", "test.graph.items", inputs={"n": 2}),
             step(
-                long_key, ADD, depends_on=["src"],
+                key, ADD, depends_on=["src"],
                 foreach={"items": "step:src.items", "max_items": 4},
                 inputs={"x": {"$item": ""}},
             ),
         ],
     )  # fmt: skip
+
+
+async def test_sr04_long_foreach_key_is_refused_at_compile(gctx: GCtx) -> None:
+    from app.plugins.workflows import WorkflowError
+    from app.workflows.compiler import MAX_FOREACH_KEY_CHARS
+
+    long_key = "f" + "x" * 63  # valid step key: ^[a-z][a-z0-9_]{0,63}$
+    with pytest.raises(WorkflowError) as e:
+        await publish(gctx, _poison(long_key))
+    assert (e.value.status, e.value.code) == (422, "step_key_too_long")
+    ok_key = "f" + "x" * (MAX_FOREACH_KEY_CHARS - 1)
+    await publish(gctx, _poison(ok_key))
+    p = await start(gctx, "sr.poison")
+    done = await drain(gctx, p.id)
+    assert done.status == "succeeded"
+    s = await steps_by_key(gctx, p.id)
+    assert {f"{ok_key}[0]", f"{ok_key}[1]"} <= set(s)
+
+
+async def test_sr04_long_foreach_key_does_not_stall_the_engine(
+    gctx: GCtx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A version published before the compile bound: the foreach step fails
+    (`foreach_key_too_long`) instead of truncating keys, and other runs keep progressing."""
+    from app.workflows import compiler
+
+    long_key = "f" + "x" * 63
+    monkeypatch.setattr(compiler, "MAX_FOREACH_KEY_CHARS", 64)
+    await publish(gctx, _poison(long_key))
+    monkeypatch.undo()
     other = definition("sr.victim", [step("one", ADD, inputs={"x": 1})])
-    await publish(gctx, poison)
     await publish(gctx, other)
     p = await start(gctx, "sr.poison")
     await _passes(gctx, 2)  # src runs; the next pass expands the foreach
@@ -112,16 +129,58 @@ async def test_sr04_long_foreach_key_does_not_stall_the_engine(gctx: GCtx) -> No
     assert done.status == "succeeded"
     s = await steps_by_key(gctx, p.id)
     assert len({k for k in s}) == len(s)
+    assert (s[long_key].status, s[long_key].error_code) == ("failed", "foreach_key_too_long")
+
+
+async def test_sr04_one_failing_run_cannot_abort_the_claim_pass(
+    gctx: GCtx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any exception while advancing one run is contained in that run's savepoint: the run
+    is backed off (`advance_failed`) and the other runs are still claimed in the same pass."""
+    from sqlalchemy import select as sa_select
+
+    from app.models.orch import OrchEvent, OrchTask
+
+    await publish(gctx, _poison("fe"))
+    await publish(gctx, definition("sr.victim", [step("one", ADD, inputs={"x": 1})]))
+    p = await start(gctx, "sr.poison")
+    await _passes(gctx, 1)  # src runs
+    real = graph_store._expand_foreach
+
+    async def boom(db, task, *a, **kw):  # type: ignore[no-untyped-def]
+        if task.id == p.id:
+            raise RuntimeError("poison")
+        return await real(db, task, *a, **kw)
+
+    monkeypatch.setattr(graph_store, "_expand_foreach", boom)
+    victim = await start(gctx, "sr.victim", owner=gctx.other_id)
+    done = await drain(gctx, victim.id, max_passes=10)
+    assert done.status == "succeeded"
+    async with gctx.maker() as db:
+        ev = list(
+            await db.scalars(
+                sa_select(OrchEvent).where(
+                    OrchEvent.task_id == p.id, OrchEvent.event == "advance_failed"
+                )
+            )
+        )
+        assert ev and ev[0].detail == {"error": "RuntimeError"}
+        t = await db.get(OrchTask, p.id)
+        assert t is not None and t.status in ("queued", "running")
+    monkeypatch.undo()
+    async with gctx.maker() as db:  # the back-off ends: the run then finishes normally
+        await db.execute(
+            OrchTask.__table__.update()
+            .where(OrchTask.id == p.id)
+            .values(next_run_at=datetime.now(UTC))
+        )
+        await db.commit()
+    assert (await drain(gctx, p.id)).status == "succeeded"
 
 
 # --- SR-05: the run owner can bypass the admin-only reconcile of an uncertain step ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-05: retry_run treats `uncertain` as retryable, so the owner can cancel the run "
-    "and retry it to re-execute an outcome-unknown step without the admin reconcile",
-)
 async def test_sr05_owner_cannot_requeue_an_uncertain_step(gctx: GCtx) -> None:
     d = definition(
         "sr.unc",

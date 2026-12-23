@@ -62,6 +62,7 @@ from app.plugins.contract import (
     Lifecycle,
     PermissionContext,
     PluginSpec,
+    SideEffect,
     Trust,
     source_checksum,
 )
@@ -1110,6 +1111,7 @@ def check_eligible(
     approved: bool = False,
     settings: PolicySettings | None = None,
     python_only: bool = False,
+    stop_target_in_scope: bool | None = None,
 ) -> list[str]:
     """Reasons this version may not execute *in-process* for `permission` now ([] =
     eligible). A thin wrapper over `resolve_policy` (the single eligibility decision) that
@@ -1118,6 +1120,9 @@ def check_eligible(
     `creation_method_not_builtin`, then any Phase 3 refusal (`integrity_mismatch`,
     `secret_not_granted`, `network_unavailable`, `filesystem_denied`,
     `python_only_ai_plugin`, `policy_unknown_value`...).
+
+    `stop_target_in_scope`: `authorize_stop_target()` for the concrete target of a `stop`
+    version (the executor checks it itself before calling); None refuses a stop as before.
 
     In-process execution is for built-in code only: a sandbox-bound version is refused here
     by its Phase 2 codes (it runs through the sandbox path, which calls resolve_policy with
@@ -1132,6 +1137,7 @@ def check_eligible(
         approved=approved,
         python_only=python_only,
         integrity_ok=integrity,
+        stop_target_in_scope=stop_target_in_scope,
     )
     try:
         in_process = required_isolation(view, cfg) is Isolation.inproc
@@ -1170,6 +1176,9 @@ def check_eligible(
 
 SUBMIT_ACTION = "freefall.task.submit"
 SUBMIT_PLUGIN = "orch.freefall.task.submit"
+# The input field naming the concrete target of a `stop` version (the Freefall task id of
+# `orch.freefall.task.cancel@1.1.0`).
+STOP_TARGET_INPUT = "task_id"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1250,6 +1259,42 @@ async def authorize_stop_target(
         if audited is not None:
             return StopScope(True, "submitted_by_owner")
     return StopScope(False, "out_of_scope")
+
+
+async def stop_scope(
+    db: AsyncSession,
+    row: Any,
+    *,
+    inputs: Mapping[str, Any],
+    input_refs: Mapping[str, str],
+    correlation_id: uuid.UUID,
+    owner_user_id: uuid.UUID | None,
+    run_id: uuid.UUID | None,
+) -> StopScope | None:
+    """`authorize_stop_target` for the concrete target of a `side_effect=stop` version: its
+    `task_id` input, a literal or an `exec:` ref resolved for this owner and correlation (the
+    executor's own ref rules). None for any other version; a target that does not resolve to
+    a string is `invalid_target`. Read-only."""
+    if getattr(row, "side_effect", None) != SideEffect.stop.value:
+        return None
+    target: Any = inputs.get(STOP_TARGET_INPUT)
+    ref = input_refs.get(STOP_TARGET_INPUT)
+    if target is None and ref:
+        from app.plugins.executor import resolve_refs  # local: executor imports this module
+
+        try:
+            got = await resolve_refs(
+                db, {STOP_TARGET_INPUT: ref}, correlation_id=correlation_id,
+                user_id=owner_user_id,
+            )  # fmt: skip
+        except Exception:  # unresolvable: the target is unknown
+            got = {}
+        target = got.get(STOP_TARGET_INPUT)
+    if not isinstance(target, str):
+        return StopScope(False, "invalid_target")
+    return await authorize_stop_target(
+        db, owner_user_id=owner_user_id, target_task_id=target, run_id=run_id
+    )
 
 
 # --- idempotent lifecycle requests (migration 0047) -------------------------------------------

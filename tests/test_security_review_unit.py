@@ -68,10 +68,6 @@ def test_sr01_sandbox_output_schema_pattern_cannot_stall_the_worker() -> None:
 # --- SR-02: the workflow compiler expands imported schemas without bounds ---------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-02: compiler._branches expands anyOf/$ref without a node budget (exponential)",
-)
 def test_sr02_compiler_schema_expansion_is_bounded() -> None:
     _run_isolated(
         """
@@ -103,11 +99,6 @@ def _info(pid: str, out_schema: dict, in_schema: dict | None = None) -> wfc.Plug
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-02: a self-referencing anyOf in an imported output schema raises RecursionError "
-    "out of compile_workflow (500 on POST /workflows/{id}/versions) instead of a CompileError",
-)
 def test_sr02_compiler_self_referencing_schema_is_a_compile_error() -> None:
     loop = {
         "type": "object",
@@ -135,10 +126,9 @@ def test_sr02_compiler_self_referencing_schema_is_a_compile_error() -> None:
             },
         ],
     }
-    try:
+    with pytest.raises(wfc.CompileError) as e:
         wfc.compile_workflow(defn, plugins)
-    except wfc.CompileError:
-        pass  # a precise refusal is the fixed behaviour
+    assert e.value.code == "schema_too_complex"
 
 
 # --- SR-08: python-only scope does not follow plain threads ----------------------------------
@@ -196,11 +186,6 @@ def test_python_only_scope_covers_to_thread_and_tasks() -> None:
 # --- SR-11: ledger keys are truncated, so long side-effect names collide ---------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-11: side_effects.step_key truncates to 200 chars; two side effects whose names "
-    "share a long prefix get the same ledger key and the second silently reuses the first",
-)
 def test_sr11_ledger_keys_never_collide() -> None:
     task_id = uuid.uuid4()
     key = "k" * 64
@@ -403,10 +388,6 @@ def test_supervisor_frame_parsing_is_bounded() -> None:
     assert parse_supervisor_line(b'{"protocol":2}') is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-12: merged catalogue.lock.json predates the B+C change to plugins/contract.py",
-)
 def test_sr12_merged_catalogue_lock_matches_the_built_in_code() -> None:
     # Every built-in closure includes app.plugins.contract; a stale lock makes builtin_integrity
     # False for every built-in, so resolve_policy refuses all of them (integrity_mismatch).

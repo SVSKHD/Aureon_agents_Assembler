@@ -36,13 +36,13 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.auth import User
 from app.models.orch import OrchStep, OrchTask
-from app.models.plugins import PluginExecution
+from app.models.plugins import PluginExecution, PluginVersion
 from app.orchestrator import side_effects as ledger
 from app.orchestrator import tasks as rules
 from app.orchestrator.task_store import (
@@ -63,6 +63,12 @@ CAPACITY_WAKE = timedelta(seconds=2)
 MAX_CHECKPOINT_BYTES = 65_536
 SKIP_UPSTREAM_FAILED = "upstream_failed"
 SKIP_UPSTREAM_SKIPPED = "upstream_skipped"
+# A dependency's plugin version was revoked before that step finished (registry
+# RevocationStatus.dependents_refused): its dependents never run, whatever the trigger rule.
+SKIP_UPSTREAM_REVOKED = "upstream_revoked"
+MAX_STEP_KEY_CHARS = 64  # orch.task_steps.step_key is String(64)
+# A run whose advancement raised is retried after this, so it cannot stall the claim pass.
+ADVANCE_FAILED_BACKOFF = timedelta(seconds=60)
 CANCELLED_BY_USER = "cancelled_by_user"
 BUDGET_EXHAUSTED = "budget_exhausted"
 STEP_FAILED = "step_failed"
@@ -484,6 +490,49 @@ def _rule_verdict(step: OrchStep, deps: list[OrchStep]) -> Literal["wait", "read
     return SKIP_UPSTREAM_SKIPPED
 
 
+async def revoked_before_finish(db: AsyncSession, steps: list[OrchStep]) -> set[uuid.UUID]:
+    """Ids of the finished steps whose plugin version was revoked at or before the step
+    finished (revocation is terminal, so `lifecycle_changed_at` is the revocation time; an
+    unknown time counts as before). A foreach container is in the set when any of its
+    children is. Skipped steps never ran and are not in it."""
+    done = [
+        s
+        for s in steps
+        if s.plugin_id
+        and s.plugin_version
+        and s.finished_at is not None
+        and s.status in rules.TERMINAL_STEP
+        and s.status != "skipped"
+    ]
+    if not done:
+        return set()
+    pairs = sorted({(s.plugin_id, s.plugin_version) for s in done})
+    revoked = {
+        (pid, ver): at
+        for pid, ver, at in (
+            await db.execute(
+                select(
+                    PluginVersion.plugin_id,
+                    PluginVersion.version,
+                    PluginVersion.lifecycle_changed_at,
+                ).where(
+                    tuple_(PluginVersion.plugin_id, PluginVersion.version).in_(pairs),
+                    PluginVersion.lifecycle == "revoked",
+                )
+            )
+        ).all()
+    }
+    if not revoked:
+        return set()
+    out: set[uuid.UUID] = set()
+    for s in done:
+        key = (s.plugin_id, s.plugin_version)
+        if key in revoked and (revoked[key] is None or revoked[key] <= s.finished_at):
+            out.add(s.id)
+    out |= {s.parent_step_id for s in steps if s.id in out and s.parent_step_id is not None}
+    return out
+
+
 async def _skip(
     db: AsyncSession, task: OrchTask, step: OrchStep, reason: str, actor: str, now: datetime
 ) -> None:
@@ -526,6 +575,11 @@ async def _expand_foreach(
         return []
     if len(items) > max_items:
         await _fail_step(db, task, step, steps, "foreach_too_many_items", actor, now)
+        return []
+    if items and len(f"{step.step_key}[{len(items) - 1}]") > MAX_STEP_KEY_CHARS:
+        # SR-04: never truncate a child key (it would collide with a sibling or the parent).
+        # The compiler bounds foreach keys; this guards versions published before that.
+        await _fail_step(db, task, step, steps, "foreach_key_too_long", actor, now)
         return []
     step.status = "running"  # a container: no lease, never executes itself
     step.started_at = now
@@ -600,7 +654,7 @@ async def _expand_foreach(
             max_backoff_seconds=step.max_backoff_seconds,
             plugin_id=step.plugin_id,
             plugin_version=step.plugin_version,
-            step_key=f"{step.step_key}[{i}]"[:64],
+            step_key=f"{step.step_key}[{i}]",
             depends_on=[],
             trigger_rule="all_success",
             on_failure="continue",
@@ -811,6 +865,7 @@ async def _advance(
     # readiness to a fixpoint (skips cascade)
     ready: list[OrchStep] = []
     if not task.cancel_requested:
+        revoked = await revoked_before_finish(db, steps)
         changed = True
         while changed:
             changed = False
@@ -818,9 +873,12 @@ async def _advance(
             for s in steps:
                 if s.status != "pending" or s.parent_step_id is not None or s in ready:
                     continue
-                verdict = _rule_verdict(s, [top[d] for d in s.depends_on if d in top])
+                deps = [top[d] for d in s.depends_on if d in top]
+                verdict = _rule_verdict(s, deps)
                 if verdict == "wait":
                     continue
+                if any(d.id in revoked or d.skip_reason == SKIP_UPSTREAM_REVOKED for d in deps):
+                    verdict = SKIP_UPSTREAM_REVOKED
                 if verdict != "ready":
                     await _skip(db, task, s, verdict, actor, now)
                     changed = True
@@ -991,6 +1049,25 @@ def _lookup(values: dict[tuple[str, str], Any]) -> Callable[[str, str], Any]:
     return get
 
 
+async def _advance_failed(
+    db: AsyncSession, task_id: uuid.UUID, *, now: datetime, error: str, actor: str
+) -> None:
+    """Back off a run whose advancement raised (its changes were rolled back) and leave a
+    trace event with the exception class only."""
+    try:
+        async with db.begin_nested():
+            await db.execute(
+                update(OrchTask)
+                .where(OrchTask.id == task_id, OrchTask.status.in_(("queued", "running")))
+                .values(next_run_at=now + ADVANCE_FAILED_BACKOFF)
+            )
+            await record_event(
+                db, task_id, _actor(actor), "advance_failed", detail={"error": error[:64]}
+            )
+    except Exception:  # the pass goes on; the run is retried at its next wake
+        return
+
+
 async def claim_ready_steps(
     db: AsyncSession,
     *,
@@ -1019,18 +1096,23 @@ async def claim_ready_steps(
     for task_id in candidates:
         if len(claims) >= limit:
             break
-        task = await _lock_task(db, task_id, skip_locked=True)
-        if task is None or task.status in rules.TERMINAL_TASK:
-            continue
-        if task.paused:
-            task.next_run_at = now + IDLE_WAKE  # resume wakes it
-            continue
-        claims += await _advance(
-            db, task, worker_id=worker_id, settings=settings, now=now, limit=limit - len(claims)
-        )
+        # One savepoint per run (SR-04): a run whose advancement raises is rolled back alone
+        # and backed off; it never aborts the claims of the other runs in this pass.
+        try:
+            async with db.begin_nested():
+                task = await _lock_task(db, task_id, skip_locked=True)
+                if task is None or task.status in rules.TERMINAL_TASK:
+                    continue
+                if task.paused:
+                    task.next_run_at = now + IDLE_WAKE  # resume wakes it
+                    continue
+                claims += await _advance(
+                    db, task, worker_id=worker_id, settings=settings, now=now,
+                    limit=limit - len(claims),
+                )  # fmt: skip
+        except Exception as exc:
+            await _advance_failed(db, task_id, now=now, error=type(exc).__name__, actor=worker_id)
     if claims:
-        from app.models.plugins import PluginVersion
-
         se = dict(
             (
                 await db.execute(
@@ -1666,17 +1748,21 @@ async def retry_run(
     step_keys: list[str] | None = None,
     now: datetime | None = None,
 ) -> OrchTask:
-    """Re-queue only the failed / uncertain / cancelled steps (or the given ones) and their
-    dependents that were skipped or cancelled because of them. Succeeded steps keep their
-    outputs; condition-skipped steps stay skipped. Fences keep increasing, so no execution
-    key is ever reused."""
+    """Re-queue only the failed / cancelled steps (or the given ones) and their dependents
+    that were skipped or cancelled because of them. Succeeded steps keep their outputs;
+    condition-skipped steps stay skipped. Fences keep increasing, so no execution key is ever
+    reused.
+
+    `uncertain` steps are never re-queued here (SR-05): their side effect may have happened,
+    and only an admin's `reconcile_step` decides. They are kept as they are and keep blocking
+    their dependents."""
     now = now or _now()
     task = await _locked_or_404(db, task_id)
     if task.status not in ("failed", "cancelled"):
         raise TaskError(409, "not_retryable", "only a failed or cancelled run can be retried")
     steps = await _steps(db, task.id)
     top = [s for s in steps if s.parent_step_id is None]
-    retryable = {"failed", "uncertain", "cancelled"}
+    retryable = {"failed", "cancelled"}  # never "uncertain": admin reconcile only (SR-05)
     if step_keys:
         unknown = set(step_keys) - {s.step_key for s in top}
         if unknown:
@@ -1818,6 +1904,8 @@ async def ledger_begin_for_step(
 
 __all__ = [
     "ENGINE",
+    "MAX_STEP_KEY_CHARS",
+    "SKIP_UPSTREAM_REVOKED",
     "GraphClaim",
     "GraphOutcome",
     "Renewal",
@@ -1836,6 +1924,7 @@ __all__ = [
     "resolve_run_inputs",
     "resume_run",
     "retry_run",
+    "revoked_before_finish",
     "save_checkpoint",
     "step_value",
 ]

@@ -18,9 +18,12 @@ Rejected before any run exists (each problem has a stable code):
   `missing_input`, `incompatible_schema` (JSON type of the referenced output path vs the
   consumer's input property), `input_conflict`;
 * `unbounded_foreach` (no `max_items` or above ORCH_FOREACH_MAX_ITEMS), `invalid_foreach`,
+  `step_key_too_long` (a foreach key over MAX_FOREACH_KEY_CHARS, SR-04),
   `too_many_steps` (expanded: a foreach counts `max_items` + 1), `max_parallel_exceeded`;
 * condition limits (app/workflows/conditions.py codes) and condition refs that are not
-  ancestors / not declared inputs.
+  ancestors / not declared inputs;
+* `schema_too_complex`: a pinned schema whose anyOf/oneOf/allOf walk exceeds the node or
+  depth bound or refers to itself (SR-02).
 """
 
 from __future__ import annotations
@@ -42,6 +45,9 @@ from app.workflows.definition import (
     canonical_definition,
 )
 
+# Foreach children are stored as `<key>[<i>]` in orch.task_steps.step_key (64 chars, SR-04):
+# the parent key leaves room for any index up to [9999], whatever ORCH_FOREACH_MAX_ITEMS is.
+MAX_FOREACH_KEY_CHARS = 64 - len("[9999]")
 EXECUTABLE_LIFECYCLES = frozenset({"active", "deprecated"})
 RUNNABLE_MODES = frozenset({"inproc", "sandbox"})
 _ANY: None = None  # "type unknown": compatible with everything
@@ -64,6 +70,7 @@ class PluginInfo:
     input_schema: dict[str, Any]
     output_schema: dict[str, Any]
     closure_checksum: str | None = None
+    artifact_sha256: str | None = None  # sandbox bundles: pinned too (start_run re-hashes)
 
     @property
     def ref(self) -> str:
@@ -133,19 +140,61 @@ def _resolve(schema: Any, root: dict[str, Any]) -> Any:
     return schema
 
 
+# Bounds of the JSON Schema walk (SR-02): imported plugin schemas are author-controlled, so
+# `anyOf`/`oneOf`/`allOf` expansion is deduplicated (each sub-schema is expanded once), capped
+# in nodes and depth, and a sub-schema that contains itself through these keywords is refused.
+MAX_SCHEMA_NODES = 10_000
+MAX_SCHEMA_DEPTH = 32
+
+
+class SchemaTooComplex(ValueError):
+    """A schema the compiler will not expand (cycle, depth or node budget): the compiler
+    reports it as `schema_too_complex`."""
+
+    code = "schema_too_complex"
+
+
 def _branches(schema: Any, root: dict[str, Any]) -> list[dict[str, Any]]:
-    schema = _resolve(schema, root)
-    if not isinstance(schema, dict):
-        return []
-    for key in ("anyOf", "oneOf"):
-        if isinstance(schema.get(key), list):
-            out: list[dict[str, Any]] = []
-            for sub in schema[key]:
-                out.extend(_branches(sub, root))
-            return out
-    if isinstance(schema.get("allOf"), list) and len(schema["allOf"]) == 1:
-        return _branches(schema["allOf"][0], root)
-    return [schema]
+    """The alternatives a schema admits (anyOf/oneOf flattened, single allOf unwrapped), in
+    order, each distinct sub-schema once. Raises SchemaTooComplex past the bounds."""
+    out: list[dict[str, Any]] = []
+    done: set[int] = set()
+    active: set[int] = set()
+    budget = MAX_SCHEMA_NODES
+
+    def walk(node: Any, depth: int) -> None:
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise SchemaTooComplex(f"more than {MAX_SCHEMA_NODES} schema nodes")
+        if depth > MAX_SCHEMA_DEPTH:
+            raise SchemaTooComplex(f"schema nesting deeper than {MAX_SCHEMA_DEPTH}")
+        node = _resolve(node, root)
+        if not isinstance(node, dict):
+            return
+        nid = id(node)
+        if nid in active:
+            raise SchemaTooComplex("a schema refers to itself through anyOf/oneOf/allOf")
+        if nid in done:
+            return
+        subs: list[Any] | None = None
+        for key in ("anyOf", "oneOf"):
+            if isinstance(node.get(key), list):
+                subs = node[key]
+                break
+        if subs is None and isinstance(node.get("allOf"), list) and len(node["allOf"]) == 1:
+            subs = node["allOf"]
+        if subs is None:
+            out.append(node)
+        else:
+            active.add(nid)
+            for sub in subs:
+                walk(sub, depth + 1)
+            active.discard(nid)
+        done.add(nid)
+
+    walk(schema, 0)
+    return out
 
 
 def _json_type(v: Any) -> str:
@@ -353,7 +402,20 @@ def compile_workflow(
     plugins: Mapping[str, PluginInfo],
     limits: CompileLimits | None = None,
 ) -> CompiledWorkflow:
-    """Validate and plan. Raises CompileError with every problem found (up to 50)."""
+    """Validate and plan. Raises CompileError with every problem found (up to 50); a schema
+    past the walk's bounds (SR-02) is `schema_too_complex`, never a RecursionError."""
+    try:
+        return _compile_workflow(raw, plugins, limits)
+    except (SchemaTooComplex, RecursionError) as exc:
+        message = str(exc) if isinstance(exc, SchemaTooComplex) else "schema nesting too deep"
+        raise CompileError([Problem("schema_too_complex", message)]) from None
+
+
+def _compile_workflow(
+    raw: Any,
+    plugins: Mapping[str, PluginInfo],
+    limits: CompileLimits | None,
+) -> CompiledWorkflow:
     limits = limits or CompileLimits()
     defn = _parse(raw)
     ctx = _Ctx()
@@ -366,6 +428,13 @@ def compile_workflow(
             continue
         steps[st.key] = st
     for st in steps.values():
+        if st.foreach is not None and len(st.key) > MAX_FOREACH_KEY_CHARS:
+            ctx.add(
+                "step_key_too_long",
+                f"a foreach step key has at most {MAX_FOREACH_KEY_CHARS} characters "
+                "(its iterations are stored as <key>[<i>])",
+                st.key,
+            )
         if st.key in st.depends_on:
             ctx.add("self_dependency", f"{st.key} depends on itself", st.key)
         if len(set(st.depends_on)) != len(st.depends_on):
@@ -625,13 +694,19 @@ def compile_workflow(
         "levels": levels,
         "edges": [{"from": a, "to": b} for a, b in edges],
         "steps": plan_steps,
-        "plugins": {
-            info.ref: {"checksum": info.checksum, "closure_checksum": info.closure_checksum}
-            for info in sorted(infos.values(), key=lambda i: i.ref)
-        },
+        "plugins": {info.ref: _pin(info) for info in sorted(infos.values(), key=lambda i: i.ref)},
         "max_expanded_steps": expanded,
     }
     return CompiledWorkflow(defn, plan, digest(plan), definition_sha)
+
+
+def _pin(info: PluginInfo) -> dict[str, Any]:
+    """What the plan pins per plugin version. `artifact_sha256` only for bundles, so plans of
+    built-in-only workflows keep their Phase 3 shape (and sha256)."""
+    pin: dict[str, Any] = {"checksum": info.checksum, "closure_checksum": info.closure_checksum}
+    if info.artifact_sha256:
+        pin["artifact_sha256"] = info.artifact_sha256
+    return pin
 
 
 def plugin_refs(raw: Any) -> list[str]:
@@ -647,11 +722,13 @@ def plugin_refs(raw: Any) -> list[str]:
 
 
 __all__ = [
+    "MAX_FOREACH_KEY_CHARS",
     "CompileError",
     "CompileLimits",
     "CompiledWorkflow",
     "PluginInfo",
     "Problem",
+    "SchemaTooComplex",
     "compatible",
     "compile_workflow",
     "plugin_refs",
