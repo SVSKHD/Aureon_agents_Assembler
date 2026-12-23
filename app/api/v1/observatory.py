@@ -38,6 +38,7 @@ from app.schemas.plugins import (
     RunDetailOut,
     RunStepOut,
     RunSummaryOut,
+    RuntimeStatsOut,
     TotalsOut,
     TraceEventOut,
     TraceOut,
@@ -97,6 +98,16 @@ def _exec_summary(x: PluginExecution) -> dict[str, Any]:
         "started_at": x.started_at,
         "finished_at": x.finished_at,
         "duration_ms": x.duration_ms,
+        # Phase 3 observability (additive)
+        "isolation": x.isolation,
+        "worker_id": x.worker_id,
+        "sandbox_id": x.sandbox_id,
+        "fence": x.fence,
+        "queue_ms": x.queue_ms,
+        "cpu_ms": x.cpu_ms,
+        "peak_memory_bytes": x.peak_memory_bytes,
+        "resource_source": x.resource_source,
+        "policy_violation_count": len(x.policy_violations or []),
     }
 
 
@@ -361,6 +372,7 @@ async def list_executions(
     exec_status: Annotated[str | None, Query(alias="status", max_length=16)] = None,
     run_id: uuid.UUID | None = None,
     python_only: bool | None = None,
+    isolation: Annotated[str | None, Query(max_length=16)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[ExecutionSummaryOut]:
@@ -373,6 +385,8 @@ async def list_executions(
         conds.append(PluginExecution.status == exec_status)
     if run_id is not None:
         conds.append(PluginExecution.run_id == run_id)
+    if isolation is not None:  # Phase 3: inproc | runc_hardened | runsc
+        conds.append(PluginExecution.isolation == isolation)
     if python_only is not None:
         # the live definition (ai.usage), the same one /analytics uses
         conds.append(~metrics.HAS_AI if python_only else metrics.HAS_AI)
@@ -420,6 +434,10 @@ async def get_execution(
         retry_eligible=x.retry_eligible,
         resource=x.resource or {},
         ai_usage_ids=ai_ids,
+        queued_at=x.queued_at,
+        policy_digest=x.policy_digest,
+        policy_violations=list(x.policy_violations or []),
+        artifact_sha256=x.artifact_sha256,
     )
 
 
@@ -490,6 +508,7 @@ async def analytics(
     )
     s = await metrics.summary(db, scope)
     fails = await metrics.failures(db, scope)
+    rt = await metrics.runtime_stats(db, scope)
     t = s.totals
     return AnalyticsOut(
         scope="all" if admin else "own",
@@ -521,4 +540,5 @@ async def analytics(
         failures=[FailureCountOut(error_class=c, error_code=k, count=n) for c, k, n in fails],
         duration_p50_ms=s.duration_p50_ms,
         duration_p95_ms=s.duration_p95_ms,
+        runtime=RuntimeStatsOut(**rt.__dict__),
     )

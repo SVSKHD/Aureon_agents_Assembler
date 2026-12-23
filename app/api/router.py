@@ -39,6 +39,7 @@ from app.api.v1 import (
     public,
     repairs,
     reviews,
+    runtime,
     stock_signals,
     system,
     trading,
@@ -94,6 +95,8 @@ api_router.include_router(music_admin.router)
 api_router.include_router(plugins.router)  # /api/v1/plugins
 api_router.include_router(workflows.router)  # /api/v1/workflows
 api_router.include_router(observatory.router)  # /api/v1/observatory
+# Phase 3: graph workflow runs for the Astra runtime workspace (PHASE_3_CONTRACTS.md 8).
+api_router.include_router(runtime.router)  # /api/v1/runtime
 # /api/v1/fitness: workouts, routines, programs, records, body, sync, export (docs/49)
 api_router.include_router(fitness.router)
 # /api/v1/fitness/ai: the Fitness Agent (consent + per-workflow switches; docs/49)

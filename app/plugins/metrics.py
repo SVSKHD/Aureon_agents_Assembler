@@ -327,3 +327,122 @@ async def failures(
         )
     ).all()
     return [(c, code, int(n)) for c, code, n in rows]
+
+
+# --- per-run AI attribution (Phase 3 runtime API) -----------------------------------------------
+
+
+@dataclass
+class RunAi:
+    """AI calls attributed to one run: an ai.usage row whose `run_id` is the run, or whose
+    `execution_id` is one of the run's executions (the observatory's attribution). `tokens`
+    is input + output over those calls, and None when any call's tokens are unknown (unknown
+    is never folded into 0). No row at all is a measured zero."""
+
+    calls: int = 0
+    tokens: int | None = 0
+
+
+async def run_ai_usage(db: AsyncSession, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, RunAi]:
+    if not run_ids:
+        return {}
+    run_key = func.coalesce(Usage.run_id, PluginExecution.run_id)
+    rows = (
+        await db.execute(
+            select(
+                run_key,
+                func.count(),
+                func.coalesce(
+                    func.sum(Usage.input_tokens + Usage.output_tokens).filter(_KNOWN_TOKENS), 0
+                ),
+                func.count().filter(Usage.tokens_known.is_(False)),
+            )
+            .select_from(Usage)
+            .outerjoin(PluginExecution, PluginExecution.id == Usage.execution_id)
+            .where(or_(Usage.run_id.in_(run_ids), PluginExecution.run_id.in_(run_ids)))
+            .group_by(run_key)
+        )
+    ).all()
+    out: dict[uuid.UUID, RunAi] = {}
+    for rid, n, tokens, unknown in rows:
+        if rid in run_ids:
+            out[rid] = RunAi(calls=int(n), tokens=None if unknown else int(tokens))
+    return out
+
+
+# --- Phase 3 execution observability ------------------------------------------------------------
+
+
+@dataclass
+class RuntimeStats:
+    """Isolation, resource accounting, policy violations and queue time of the executions in
+    scope. Medians and p95 cover measured rows only; `*_unmeasured` counts the others."""
+
+    by_isolation: dict[str, int] = field(default_factory=dict)  # "unknown" = NULL
+    by_resource_source: dict[str, int] = field(default_factory=dict)  # "unknown" = NULL too
+    policy_violation_executions: int = 0
+    isolation_refused: int = 0
+    cancelled: int = 0
+    timed_out: int = 0
+    queue_p50_ms: float | None = None
+    queue_p95_ms: float | None = None
+    queue_unmeasured: int = 0
+    cpu_ms_total: int | None = None
+    cpu_unmeasured: int = 0
+    peak_memory_max_bytes: int | None = None
+    peak_memory_unmeasured: int = 0
+
+
+async def runtime_stats(db: AsyncSession, s: Scope) -> RuntimeStats:
+    conds = _exec_conds(s)
+    out = RuntimeStats()
+    for iso, n in await db.execute(
+        select(PluginExecution.isolation, func.count())
+        .where(*conds)
+        .group_by(PluginExecution.isolation)
+    ):
+        out.by_isolation[iso or "unknown"] = out.by_isolation.get(iso or "unknown", 0) + int(n)
+    for src, n in await db.execute(
+        select(PluginExecution.resource_source, func.count())
+        .where(*conds)
+        .group_by(PluginExecution.resource_source)
+    ):
+        out.by_resource_source[src or "unknown"] = out.by_resource_source.get(
+            src or "unknown", 0
+        ) + int(n)
+    ran = PluginExecution.status.not_in(("refused", "running"))
+    row = (
+        await db.execute(
+            select(
+                func.count().filter(
+                    or_(
+                        PluginExecution.error_class == "policy_violation",
+                        func.jsonb_array_length(PluginExecution.policy_violations) > 0,
+                    )
+                ),
+                func.count().filter(PluginExecution.error_class == "isolation_unavailable"),
+                func.count().filter(PluginExecution.status == "cancelled"),
+                func.count().filter(PluginExecution.status == "timed_out"),
+                func.percentile_cont(0.5).within_group(PluginExecution.queue_ms),
+                func.percentile_cont(0.95).within_group(PluginExecution.queue_ms),
+                func.count().filter(ran, PluginExecution.queue_ms.is_(None)),
+                func.sum(PluginExecution.cpu_ms),
+                func.count().filter(ran, PluginExecution.cpu_ms.is_(None)),
+                func.max(PluginExecution.peak_memory_bytes),
+                func.count().filter(ran, PluginExecution.peak_memory_bytes.is_(None)),
+            ).where(*conds)
+        )
+    ).one()
+    (viol, refused, cancelled, timed_out, q50, q95, q_un, cpu, cpu_un, mem, mem_un) = row
+    out.policy_violation_executions = int(viol)
+    out.isolation_refused = int(refused)
+    out.cancelled = int(cancelled)
+    out.timed_out = int(timed_out)
+    out.queue_p50_ms = float(q50) if q50 is not None else None
+    out.queue_p95_ms = float(q95) if q95 is not None else None
+    out.queue_unmeasured = int(q_un)
+    out.cpu_ms_total = int(cpu) if cpu is not None else None
+    out.cpu_unmeasured = int(cpu_un)
+    out.peak_memory_max_bytes = int(mem) if mem is not None else None
+    out.peak_memory_unmeasured = int(mem_un)
+    return out

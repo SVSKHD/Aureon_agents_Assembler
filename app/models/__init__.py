@@ -63,6 +63,7 @@ from app.models.orch import (
 from app.models.plugins import Plugin, PluginArtifact, PluginExecution, PluginVersion
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
+from app.models.runtime import OrchControlRequest
 
 __all__ = [
     "Agent",
@@ -107,6 +108,7 @@ __all__ = [
     "MusicTrackUsage",
     "NotificationPrefs",
     "NotificationRead",
+    "OrchControlRequest",
     "OrchEvent",
     "OrchSideEffect",
     "OrchStep",
