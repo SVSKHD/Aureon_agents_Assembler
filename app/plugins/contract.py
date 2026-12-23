@@ -19,6 +19,7 @@ Rules enforced here (tests: tests/test_plugins_contract_unit.py):
 
 from __future__ import annotations
 
+import contextvars
 import enum
 import hashlib
 import inspect
@@ -397,6 +398,16 @@ class ExecutionResult(BaseModel):
     replayed: bool = False  # True when the idempotency key matched a finished execution
 
 
+# Phase 3 (graph engine, additive): durable step services for the attempt a handler runs in
+# (checkpoints and the side-effect ledger, app/orchestrator/graph_runtime.py). Bound by the
+# engine around one graph step attempt; contextvars follow `asyncio.to_thread`, so the
+# handler's thread sees them. None outside graph runs.
+STEP_SERVICES: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "aureon_step_services", default=None
+)
+LEDGER_KINDS = frozenset({"artifact", "internal_write", "external_write", "stop"})
+
+
 @dataclass
 class PluginContext:
     """What a handler may see. No database session, no settings, no secrets in Phase 2."""
@@ -411,3 +422,48 @@ class PluginContext:
         self.side_effects.append(
             {"kind": kind[:40], **{k: str(v)[:200] for k, v in detail.items()}}
         )
+        # Phase 3: inside a graph step, a side effect with a ledger kind and an explicit
+        # `key` is also recorded (committed) in the idempotency ledger.
+        svc = STEP_SERVICES.get()
+        if svc is not None and kind in LEDGER_KINDS and "key" in detail:
+            svc.record(kind, str(detail["key"]), str(detail.get("target", "")))
+
+    # --- Phase 3 step services (graph runs only) ---------------------------------------------
+
+    @property
+    def last_checkpoint(self) -> dict[str, Any] | None:
+        """The state the previous attempt of this step saved with `checkpoint`, or None."""
+        svc = STEP_SERVICES.get()
+        return svc.last_checkpoint if svc is not None else None
+
+    def checkpoint(self, state: dict[str, Any]) -> int:
+        """Durably save resumable state (fenced: refused once this attempt lost its lease).
+        Returns the checkpoint sequence number."""
+        svc = STEP_SERVICES.get()
+        if svc is None:
+            raise PluginError("checkpoint_unavailable", "checkpoints need a graph step")
+        seq: int = svc.checkpoint(state)
+        return seq
+
+    def side_effect_once(
+        self,
+        name: str,
+        *,
+        kind: str,
+        perform: Callable[[], dict[str, Any]],
+        target: str = "",
+        atomic: bool = False,
+    ) -> dict[str, Any]:
+        """Perform a side effect at most once per step across attempts (ledger key = run +
+        step key + `name`). A committed effect returns its recorded result without calling
+        `perform`; an effect whose outcome is unknown raises PluginError
+        `side_effect_uncertain` (the step becomes `uncertain`). `atomic=True` declares that
+        `perform` leaves no effect unless it returns (a missing commit proves it did not
+        happen), so a dead attempt's pending entry may be taken over."""
+        svc = STEP_SERVICES.get()
+        if svc is None:
+            raise PluginError("side_effects_unavailable", "the ledger needs a graph step")
+        result: dict[str, Any] = svc.side_effect_once(
+            name, kind=kind, target=target, perform=perform, atomic=atomic
+        )
+        return result
