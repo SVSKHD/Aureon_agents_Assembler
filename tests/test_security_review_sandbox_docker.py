@@ -61,11 +61,6 @@ def run(inp, cfg):
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-06: the audit hook resolves relative paths against the scratch dir, not the "
-    "real cwd, and os.chdir is not checked: reads outside the allowed roots are not violations",
-)
 async def test_sr06_chdir_does_not_bypass_the_file_policy(
     launcher: L.DockerSandboxLauncher,  # noqa: F811
 ) -> None:
@@ -86,11 +81,6 @@ async def test_sr06_violation_reports_cannot_be_suppressed(
     assert res.status == "policy_violation", (res.status, res.output, res.violations)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-06: the plugin (same uid as PID 1) can open /proc/1/fd/1 and write into the "
-    "launcher's result stream; here it corrupts the supervisor's line (supervisor_error)",
-)
 async def test_sr06_plugin_cannot_write_the_supervisor_result_stream(
     launcher: L.DockerSandboxLauncher,  # noqa: F811
 ) -> None:

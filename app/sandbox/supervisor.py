@@ -111,6 +111,7 @@ DENIED_EVENTS = frozenset(
         "resource.setrlimit",
         "resource.prlimit",
         "os.chroot",
+        "os.chdir",  # the file policy resolves relative paths against the scratch dir (SR-06)
         "os.mknod",
         "os.setxattr",
         "os.removexattr",
@@ -333,6 +334,8 @@ def make_audit_hook(report, *, read_roots: tuple[str, ...], write_roots: tuple[s
             s = os.fsdecode(p)  # type: ignore[arg-type]
         except TypeError:
             return "?"
+        # the child's cwd is always `cwd`: os.chdir/os.fchdir (audit event "os.chdir") are
+        # denied, so a relative path cannot be resolved elsewhere (SR-06)
         return os.path.realpath(os.path.join(cwd, s))
 
     def deny(event: str, detail: str) -> None:
@@ -573,6 +576,18 @@ def _reap_all(deadline: float) -> None:
             time.sleep(0.01)
 
 
+def _not_dumpable() -> None:
+    """PR_SET_DUMPABLE 0 for the supervisor (SR-06): the plugin runs as the same uid, and a
+    dumpable PID 1 would let it open /proc/1/fd/1 and forge the result line (or /proc/1/mem).
+    Non-dumpable, /proc/1/* is owned by root and the plugin has no CAP_SYS_PTRACE. Best
+    effort: without ctypes/prctl the kernel boundary (no caps, seccomp) still holds."""
+    with contextlib.suppress(Exception):  # the image ships ctypes
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE, SUID_DUMP_DISABLE
+
+
 def supervise(spec: dict) -> dict:
     t0 = time.monotonic()
     max_out = spec["max_output_bytes"]
@@ -582,6 +597,7 @@ def supervise(spec: dict) -> dict:
     pids_before = _cgroup_counter("pids.events", "max")
     res_r, res_w = os.pipe()
     log_r, log_w = os.pipe()
+    _not_dumpable()
     try:
         pid = os.fork()
     except OSError:
