@@ -29,6 +29,19 @@ contract requires to be data-free).
 
 A timed-out handler thread cannot be killed in-process; it is abandoned (its result ignored).
 Phase 3's sandbox is where hard CPU/memory limits live.
+
+Phase 3 (workstream A): a version with `execution_mode="sandbox"` never runs in this process.
+Its eligibility is `app.runtime.policy.resolve_policy` with the isolation the sandbox runner
+reports (none -> `isolation_unavailable`; weaker than the trust level demands ->
+`isolation_insufficient`); its bundle is loaded from `plugins.artifacts` and must hash to the
+version's `artifact_sha256` (else `integrity_error`); inputs, config and the output are
+validated against the version's stored JSON Schemas; the job runs through an injectable
+`SandboxRunner` (default: the HttpSandboxRunner of the sandbox-launcher service). Sandbox
+outcomes map onto `timed_out`, `cancelled`, `resource_exhausted`, `policy_violation`,
+`isolation_unavailable` and `integrity_error`. `Hooks.cancelled` stops both paths (the
+container is killed; an in-process thread is abandoned). Every path records the Phase 3
+accounting columns (isolation, worker/fence/queue, cpu_ms, peak memory, resource_source,
+policy digest and violations, artifact sha256); unmeasured values stay NULL / "unknown".
 """
 
 from __future__ import annotations
@@ -40,26 +53,27 @@ import resource
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.attribution import ai_usage_for
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
 from app.models.ai import Artifact, ArtifactVersion, Usage
 from app.models.orch import OrchTask
-from app.models.plugins import PluginExecution, PluginVersion
+from app.models.plugins import PluginArtifact, PluginExecution, PluginVersion
 from app.plugins import catalogue as catalogue_mod
 from app.plugins import context as trace
 from app.plugins.contract import (
     RETRYABLE,
     ErrorClass,
+    ExecutionMode,
     ExecutionRequest,
     ExecutionResult,
     PermissionContext,
@@ -79,6 +93,14 @@ from app.plugins.redact import (
     scrub_nul,
 )
 from app.plugins.registry import check_eligible
+from app.runtime.policy import ExecutionPolicy, Isolation, resolve_policy
+from app.sandbox.protocol import (
+    SandboxJob,
+    SandboxLimits,
+    SandboxNetwork,
+    SandboxResult,
+    SandboxRunner,
+)
 
 log = get_logger(__name__)
 
@@ -158,9 +180,11 @@ def _safe_message(message: str | None) -> str | None:
     return redact_text(message, "preview")[:300] or None
 
 
-def _status_for(cls: ErrorClass) -> Literal["failed", "timed_out", "refused"]:
+def _status_for(cls: ErrorClass) -> Literal["failed", "timed_out", "refused", "cancelled"]:
     if cls is ErrorClass.timeout:
         return "timed_out"
+    if cls is ErrorClass.cancelled:
+        return "cancelled"
     if cls in (
         ErrorClass.not_eligible,
         ErrorClass.permission_denied,
@@ -168,6 +192,8 @@ def _status_for(cls: ErrorClass) -> Literal["failed", "timed_out", "refused"]:
         ErrorClass.invalid_input,
         ErrorClass.invalid_config,
         ErrorClass.input_too_large,
+        ErrorClass.isolation_unavailable,  # Phase 3: refused before anything started
+        ErrorClass.integrity_error,
     ):
         return "refused"
     return "failed"
@@ -356,6 +382,45 @@ class _Run:
     failure: _Failure | None = None
     cpu_ms: int | None = None
     side_effects: list[dict[str, Any]] | None = None
+    # Phase 3 accounting (plugins.executions columns). Unmeasured = None / "unknown".
+    isolation: str | None = None
+    sandbox_id: str | None = None
+    peak_memory_bytes: int | None = None
+    resource_source: str = "unknown"
+    violations: list[str] = field(default_factory=list)
+    not_started: bool = False  # the sandbox refused before the plugin started
+    extra_resource: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class _Traits:
+    """What the finish step needs to know about the version (from the in-process spec or,
+    for sandbox plugins, from the registered row: there is no spec)."""
+
+    ref: str
+    retry_eligible: bool
+    idempotent: bool
+    side_effect: SideEffect
+    max_output_bytes: int
+
+    @classmethod
+    def of_spec(cls, spec: PluginSpec) -> _Traits:
+        return cls(spec.ref, spec.retry_eligible, spec.idempotent, spec.side_effect,
+                   spec.limits.max_output_bytes)  # fmt: skip
+
+    @classmethod
+    def of_row(cls, row: PluginVersion) -> _Traits:
+        return cls(
+            f"{row.plugin_id}@{row.version}",
+            bool(row.retry_eligible),
+            bool(row.idempotent),
+            SideEffect(row.side_effect),
+            int((row.limits or {}).get("max_output_bytes", 2_000_000)),
+        )
+
+
+class _Cancelled(Exception):
+    pass
 
 
 def _call_handler(
@@ -375,6 +440,341 @@ def _call_handler(
     return out, cpu_ms
 
 
+async def _wait_cancellable(
+    aw: Awaitable[Any], limit_s: float, cancelled: asyncio.Event | None
+) -> Any:
+    """`await aw` under `limit_s` seconds; raises _Cancelled as soon as `cancelled` is set. An
+    in-process thread cannot be killed: it is abandoned (its result is ignored)."""
+    task = asyncio.ensure_future(aw)
+    if cancelled is None:
+        return await asyncio.wait_for(task, limit_s)
+    if cancelled.is_set():
+        task.cancel()
+        raise _Cancelled
+    watcher = asyncio.ensure_future(cancelled.wait())
+    try:
+        done, _ = await asyncio.wait(
+            {task, watcher}, timeout=limit_s, return_when=asyncio.FIRST_COMPLETED
+        )
+    finally:
+        watcher.cancel()
+    if task in done:
+        return task.result()
+    task.cancel()
+    if watcher in done:
+        raise _Cancelled
+    raise TimeoutError
+
+
+# --- the sandbox branch (Phase 3, workstream A) -----------------------------------------------
+
+SecretProvider = Callable[
+    [frozenset[str], PluginVersion, PermissionContext], Awaitable[dict[str, SecretStr]]
+]
+ENTRYPOINT_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,7}:[A-Za-z_][A-Za-z0-9_]*$"
+)
+_ISOLATION_REFUSALS = frozenset({"isolation_unavailable", "isolation_insufficient"})
+_INTEGRITY_REFUSALS = frozenset({"artifact_missing", "integrity_mismatch"})
+_RUNNERS: dict[tuple[str, str], SandboxRunner] = {}
+SANDBOX_START_GRACE_SECONDS = 10  # the launcher's own create/start/stop allowance
+SANDBOX_GUARD_SECONDS = 90  # the runner enforces the deadline; this only bounds a hung runner
+
+
+def default_sandbox_runner(settings: Settings) -> SandboxRunner | None:
+    """The settings-built HttpSandboxRunner (one per launcher URL), or None when the
+    sandbox is disabled or not configured (sandbox plugins are then refused)."""
+    token = settings.SANDBOX_LAUNCHER_TOKEN
+    if not settings.SANDBOX_ENABLED or not settings.SANDBOX_LAUNCHER_URL or token is None:
+        return None
+    key = (
+        settings.SANDBOX_LAUNCHER_URL,
+        hashlib.sha256(token.get_secret_value().encode()).hexdigest(),
+    )
+    if key not in _RUNNERS:
+        from app.sandbox.client import HttpSandboxRunner
+
+        _RUNNERS[key] = HttpSandboxRunner.from_settings(settings)
+    return _RUNNERS[key]
+
+
+def _settings_or_defaults() -> Settings:
+    """The process settings, or the defaults (sandbox disabled: every sandbox plugin is then
+    refused) when none can be loaded (library callers that pass no settings)."""
+    try:
+        return get_settings()
+    except Exception:
+        return Settings.model_construct()
+
+
+def _refusal_failure(reasons: tuple[str, ...]) -> _Failure:
+    first = reasons[0]
+    if first in _ISOLATION_REFUSALS or first == "sandbox_required":
+        cls = ErrorClass.isolation_unavailable
+    elif first in _INTEGRITY_REFUSALS:
+        cls = ErrorClass.integrity_error
+    elif reasons == ("permission_denied",):
+        cls = ErrorClass.permission_denied
+    else:
+        cls = ErrorClass.not_eligible
+    return _Failure(cls, first, "not eligible: " + ", ".join(reasons))
+
+
+def _schema_errors(schema: dict[str, Any], value: Any) -> list[str] | None:
+    """Top-level property names with JSON Schema errors ([] = valid; None = the validator is
+    unavailable or the stored schema is invalid: fail closed)."""
+    try:
+        import jsonschema
+    except ImportError:  # pragma: no cover - jsonschema is a declared dependency
+        return None
+    try:
+        cls = jsonschema.validators.validator_for(schema, default=jsonschema.Draft202012Validator)
+        cls.check_schema(schema)
+        validator = cls(schema)
+        errors = list(validator.iter_errors(value))
+    except (jsonschema.SchemaError, TypeError, ValueError, RecursionError):
+        return None
+    names: set[str] = set()
+    props = set((schema.get("properties") or {}).keys())
+    for e in errors:
+        path = list(e.absolute_path)
+        if path and str(path[0]) in props:
+            names.add(str(path[0]))
+        elif e.validator == "required" and isinstance(e.instance, dict):
+            names.update(n for n in props if n not in e.instance)
+        else:
+            names.add("")
+    return sorted(names) if errors else []
+
+
+def _schema_message(names: list[str]) -> str:
+    named = [n for n in names if n]
+    return f"{len(names)} problem(s)" + (f": {', '.join(named)[:200]}" if named else "")
+
+
+@dataclass(slots=True)
+class _SandboxPrep:
+    failure: _Failure | None = None
+    policy: ExecutionPolicy | None = None
+    available: Isolation | None = None
+    job: SandboxJob | None = None
+    merged: dict[str, Any] = field(default_factory=dict)
+
+
+async def _prepare_sandbox(
+    db: AsyncSession,
+    request: ExecutionRequest,
+    row: PluginVersion,
+    permission: PermissionContext,
+    settings: Settings,
+    runner: SandboxRunner | None,
+    secret_provider: SecretProvider | None,
+) -> _SandboxPrep:
+    """Policy, artifact integrity, inputs and secrets for a sandbox-mode version. Never
+    falls back to in-process execution: every problem is a refusal."""
+    prep = _SandboxPrep(merged=dict(request.inputs))
+    if settings.SANDBOX_ENABLED and runner is not None:
+        try:
+            prep.available = await runner.available_isolation()
+        except Exception as exc:  # an unreachable launcher means: no sandbox
+            log.warning("sandbox_probe_failed", error=type(exc).__name__)
+            prep.available = None
+    decision = resolve_policy(
+        row,
+        permission,
+        settings=settings,
+        python_only=request.python_only,
+        available_isolation=prep.available,
+    )
+    if not decision.allowed or decision.policy is None:
+        prep.failure = _refusal_failure(decision.refusals or ("policy_unknown_value",))
+        return prep
+    policy = prep.policy = decision.policy
+    try:
+        # artifact integrity: the stored bytes must hash to the version's pinned sha256
+        sha = row.artifact_sha256
+        if not sha:
+            raise _Failure(ErrorClass.integrity_error, "artifact_missing")
+        art = await db.get(PluginArtifact, sha)
+        if art is None:
+            raise _Failure(ErrorClass.integrity_error, "artifact_missing")
+        content = bytes(art.content)
+        if hashlib.sha256(content).hexdigest() != sha or len(content) != art.size_bytes:
+            raise _Failure(
+                ErrorClass.integrity_error, "integrity_mismatch",
+                "the stored artifact does not match the version's sha256",
+            )  # fmt: skip
+        if (
+            row.sandbox_image
+            and settings.SANDBOX_IMAGE
+            and row.sandbox_image != settings.SANDBOX_IMAGE
+        ):
+            raise _Failure(ErrorClass.integrity_error, "sandbox_image_mismatch")
+        # entrypoint: the version's source_ref; a manifest that names another one is a mismatch
+        declared = (art.manifest or {}).get("entrypoint")
+        entry = row.source_ref if ENTRYPOINT_RE.match(row.source_ref or "") else declared
+        if not isinstance(entry, str) or not ENTRYPOINT_RE.match(entry):
+            raise _Failure(ErrorClass.not_eligible, "entrypoint_missing")
+        if declared is not None and declared != entry:
+            raise _Failure(ErrorClass.integrity_error, "entrypoint_mismatch")
+        # inputs: references, size, and the stored JSON Schemas
+        overlap = set(request.inputs) & set(request.input_refs)
+        if overlap:
+            raise _Failure(ErrorClass.invalid_input, "input_and_ref_overlap")
+        prep.merged.update(
+            await resolve_refs(
+                db, request.input_refs, correlation_id=request.correlation_id,
+                user_id=permission.user_id,
+            )
+        )  # fmt: skip
+        size = json_bytes(prep.merged)
+        max_in = int((row.limits or {}).get("max_input_bytes", 5_000_000))
+        if size > max_in:
+            raise _Failure(
+                ErrorClass.input_too_large, "input_too_large", f"{size} bytes > {max_in}"
+            )
+        for schema, value, cls in (
+            (row.input_schema, prep.merged, ErrorClass.invalid_input),
+            (row.config_schema, request.config, ErrorClass.invalid_config),
+        ):
+            names = _schema_errors(schema or {}, value)
+            if names is None:
+                raise _Failure(ErrorClass.not_eligible, "schema_unavailable")
+            if names:
+                raise _Failure(cls, "validation_failed", _schema_message(names))
+        # secrets: only the granted names, from the injected broker; never env, never logged
+        granted: dict[str, SecretStr] = {}
+        if policy.secrets:
+            if secret_provider is None:
+                raise _Failure(ErrorClass.not_eligible, "secret_unavailable")
+            supplied = await secret_provider(policy.secrets, row, permission)
+            missing = policy.secrets - set(supplied)
+            if missing:
+                raise _Failure(ErrorClass.not_eligible, "secret_unavailable")
+            granted = {k: supplied[k] for k in sorted(policy.secrets)}
+        timeout = min(request.timeout_seconds or policy.timeout_seconds, policy.timeout_seconds)
+        labels = {"execution_id": str(request.execution_id), "plugin_ref": policy.plugin_ref}
+        if request.run_id:
+            labels["run_id"] = str(request.run_id)
+        if request.step_id:
+            labels["step_id"] = str(request.step_id)
+        try:
+            prep.job = SandboxJob(
+                job_id=request.execution_id,
+                plugin_ref=policy.plugin_ref,
+                artifact_sha256=sha,
+                bundle=content,
+                entrypoint=entry,
+                input=prep.merged,
+                config=dict(request.config),
+                limits=SandboxLimits(
+                    timeout_seconds=timeout,
+                    cpu_seconds=min(policy.cpu_seconds, 900),
+                    cpus=policy.cpus,
+                    memory_mb=policy.memory_mb,
+                    pids=policy.pids,
+                    tmpfs_mb=policy.tmpfs_mb,
+                    max_output_bytes=policy.max_output_bytes,
+                ),
+                network=SandboxNetwork(mode="none"),
+                isolation_required=policy.isolation_required,
+                secrets=granted,
+                labels=labels,
+            )
+        except ValidationError:
+            raise _Failure(ErrorClass.not_eligible, "policy_invalid_limits") from None
+    except _Failure as f:
+        prep.failure = f
+    return prep
+
+
+def _apply_sandbox_result(
+    run: _Run, res: SandboxResult, traits: _Traits, row: PluginVersion
+) -> None:
+    run.isolation = res.isolation.value if res.isolation else None
+    run.sandbox_id = res.sandbox_id
+    run.cpu_ms = res.cpu_ms
+    run.peak_memory_bytes = res.peak_memory_bytes
+    run.resource_source = (
+        res.resource_source
+        if res.cpu_ms is not None or res.peak_memory_bytes is not None
+        else "unknown"
+    )
+    run.violations = list(res.violations)[:32]
+    run.extra_resource = {
+        k: v
+        for k, v in {
+            "isolation": run.isolation,
+            "sandbox_id": res.sandbox_id,
+            "exit_code": res.exit_code,
+            "oom_killed": res.oom_killed or None,
+            "peak_memory_bytes": res.peak_memory_bytes,
+            "sandbox_wall_ms": res.wall_ms,
+            "timings": res.timings or None,
+        }.items()
+        if v is not None
+    }
+    code = (res.error_code or res.status)[:64]
+    msg = res.error_message or ""
+    if res.status == "succeeded":
+        out = res.output
+        if not isinstance(out, dict):
+            run.failure = _Failure(ErrorClass.invalid_output, "output_not_object")
+            return
+        names = _schema_errors(row.output_schema or {}, out)
+        if names is None:
+            run.failure = _Failure(ErrorClass.invalid_output, "schema_unavailable")
+            return
+        if names:
+            run.failure = _Failure(
+                ErrorClass.invalid_output, "output_contract_violation", _schema_message(names)
+            )
+            return
+        size = json_bytes(out)
+        if size > traits.max_output_bytes:
+            run.failure = _Failure(
+                ErrorClass.output_too_large, "output_too_large",
+                f"{size} bytes > {traits.max_output_bytes}",
+            )  # fmt: skip
+            return
+        run.output = out
+    elif res.status == "failed":
+        kind = res.failure_kind
+        cls = {
+            "plugin": ErrorClass.plugin_error,
+            "invalid_output": ErrorClass.invalid_output,
+        }.get(kind or "", ErrorClass.internal_error)
+        run.failure = _Failure(cls, code, msg)
+    elif res.status == "timed_out":
+        run.failure = _Failure(ErrorClass.timeout, code, msg or "the sandbox deadline passed")
+    elif res.status == "cancelled":
+        run.failure = _Failure(ErrorClass.cancelled, "cancelled")
+    elif res.status == "resource_exhausted":
+        run.failure = _Failure(ErrorClass.resource_exhausted, code, msg)
+    elif res.status == "policy_violation":
+        run.failure = _Failure(
+            ErrorClass.policy_violation, code, f"{len(res.violations)} violation(s)"
+        )
+    else:  # refused: nothing ran
+        run.not_started = True
+        cls = (
+            ErrorClass.integrity_error
+            if code in ("integrity_mismatch", "bundle_rejected")
+            else ErrorClass.isolation_unavailable
+        )
+        run.failure = _Failure(cls, code, msg)
+
+
+# --- the executor -----------------------------------------------------------------------------
+
+
+def _queue_ms(request: ExecutionRequest, started: datetime) -> int | None:
+    if request.queued_at is None:
+        return None
+    q = request.queued_at if request.queued_at.tzinfo else request.queued_at.replace(tzinfo=UTC)
+    return max(0, int((started - q).total_seconds() * 1000))
+
+
 async def execute(
     db_maker: async_sessionmaker[AsyncSession],
     request: ExecutionRequest,
@@ -383,6 +783,8 @@ async def execute(
     permission: PermissionContext | None = None,
     settings: Settings | None = None,
     hooks: Hooks | None = None,
+    sandbox_runner: SandboxRunner | None = None,
+    secret_provider: SecretProvider | None = None,
 ) -> ExecutionResult:
     hooks = hooks or Hooks()
     permission = permission or request.permission
@@ -395,6 +797,9 @@ async def execute(
     ref = f"{request.plugin_id}@{request.plugin_version}"
 
     # 1. version + idempotency + 2. eligibility + 3/4. inputs (one read transaction)
+    sandbox: _SandboxPrep | None = None
+    traits: _Traits | None = None
+    policy_digest: str | None = None
     async with db_maker() as db:
         row = await db.scalar(
             select(PluginVersion).where(
@@ -425,66 +830,89 @@ async def execute(
 
         failure: _Failure | None = None
         merged: dict[str, Any] = dict(request.inputs)
-        if spec is None:
-            spec = catalogue_mod.current().get(request.plugin_id, request.plugin_version)
-        reasons = check_eligible(row, permission)
-        if reasons:
-            cls = (
-                ErrorClass.permission_denied
-                if reasons == ["permission_denied"]
-                else ErrorClass.not_eligible
-            )
-            failure = _Failure(cls, reasons[0], "not eligible: " + ", ".join(reasons))
-        elif spec is None or spec.handler is None:
-            failure = _Failure(ErrorClass.not_eligible, "no_inproc_handler")
-        elif source_checksum(spec) != row.checksum:
-            failure = _Failure(
-                ErrorClass.not_eligible,
-                "checksum_mismatch",
-                "code differs from the registered version",
-            )
         inp_obj: BaseModel | None = None
         cfg_obj: BaseModel | None = None
-        if failure is None and spec is not None:
-            try:
-                overlap = set(request.inputs) & set(request.input_refs)
-                if overlap:
-                    raise _Failure(ErrorClass.invalid_input, "input_and_ref_overlap")
-                merged.update(
-                    await resolve_refs(
-                        db,
-                        request.input_refs,
-                        correlation_id=request.correlation_id,
-                        user_id=permission.user_id,
-                    )
+        if row.execution_mode == ExecutionMode.sandbox.value:
+            # Phase 3: imported/generated/untrusted code runs ONLY in the sandbox.
+            eff = settings or _settings_or_defaults()
+            runner = sandbox_runner if sandbox_runner is not None else default_sandbox_runner(eff)
+            sandbox = await _prepare_sandbox(
+                db, request, row, permission, eff, runner, secret_provider
+            )
+            failure = sandbox.failure
+            merged = sandbox.merged
+            traits = _Traits.of_row(row)
+            policy_digest = sandbox.policy.digest() if sandbox.policy else None
+            if failure is None and runner is None:  # unreachable: the policy refuses first
+                failure = _Failure(ErrorClass.isolation_unavailable, "isolation_unavailable")
+            sandbox_runner = runner
+        else:
+            if spec is None:
+                spec = catalogue_mod.current().get(request.plugin_id, request.plugin_version)
+            reasons = check_eligible(row, permission)
+            if reasons:
+                cls = (
+                    ErrorClass.permission_denied
+                    if reasons == ["permission_denied"]
+                    else ErrorClass.not_eligible
                 )
-                size = json_bytes(merged)
-                if size > spec.limits.max_input_bytes:
-                    raise _Failure(
-                        ErrorClass.input_too_large,
-                        "input_too_large",
-                        f"{size} bytes > {spec.limits.max_input_bytes}",
+                failure = _Failure(cls, reasons[0], "not eligible: " + ", ".join(reasons))
+            elif spec is None or spec.handler is None:
+                failure = _Failure(ErrorClass.not_eligible, "no_inproc_handler")
+            elif source_checksum(spec) != row.checksum:
+                failure = _Failure(
+                    ErrorClass.not_eligible,
+                    "checksum_mismatch",
+                    "code differs from the registered version",
+                )
+            if settings is not None:
+                decision = resolve_policy(
+                    row, permission, settings=settings, python_only=request.python_only,
+                    available_isolation=None,
+                )  # fmt: skip
+                policy_digest = decision.policy.digest() if decision.policy else None
+            if failure is None and spec is not None:
+                traits = _Traits.of_spec(spec)
+                try:
+                    overlap = set(request.inputs) & set(request.input_refs)
+                    if overlap:
+                        raise _Failure(ErrorClass.invalid_input, "input_and_ref_overlap")
+                    merged.update(
+                        await resolve_refs(
+                            db,
+                            request.input_refs,
+                            correlation_id=request.correlation_id,
+                            user_id=permission.user_id,
+                        )
                     )
-                try:
-                    inp_obj = spec.input_model.model_validate(merged)
-                except ValidationError as exc:
-                    raise _Failure(
-                        ErrorClass.invalid_input,
-                        "validation_failed",
-                        _validation_message(exc, spec.input_model),
-                    ) from None
-                try:
-                    cfg_obj = spec.config_model.model_validate(request.config)
-                except ValidationError as exc:
-                    raise _Failure(
-                        ErrorClass.invalid_config,
-                        "validation_failed",
-                        _validation_message(exc, spec.config_model),
-                    ) from None
-            except _Failure as f:
-                failure = f
+                    size = json_bytes(merged)
+                    if size > spec.limits.max_input_bytes:
+                        raise _Failure(
+                            ErrorClass.input_too_large,
+                            "input_too_large",
+                            f"{size} bytes > {spec.limits.max_input_bytes}",
+                        )
+                    try:
+                        inp_obj = spec.input_model.model_validate(merged)
+                    except ValidationError as exc:
+                        raise _Failure(
+                            ErrorClass.invalid_input,
+                            "validation_failed",
+                            _validation_message(exc, spec.input_model),
+                        ) from None
+                    try:
+                        cfg_obj = spec.config_model.model_validate(request.config)
+                    except ValidationError as exc:
+                        raise _Failure(
+                            ErrorClass.invalid_config,
+                            "validation_failed",
+                            _validation_message(exc, spec.config_model),
+                        ) from None
+                except _Failure as f:
+                    failure = f
 
     # 5. the execution row, committed before anything runs
+    is_sandbox = sandbox is not None
     base = {
         "id": request.execution_id,
         "correlation_id": request.correlation_id,
@@ -502,6 +930,13 @@ async def execute(
         "input_preview": bounded_preview(merged, preview_cap),
         "config": bounded_preview(request.config, preview_cap),
         "started_at": started,
+        # Phase 3 accounting
+        "worker_id": request.worker_id,
+        "fence": request.fence,
+        "queued_at": request.queued_at,
+        "queue_ms": _queue_ms(request, started),
+        "policy_digest": policy_digest,
+        "artifact_sha256": row.artifact_sha256 if is_sandbox else None,
     }
     async with db_maker() as db:
         if failure is not None:
@@ -516,9 +951,17 @@ async def execute(
                 "duration_ms": int((time.monotonic() - t0) * 1000),
                 "python_only": None,
                 "ai_calls": 0,
+                "resource_source": "unknown",
             }
         else:
-            values = {**base, "status": "running"}
+            expected = (
+                sandbox.available.value if sandbox is not None and sandbox.available else None
+            )
+            values = {
+                **base,
+                "status": "running",
+                "isolation": expected if is_sandbox else Isolation.inproc.value,
+            }
         won = (
             await db.execute(
                 pg_insert(PluginExecution)
@@ -549,15 +992,8 @@ async def execute(
         await db.commit()
 
     # 6. run
-    assert spec is not None and inp_obj is not None and cfg_obj is not None
-    timeout = min(
-        request.timeout_seconds or spec.limits.timeout_seconds, spec.limits.timeout_seconds
-    )
-    ctx = PluginContext(
-        execution_id=request.execution_id,
-        correlation_id=request.correlation_id,
-        plugin_ref=spec.ref,
-    )
+    assert traits is not None
+    run = _Run()
     parent = trace.current()
     tctx = trace.TraceContext(
         correlation_id=request.correlation_id,
@@ -573,65 +1009,99 @@ async def execute(
         parent_event_id=request.parent_event_id,
         ai=parent.ai if parent else None,
     )
-    run = _Run()
-    with trace.bind(tctx):
-        try:
-            raw, run.cpu_ms = await asyncio.wait_for(
-                asyncio.to_thread(_call_handler, spec, ctx, inp_obj, cfg_obj), timeout
-            )
+    if sandbox is not None:
+        assert sandbox.job is not None and sandbox_runner is not None
+        timeout = sandbox.job.limits.timeout_seconds
+        with trace.bind(tctx):
             try:
-                validated = spec.output_model.model_validate(
-                    raw.model_dump() if isinstance(raw, BaseModel) else raw
+                res = await asyncio.wait_for(
+                    sandbox_runner.run(sandbox.job, cancelled=hooks.cancelled),
+                    timeout + SANDBOX_START_GRACE_SECONDS + SANDBOX_GUARD_SECONDS,
                 )
-            except ValidationError as exc:
-                raise _Failure(
-                    ErrorClass.invalid_output,
-                    "output_contract_violation",
-                    _validation_message(exc, spec.output_model),
-                ) from None
-            out = validated.model_dump(mode="json")
-            size = json_bytes(out)
-            if size > spec.limits.max_output_bytes:
-                raise _Failure(
-                    ErrorClass.output_too_large,
-                    "output_too_large",
-                    f"{size} bytes > {spec.limits.max_output_bytes}",
+                _apply_sandbox_result(run, res, traits, row)
+            except TimeoutError:
+                run.failure = _Failure(ErrorClass.internal_error, "sandbox_unresponsive")
+            except Exception as exc:  # class name only: messages can carry data
+                run.failure = _Failure(ErrorClass.internal_error, type(exc).__name__)
+        run.side_effects = []
+    else:
+        assert spec is not None and inp_obj is not None and cfg_obj is not None
+        timeout = min(
+            request.timeout_seconds or spec.limits.timeout_seconds, spec.limits.timeout_seconds
+        )
+        ctx = PluginContext(
+            execution_id=request.execution_id,
+            correlation_id=request.correlation_id,
+            plugin_ref=spec.ref,
+        )
+        run.isolation = Isolation.inproc.value
+        with trace.bind(tctx):
+            try:
+                raw, run.cpu_ms = await _wait_cancellable(
+                    asyncio.to_thread(_call_handler, spec, ctx, inp_obj, cfg_obj),
+                    timeout,
+                    hooks.cancelled,
                 )
-            run.output = out
-        except TimeoutError:
-            run.failure = _Failure(ErrorClass.timeout, "timeout", f"exceeded {timeout}s")
-        except _Failure as f:
-            run.failure = f
-        except PluginError as exc:
-            run.failure = _Failure(ErrorClass.plugin_error, exc.code, exc.message)
-        except Exception as exc:  # class name only: messages can carry data
-            run.failure = _Failure(ErrorClass.internal_error, type(exc).__name__)
-    run.side_effects = list(ctx.side_effects)
+                try:
+                    validated = spec.output_model.model_validate(
+                        raw.model_dump() if isinstance(raw, BaseModel) else raw
+                    )
+                except ValidationError as exc:
+                    raise _Failure(
+                        ErrorClass.invalid_output,
+                        "output_contract_violation",
+                        _validation_message(exc, spec.output_model),
+                    ) from None
+                out = validated.model_dump(mode="json")
+                size = json_bytes(out)
+                if size > spec.limits.max_output_bytes:
+                    raise _Failure(
+                        ErrorClass.output_too_large,
+                        "output_too_large",
+                        f"{size} bytes > {spec.limits.max_output_bytes}",
+                    )
+                run.output = out
+            except _Cancelled:
+                run.failure = _Failure(
+                    ErrorClass.cancelled, "cancelled", "cancelled while running (abandoned)"
+                )
+            except TimeoutError:
+                run.failure = _Failure(ErrorClass.timeout, "timeout", f"exceeded {timeout}s")
+            except _Failure as f:
+                run.failure = f
+            except PluginError as exc:
+                run.failure = _Failure(ErrorClass.plugin_error, exc.code, exc.message)
+            except Exception as exc:  # class name only: messages can carry data
+                run.failure = _Failure(ErrorClass.internal_error, type(exc).__name__)
+        # Thread CPU time is the plugin's own; the process RSS is not, so peak memory stays
+        # unknown in-process (never estimated).
+        run.resource_source = "rusage" if run.cpu_ms is not None else "unknown"
+        run.side_effects = list(ctx.side_effects)
     wall_ms = int((time.monotonic() - t0) * 1000)
 
     # 7/8. finish in one transaction. If that transaction fails for ANY reason the row must
     # not stay `running`: it is closed as failed/finish_failed in a fresh session.
     try:
         return await _finish(
-            db_maker, request, spec, permission, run, hooks,
+            db_maker, request, traits, permission, run, hooks,
             wall_ms=wall_ms, timeout_s=timeout, preview_cap=preview_cap, stored_cap=stored_cap,
         )  # fmt: skip
     except Exception as exc:  # class name only: messages can carry data
         log.warning(
             "plugin_execution_finish_failed",
             execution_id=str(request.execution_id),
-            plugin=spec.ref,
+            plugin=traits.ref,
             error=type(exc).__name__,
         )
         return await _finish_failed(
-            db_maker, request, spec, hooks, wall_ms=wall_ms, timeout_s=timeout
+            db_maker, request, traits, hooks, wall_ms=wall_ms, timeout_s=timeout
         )
 
 
 async def _finish(
     db_maker: async_sessionmaker[AsyncSession],
     request: ExecutionRequest,
-    spec: PluginSpec,
+    traits: _Traits,
     permission: PermissionContext,
     run: _Run,
     hooks: Hooks,
@@ -655,7 +1125,7 @@ async def _finish(
             log.warning(
                 "plugin_execution_late_finish",
                 execution_id=str(request.execution_id),
-                plugin=spec.ref,
+                plugin=traits.ref,
                 stored_status=stored.status,
             )
             return stored
@@ -673,12 +1143,12 @@ async def _finish(
         if run.failure is None and run.output is not None:
             try:
                 data = run.output
-                if spec.side_effect is SideEffect.artifact:
+                if traits.side_effect is SideEffect.artifact:
                     data, artifact_refs = await _persist_artifacts(
                         db,
                         data,
                         user_id=permission.user_id,
-                        note=f"plugin {spec.ref} execution {request.execution_id}",
+                        note=f"plugin {traits.ref} execution {request.execution_id}",
                     )
                 output_digest = digest(data)
                 output_bytes = json_bytes(data)
@@ -700,8 +1170,10 @@ async def _finish(
         ai_ids = await ai_usage_ids_for_execution(db, request.execution_id)
         failure = run.failure
         status: str = "succeeded" if failure is None else _status_for(failure.cls)
-        if failure is not None and status == "refused":
+        if failure is not None and status == "refused" and not run.not_started:
             status = "failed"  # it ran: a post-run failure is never a refusal
+        if failure is not None and run.not_started:
+            status = "refused"  # the sandbox refused before the plugin started
         exec_row.status = status
         exec_row.output = stored_output if failure is None else None
         exec_row.output_digest = output_digest if failure is None else None
@@ -712,13 +1184,24 @@ async def _finish(
         exec_row.error_code = failure.code if failure else None
         exec_row.error_message = _safe_message(failure.message) if failure else None
         exec_row.retry_eligible = bool(
-            failure and failure.cls in RETRYABLE and spec.retry_eligible and spec.idempotent
+            failure
+            and failure.cls in RETRYABLE
+            and traits.retry_eligible
+            and traits.idempotent
+            and not run.not_started
         )
         exec_row.resource = {
             "wall_ms": wall_ms,
             **({"cpu_ms": run.cpu_ms} if run.cpu_ms is not None else {}),
             "timeout_seconds": timeout_s,
+            **run.extra_resource,
         }
+        exec_row.isolation = run.isolation
+        exec_row.sandbox_id = run.sandbox_id
+        exec_row.cpu_ms = run.cpu_ms
+        exec_row.peak_memory_bytes = run.peak_memory_bytes
+        exec_row.resource_source = run.resource_source
+        exec_row.policy_violations = list(run.violations)
         exec_row.ai_calls = await ai_calls_for_execution(db, request.execution_id)
         exec_row.python_only = exec_row.ai_calls == 0
         exec_row.finished_at = _now()
@@ -734,7 +1217,7 @@ async def _finish(
 async def _finish_failed(
     db_maker: async_sessionmaker[AsyncSession],
     request: ExecutionRequest,
-    spec: PluginSpec,
+    traits: _Traits,
     hooks: Hooks,
     *,
     wall_ms: int,
@@ -744,7 +1227,7 @@ async def _finish_failed(
     failed/internal_error/finish_failed in a FRESH session, then write the finished trace
     event if possible. The attempt is retry-eligible iff the plugin is retry-eligible and
     idempotent (the handler ran; whether its result was good is unknown)."""
-    retry = bool(spec.retry_eligible and spec.idempotent)
+    retry = bool(traits.retry_eligible and traits.idempotent)
     now = _now()
     try:
         async with db_maker() as db:
@@ -767,6 +1250,7 @@ async def _finish_failed(
                         output_bytes=None,
                         artifact_refs=[],
                         resource={"wall_ms": wall_ms, "timeout_seconds": timeout_s},
+                        resource_source="unknown",
                         ai_calls=ai_calls,
                         python_only=ai_calls == 0,
                         finished_at=now,
@@ -784,7 +1268,7 @@ async def _finish_failed(
         log.warning(
             "plugin_execution_finish_fallback_failed",
             execution_id=str(request.execution_id),
-            plugin=spec.ref,
+            plugin=traits.ref,
             error=type(exc).__name__,
         )
         return ExecutionResult(

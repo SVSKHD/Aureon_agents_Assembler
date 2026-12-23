@@ -85,6 +85,13 @@ class SandboxResult(BaseModel):
     resource_source: Literal["rusage", "cgroup", "unknown"] = "unknown"
     violations: list[str] = Field(default_factory=list)
     stderr_tail: str = ""  # bounded and redacted
+    # Workstream A additions (optional, compatible). failure_kind tells the executor how to
+    # classify a `failed` result: "plugin" (the plugin reported a domain error: final),
+    # "exception" (uncaught exception: retryable when idempotent, like in-process),
+    # "invalid_output" (the plugin broke its output contract), "internal" (supervisor or
+    # launcher failure). timings: launcher-measured phases in ms (create, start, run, remove).
+    failure_kind: Literal["plugin", "exception", "invalid_output", "internal"] | None = None
+    timings: dict[str, int] = Field(default_factory=dict)
 
 
 class SandboxRunner(Protocol):
