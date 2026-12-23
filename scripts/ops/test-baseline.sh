@@ -37,7 +37,7 @@ DB_URL="postgresql+asyncpg://aureon:aureon-ci-only@$PG:5432/aureon_test"
 
 log() { printf '%s test-baseline %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
-# shellcheck disable=SC2317 # called by the EXIT trap
+# shellcheck disable=SC2317,SC2329 # called by the EXIT trap
 cleanup() {
   # the runner too: a stopped script (SIGTERM) must not leave a pytest container running
   docker rm -f "$RUNNER" "$PG" "$REDIS" >/dev/null 2>&1 || true
