@@ -82,6 +82,22 @@ Not part of the default deploy.
 
    It drops the Phase 3 tables. **This deletes the side-effect ledger, control requests and artifacts**, so export them first if any graph run happened.
 4. **Last resort:** restore the pre-deploy dump, as in the Phase 1/2 procedure.
+
+   **After a downgrade and a later re-upgrade (tested 2026-12-23 on the rehearsal copy):**
+   0045's downgrade drops `orch.workflow_versions.schema_version`, `plan` and `plan_sha256`.
+   On re-upgrade, existing v2 versions read as `schema_version = 1` with no plan, and starting
+   them fails (`plan_missing`, or a v1 validation error). The rows are immutable (trigger
+   `workflow_versions_immutable`), so repair them as the database superuser:
+
+   1. In the API container, recompile each affected version with `workflows.compile_v2(db,
+      WorkflowDefinitionV2.model_validate(definition), settings=...)`, where `definition->>
+      'schema_version' = '2'` and `plan IS NULL`. Emit one `UPDATE ... SET schema_version = 2,
+      plan = '<plan json>'::jsonb, plan_sha256 = '<sha>' WHERE workflow_id = ... AND version =
+      ...` per row.
+   2. Apply the updates as `spasta`, in one transaction:
+      `BEGIN; ALTER TABLE orch.workflow_versions DISABLE TRIGGER workflow_versions_immutable;
+      <updates>; ALTER TABLE orch.workflow_versions ENABLE TRIGGER workflow_versions_immutable; COMMIT;`
+   3. Start one run per repaired workflow to confirm.
 5. **Sandbox only:** remove `sandbox` from `COMPOSE_PROFILES`, set `SANDBOX_ENABLED=false`, then `docker compose up -d`.
 
 ## 6. Outstanding operational debt
