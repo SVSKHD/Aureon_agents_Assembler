@@ -52,6 +52,12 @@ class OrchTask(Base):
         Index("ix_orch_tasks_owner_created", "owner_user_id", "created_at"),
         Index("ix_orch_tasks_correlation", "correlation_id"),
         Index("ix_orch_tasks_workflow", "workflow_id", "workflow_version"),
+        # Retention (revision 0049): finished runs only.
+        Index(
+            "ix_orch_tasks_finished",
+            "finished_at",
+            postgresql_where=text("status IN ('succeeded','failed','cancelled')"),
+        ),
         {"schema": "orch"},
     )
 

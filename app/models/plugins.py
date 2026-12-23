@@ -179,6 +179,12 @@ class PluginExecution(Base):
         Index("ix_plugin_executions_run", "run_id"),
         Index("ix_plugin_executions_plugin_started", "plugin_id", "started_at"),
         Index("ix_plugin_executions_workflow", "workflow_id", "workflow_version"),
+        # Retention (revision 0049): the batched cleanup never scans the whole table.
+        Index(
+            "ix_plugin_executions_finished",
+            "finished_at",
+            postgresql_where=text("finished_at IS NOT NULL"),
+        ),
         CheckConstraint(
             "isolation IS NULL OR isolation IN ('inproc','runc_hardened','runsc')",
             name="isolation",

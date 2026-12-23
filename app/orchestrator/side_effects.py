@@ -27,6 +27,7 @@ Functions take an open session and leave committing to the caller, like task_sto
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -232,9 +233,20 @@ async def for_task(db: AsyncSession, task_id: uuid.UUID) -> list[OrchSideEffect]
     return list(rows)
 
 
+MAX_KEY_CHARS = 200  # orch.side_effects.idempotency_key is String(200)
+
+
 def step_key(task_id: uuid.UUID, step_key_: str, name: str) -> str:
-    """The ledger key of a side effect a step performs (stable across attempts)."""
-    return f"orch:{task_id}:{step_key_}:{name}"[:200]
+    """The ledger key of a side effect a step performs (stable across attempts).
+
+    Keys that fit are unchanged. A longer key is never truncated (two effects sharing a long
+    prefix would collide and the second would silently `reuse` the first, SR-11): it keeps a
+    readable prefix and ends with the sha256 of the whole key."""
+    full = f"orch:{task_id}:{step_key_}:{name}"
+    if len(full) <= MAX_KEY_CHARS:
+        return full
+    tail = ":h:" + hashlib.sha256(full.encode()).hexdigest()
+    return full[: MAX_KEY_CHARS - len(tail)] + tail
 
 
 __all__ = [

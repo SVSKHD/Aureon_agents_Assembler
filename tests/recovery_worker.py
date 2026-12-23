@@ -72,7 +72,7 @@ async def _main(args: argparse.Namespace) -> int:
             )
             waiter.cancel()
     print(f"DRAINING {len(pool.inflight)}", flush=True)
-    await pool.drain(_shutdown_grace())
+    await pool.drain(_shutdown_grace(settings))
     await engine.dispose()
     print("STOPPED", flush=True)
     return 0

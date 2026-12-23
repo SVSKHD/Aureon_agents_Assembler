@@ -537,6 +537,9 @@ class Settings(BaseSettings):
     ORCH_STEP_LEASE_SECONDS: int = Field(default=60, ge=15, le=600)
     ORCH_STEP_HEARTBEAT_SECONDS: int = Field(default=15, ge=2, le=200)
     ORCH_RETRY_MAX_BACKOFF_SECONDS: int = Field(default=900, ge=1, le=86400)
+    # SIGTERM: running graph steps get this long to finish before they are cancelled and
+    # their leases released (app/workers/orchestrator.py).
+    ORCH_GRAPH_SHUTDOWN_GRACE_SECONDS: float = Field(default=20, ge=0, le=600)
     # Execution-history retention (scheduled through the existing scheduler).
     ORCH_TASK_RETENTION_DAYS: int = Field(default=365, ge=30, le=3650)
     RETENTION_CLEANUP_ENABLED: bool = False
