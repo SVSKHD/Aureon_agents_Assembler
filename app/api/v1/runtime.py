@@ -191,6 +191,23 @@ def _step_out(s: OrchStep, x: Any | None, parent_key: str | None, prev: str | No
     )
 
 
+def _owner_view(detail: RuntimeRunDetail, *, admin: bool) -> RuntimeRunDetail:
+    """Worker, sandbox and lease identity is operator detail: admins only (SR-10)."""
+    if admin:
+        return detail
+    return detail.model_copy(
+        update={
+            "steps": [
+                st.model_copy(update={"worker_id": None, "sandbox_id": None, "fence": None})
+                for st in detail.steps
+            ],
+            "side_effects": [se.model_copy(update={"fence": None}) for se in detail.side_effects]
+            if detail.side_effects is not None
+            else None,
+        }
+    )
+
+
 async def _detail(db: DbSession, task: OrchTask) -> RuntimeRunDetail:
     from app.models.plugins import PluginExecution
 
@@ -310,7 +327,8 @@ async def get_run(
     """A run with its steps (identity, graph, plugin, execution, timing, resources), its
     edges and its side-effect ledger rows."""
     _no_store(response)
-    return await _detail(db, await _own_run(db, current, run_id))
+    detail = await _detail(db, await _own_run(db, current, run_id))
+    return _owner_view(detail, admin=_admin(current))
 
 
 @router.get("/runs/{run_id}/events", response_model=RuntimeEventsPage)
@@ -461,7 +479,10 @@ async def _control(
                 "idempotency_conflict", "this Idempotency-Key was used for another request"
             )
         response.headers["Idempotent-Replayed"] = "true"
-        return await _detail(db, await _visible_run(db, run_id, user_id=user_id, admin=is_admin))
+        return _owner_view(
+            await _detail(db, await _visible_run(db, run_id, user_id=user_id, admin=is_admin)),
+            admin=is_admin,
+        )
     actor = f"user:{user_id}"
     try:
         await apply(task, actor)
@@ -480,7 +501,10 @@ async def _control(
         },
     )
     await db.commit()
-    return await _detail(db, await _visible_run(db, run_id, user_id=user_id, admin=is_admin))
+    return _owner_view(
+        await _detail(db, await _visible_run(db, run_id, user_id=user_id, admin=is_admin)),
+        admin=is_admin,
+    )
 
 
 def _graph(task: OrchTask) -> bool:

@@ -152,11 +152,6 @@ async def test_sr05_owner_cannot_requeue_an_uncertain_step(gctx: GCtx) -> None:
 # --- SR-07: retention removes the executions a retryable run still needs --------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-07: purge_history deletes the succeeded executions of a failed (retryable) run; "
-    "a later POST /retry then fails its re-queued steps with ref_not_found",
-)
 async def test_sr07_retention_keeps_executions_a_retry_needs(gctx: GCtx) -> None:
     d = definition(
         "sr.ret",

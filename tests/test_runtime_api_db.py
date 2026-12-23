@@ -171,6 +171,8 @@ async def test_graph_run_detail_matches_durable_rows(make_env: Any, registered: 
         r = await env.get("a", f"{R}/runs/{rid}")
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         d = r.json()
+        # operator identity (worker, sandbox, lease fence) is an admin-only projection (SR-10)
+        da = {st["key"]: st for st in (await env.get("admin", f"{R}/runs/{rid}")).json()["steps"]}
 
         # shape = section 8 (+ the documented optional additions)
         assert set(d) == shapes.SUMMARY | shapes.DETAIL_EXTRA | shapes.DETAIL_ADDITIONS
@@ -224,7 +226,8 @@ async def test_graph_run_detail_matches_durable_rows(make_env: Any, registered: 
             assert st["depends_on"] == list(row.depends_on)
             assert st["trigger_rule"] == "all_success"
             assert st["attempt"] == row.attempt and st["max_attempts"] == row.max_attempts
-            assert st["checkpoint_seq"] == row.checkpoint_seq and st["fence"] == row.fence
+            assert st["checkpoint_seq"] == row.checkpoint_seq and st["fence"] is None
+            assert da[key]["fence"] == row.fence and da[key]["worker_id"] == x.worker_id
             assert _same_time(st["ready_at"], row.ready_at)
             assert _same_time(st["started_at"], row.started_at)
             assert _same_time(st["finished_at"], row.finished_at)
@@ -240,7 +243,8 @@ async def test_graph_run_detail_matches_durable_rows(make_env: Any, registered: 
             assert st["cpu_ms"] == x.cpu_ms
             assert st["peak_memory_bytes"] is None and x.peak_memory_bytes is None  # never 0
             assert st["resource_source"] == x.resource_source
-            assert st["worker_id"] == x.worker_id == "rt-w1"
+            assert st["worker_id"] is None and st["sandbox_id"] is None  # owner view
+            assert x.worker_id == "rt-w1"
             assert st["python_only"] is True and st["execution_status"] == "succeeded"
             assert st["artifact_refs"] == list(x.artifact_refs)
         # the parallel level really is one level in the compiled plan

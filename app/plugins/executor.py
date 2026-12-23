@@ -616,11 +616,9 @@ async def _prepare_sandbox(
                 ErrorClass.integrity_error, "integrity_mismatch",
                 "the stored artifact does not match the version's sha256",
             )  # fmt: skip
-        if (
-            row.sandbox_image
-            and settings.SANDBOX_IMAGE
-            and row.sandbox_image != settings.SANDBOX_IMAGE
-        ):
+        # the version's pinned image must be the configured one; an unpinned version (imported
+        # while no image was configured) is refused, not run on whatever is configured (SR-13)
+        if settings.SANDBOX_IMAGE and row.sandbox_image != settings.SANDBOX_IMAGE:
             raise _Failure(ErrorClass.integrity_error, "sandbox_image_mismatch")
         # entrypoint: the version's source_ref; a manifest that names another one is a mismatch
         declared = (art.manifest or {}).get("entrypoint")

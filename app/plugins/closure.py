@@ -251,6 +251,7 @@ def _top_level_distributions() -> dict[str, tuple[str, ...]]:
     }
 
 
+@functools.cache
 def _distribution_versions(top_level: str) -> dict[str, str]:
     dists = _top_level_distributions().get(top_level, ())
     if not dists:
@@ -268,6 +269,7 @@ def _is_repo(name: str) -> bool:
     return name == REPO_PACKAGE or name.startswith(REPO_PACKAGE + ".")
 
 
+@functools.cache
 def compute_closure(root: str) -> Closure:
     """The closure of module `root` (a handler's `__module__`). Repository modules are
     followed transitively; every other import is pinned (stdlib by Python version,
@@ -341,6 +343,8 @@ def clear_caches() -> None:
     _module_digest_and_imports.cache_clear()
     _cached_checksum.cache_clear()
     _top_level_distributions.cache_clear()
+    _distribution_versions.cache_clear()
+    compute_closure.cache_clear()
 
 
 # --- the lock file -----------------------------------------------------------------------------

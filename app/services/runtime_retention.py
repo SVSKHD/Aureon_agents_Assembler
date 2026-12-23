@@ -35,7 +35,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -63,13 +63,20 @@ class RetentionResult:
     more_pending: bool = False  # a bound was hit: the next run continues
 
 
-def _exec_candidates(cutoff: datetime, limit: int) -> Any:
+def _exec_candidates(cutoff: datetime, limit: int, run_cutoff: datetime) -> Any:
     open_ledger = exists().where(
         OrchSideEffect.execution_id == PluginExecution.id,
         OrchSideEffect.status.in_(OPEN_LEDGER),
     )
     open_run = exists().where(
         OrchTask.id == PluginExecution.run_id, OrchTask.status.not_in(TERMINAL)
+    )
+    # A failed or cancelled run can still be retried, and a retry reads its succeeded
+    # steps' outputs (exec refs): those executions live as long as the run (SR-07).
+    retryable_run = exists().where(
+        OrchTask.id == PluginExecution.run_id,
+        OrchTask.status.in_(("failed", "cancelled")),
+        or_(OrchTask.finished_at.is_(None), OrchTask.finished_at >= run_cutoff),
     )
     open_run_ledger = exists().where(
         OrchSideEffect.task_id == PluginExecution.run_id,
@@ -83,6 +90,7 @@ def _exec_candidates(cutoff: datetime, limit: int) -> Any:
             PluginExecution.status != "running",
             ~open_ledger,
             ~open_run,
+            ~retryable_run,
             ~open_run_ledger,
         )
         .order_by(PluginExecution.finished_at)
@@ -152,7 +160,7 @@ async def purge_history(
         runs_cutoff=run_cutoff.isoformat(),
     )
     out.executions_deleted, out.execution_batches, more_x = await _batches(
-        maker, PluginExecution, _exec_candidates(exec_cutoff, batch_size), max_batches,
+        maker, PluginExecution, _exec_candidates(exec_cutoff, batch_size, run_cutoff), max_batches,
         batch_size,
     )  # fmt: skip
     out.runs_deleted, out.run_batches, more_r = await _batches(
