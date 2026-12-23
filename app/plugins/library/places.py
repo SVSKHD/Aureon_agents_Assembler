@@ -20,6 +20,21 @@ from app.plugins.contract import Category, PluginContext, Strict
 from app.plugins.library.common import fail, make
 from app.plugins.library.types import SMALL
 
+# The Places capabilities. Kept here, not in types.CAPABILITIES: types.py is in the integrity
+# closure of every released built-in, so adding to it would change all their checksums.
+PLACES_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "geo.parse.maps_url",
+        "geo.distance",
+        "geo.route.order",
+        "geo.dedupe",
+        "geo.hours.check",
+        "trip.conflicts",
+        "trip.candidates.filter",
+        "trip.schedule.suggest",
+    }
+)
+
 Lat = Annotated[float, Field(ge=-90, le=90)]
 Lng = Annotated[float, Field(ge=-180, le=180)]
 Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]

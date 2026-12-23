@@ -27,7 +27,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import Settings
 from app.core.logging import get_logger
 from app.models.places import (
     ALL_TABLES,
@@ -42,6 +41,7 @@ from app.models.places import (
 )
 from app.places import pure
 from app.places.providers import PlaceData, ProviderError, Providers
+from app.places.settings import PlacesSettings
 from app.schemas import places as s
 from app.schemas.common import Page
 
@@ -301,7 +301,7 @@ def _bump(row: Any, now: datetime | None = None) -> None:
 # --- providers info, previews ------------------------------------------------------------------
 
 
-def providers_info(settings: Settings) -> s.PlaceProvidersOut:
+def providers_info(settings: PlacesSettings) -> s.PlaceProvidersOut:
     from app.places.providers import COMMONS_ATTRIBUTION, GOOGLE_ATTRIBUTION, OSM_ATTRIBUTION
 
     return s.PlaceProvidersOut(
@@ -608,7 +608,7 @@ async def create_place(
 
 async def get_place(
     db: AsyncSession, user_id: uuid.UUID, pid: uuid.UUID, providers: Providers | None = None,
-    settings: Settings | None = None,
+    settings: PlacesSettings | None = None,
 ) -> s.PlaceOut:  # fmt: skip
     p = await _place(db, user_id, pid)
     if providers is not None and settings is not None:
@@ -617,7 +617,7 @@ async def get_place(
 
 
 async def maybe_refresh(
-    db: AsyncSession, user_id: uuid.UUID, p: Place, providers: Providers, settings: Settings
+    db: AsyncSession, user_id: uuid.UUID, p: Place, providers: Providers, settings: PlacesSettings
 ) -> Place:
     """A Google place whose content is older than PLACES_GOOGLE_REFRESH_DAYS is re-read when a
     key is set (best effort: a provider failure keeps the stored row)."""
@@ -1231,7 +1231,7 @@ async def put_schedule(
 
 async def route(
     db: AsyncSession, user_id: uuid.UUID, tid: uuid.UUID, day: date | None,
-    providers: Providers | None, settings: Settings,
+    providers: Providers | None, settings: PlacesSettings,
 ) -> s.TripRouteOut:  # fmt: skip
     """Legs between consecutive stops of each day (or of `day`), skipped stops and stops
     without coordinates left out; `order_suggestion` is the deterministic nearest-neighbour +
@@ -1371,7 +1371,7 @@ async def save_ai_preferences(
 
 
 async def cleanup(
-    maker: async_sessionmaker[AsyncSession], settings: Settings, now: datetime | None = None
+    maker: async_sessionmaker[AsyncSession], settings: PlacesSettings, now: datetime | None = None
 ) -> dict[str, int]:
     """Daily: Google content older than PLACES_GOOGLE_CACHE_DAYS that was not refreshed is
     cleared (coordinates, address, rating, hours, phone, website, photos, types) and the

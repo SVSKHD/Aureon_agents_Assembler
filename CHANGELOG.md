@@ -17,7 +17,7 @@
   Overpass, Wikidata/Commons photos with licences). Verify the terms before enabling.
 - Trip Assistant (`POST /trips/{id}/suggest`): Python-only `optimize_order` and `conflicts`;
   ten AI actions gated by `PLACES_AI_ENABLED` (default off), the agent pause, consent, a
-  per-action switch, a rate limit and the new `places` budget (default 0 = refused), all before
+  per-action switch, a rate limit and the new `places` budget (`PLACES_AI_BUDGET_USD`, default 0 = refused), all before
   any call. The model only picks provider candidates by key; extra names are verified with the
   provider or returned as `unverified`; days and windows come from Python inside the trip's
   dates. Runs are recorded with steps, model and tokens/cost (null when unknown), and appear in
@@ -26,9 +26,11 @@
 - Migration **0050** (renumbered from 0045; follows the Phase 3 head 0049): schema `places` (8 tables, composite owner keys, one saved place per
   provider id), `ai.usage` budget check accepts `places`, grants as in 0044. Downgrade refuses
   while any places row exists. `deploy/sql/roles.sql` lists `places`: re-run it after migrating.
-- New settings: `GOOGLE_MAPS_API_KEY` (secret), `PLACES_ROUTES_ENABLED`, `PLACES_OSM_ENABLED`,
-  `NOMINATIM_CONTACT` (registry category `places`), `PLACES_AI_*` (category `ai`), plus `.env`
-  limits ([docs/settings.md](docs/settings.md)). New agent `places`. Egress hosts in
+- New `.env` settings (`app/places/settings.py`, not the admin registry: core config is in a
+  released plugin's integrity closure): `GOOGLE_MAPS_API_KEY` (secret), `PLACES_ROUTES_ENABLED`,
+  `PLACES_OSM_ENABLED`, `NOMINATIM_CONTACT`, `PLACES_AI_*`, `PLACES_AI_BUDGET_USD` (the `places`
+  budget, default 0 = refused) and limits ([docs/50-places.md](docs/50-places.md)). The 8
+  `places.*` plugins are added to the closure lock; no released closure changed. New agent `places`. Egress hosts in
   [docs/egress.md](docs/egress.md).
 
 ## Unreleased: Fitness (API, Fitness Agent)

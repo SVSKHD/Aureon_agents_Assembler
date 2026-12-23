@@ -8,6 +8,7 @@ Observatory run the person can see (and nobody else)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -21,8 +22,22 @@ from app.ai.attribution import forbid_model_calls
 from app.ai.budget import PgUsageStore
 from app.ai.gateway import ClaudeGateway
 from app.places.providers import NOMINATIM, OVERPASS, Providers
+from app.places.settings import places_settings, set_places_settings
 from tests.fake_claude import FakeClaude, text_reply
 from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
+
+
+def _places(**over: Any) -> None:
+    """Change Places settings for this test (app/places/settings.py; reset after each test)."""
+    set_places_settings(places_settings().model_copy(update=over))
+
+
+@pytest.fixture(autouse=True)
+def _reset_places_settings() -> Iterator[None]:
+    set_places_settings(None)
+    yield
+    set_places_settings(None)
+
 
 pytestmark = pytest.mark.db
 P = "/api/v1/places"
@@ -88,17 +103,8 @@ RANK = {
 
 def _install(env: Env, replies: list[Any], budget: str = "5", **over: Any) -> FakeClaude:
     fake = FakeClaude(replies)
-    s = env.app.state.settings.model_copy(
-        update={
-            "ANTHROPIC_API_KEY": SecretStr(KEY),
-            "PLACES_AI_ENABLED": True,
-            "AI_AGENT_BUDGETS_USD": {
-                **env.app.state.settings.AI_AGENT_BUDGETS_USD,
-                "places": Decimal(budget),
-            },
-            **over,
-        }
-    )
+    s = env.app.state.settings.model_copy(update={"ANTHROPIC_API_KEY": SecretStr(KEY), **over})
+    _places(PLACES_AI_ENABLED=True, PLACES_AI_BUDGET_USD=Decimal(budget))
     env.app.state.settings = s
     env.app.state.ai = ClaudeGateway(s, PgUsageStore(env.maker), client=fake)
     return fake
@@ -214,15 +220,7 @@ async def test_gates_come_before_any_call(make_env: EnvFactory) -> None:  # noqa
             r = await env.send("a", "POST", url, json=body)
             assert r.status_code == 403 and r.json()["detail"]["code"] == "action_disabled"
             await _consent(env)
-            env.app.state.settings = env.app.state.settings.model_copy(
-                update={
-                    "PLACES_AI_REQUESTS_PER_MINUTE": 1,
-                    "AI_AGENT_BUDGETS_USD": {
-                        **env.app.state.settings.AI_AGENT_BUDGETS_USD,
-                        "places": Decimal(0),
-                    },
-                }
-            )
+            _places(PLACES_AI_REQUESTS_PER_MINUTE=1, PLACES_AI_BUDGET_USD=Decimal(0))
             r = await env.send("a", "POST", url, json=body)
             assert r.status_code == 402 and r.json()["detail"]["code"] == "budget_exceeded"
             r = await env.send("a", "POST", url, json={**body, "client_id": "r2"})

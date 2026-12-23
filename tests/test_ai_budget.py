@@ -29,8 +29,24 @@ def test_defaults_match_the_plan(settings: Settings) -> None:
         "reserve": Decimal("10"),
         "kratos": Decimal("0"),  # KRATOS research route: refused until the owner sets a cap
         "fitness": Decimal("0"),  # the Fitness Agent: refused until the owner sets a cap
-        "places": Decimal("0"),  # the Trip Assistant: refused until the owner sets a cap
     }
+
+
+def test_places_budget_is_its_own_setting_and_refused_by_default(settings: Settings) -> None:
+    """The Trip Assistant's cap is PLACES_AI_BUDGET_USD (app/places/settings.py), not a key of
+    AI_AGENT_BUDGETS_USD: core config stays unchanged (plugin integrity closures)."""
+    from app.ai.budget import _agent_cap
+    from app.places.settings import PlacesSettings, set_places_settings
+
+    s = settings
+    try:
+        set_places_settings(PlacesSettings(PLACES_AI_BUDGET_USD=Decimal(0)))
+        assert _agent_cap(s, "places") == Decimal(0)
+        set_places_settings(PlacesSettings(PLACES_AI_BUDGET_USD=Decimal("3.5")))
+        assert _agent_cap(s, "places") == Decimal("3.5")
+        assert _agent_cap(s, "fitness") == s.AI_AGENT_BUDGETS_USD["fitness"]
+    finally:
+        set_places_settings(None)
 
 
 def test_agent_budgets_validation() -> None:

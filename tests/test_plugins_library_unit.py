@@ -418,8 +418,10 @@ def test_determinism(pid: str) -> None:
 
 
 def test_capabilities_in_vocabulary() -> None:
+    from app.plugins.library.places import PLACES_CAPABILITIES
+
     for s in [*SPECS.values(), *future_contracts()]:
-        assert s.capabilities <= CAPABILITIES, s.plugin_id
+        assert s.capabilities <= CAPABILITIES | PLACES_CAPABILITIES, s.plugin_id
 
 
 def test_test_refs_resolve() -> None:

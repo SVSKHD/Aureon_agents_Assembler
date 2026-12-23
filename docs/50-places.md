@@ -272,25 +272,36 @@ directly.
 
 ## Settings
 
-| Key | Where | Default | What |
-|---|---|---|---|
-| `GOOGLE_MAPS_API_KEY` | settings registry (`places`, secret, re-auth) | unset | Places API (New) key; unset = OpenStreetMap only |
-| `PLACES_ROUTES_ENABLED` | registry (`places`) | `false` | Routes API legs (billed) |
-| `PLACES_OSM_ENABLED` | registry (`places`) | `true` | Nominatim / Overpass / Commons |
-| `NOMINATIM_CONTACT` | registry (`places`) | blank | e-mail or URL added to the User-Agent |
-| `NOMINATIM_USER_AGENT` | `.env` | `AureonAgentsAssembler/1.0 (self-hosted)` | identifying User-Agent |
-| `PLACES_AI_ENABLED` | registry (`ai`) | `false` | the Trip Assistant for everyone |
-| `PLACES_AI_MODEL` | registry (`ai`) | blank = `AI_MODEL_FAST`, else `AI_MODEL_ROUTER` | the fast tier (must be priced) |
-| `PLACES_AI_MODEL_CAPABLE` | registry (`ai`) | blank = `AI_MODEL_MAIN` | the capable tier (must be priced) |
-| `PLACES_AI_REQUESTS_PER_MINUTE` | registry (`ai`) | 10 | per user, all actions |
-| `AI_AGENT_BUDGETS_USD["places"]` | registry (`ai`) | 0 (refused) | monthly cap of the `places` budget |
-| `PLACES_HTTP_TIMEOUT_SECONDS` | `.env` | 10 | provider and short-link timeouts |
-| `PLACES_RESOLVE_PER_MINUTE` | `.env` | 30 | resolve + search per user |
-| `PLACES_EXPORT_PER_HOUR` | `.env` | 5 | exports per user |
-| `PLACES_GOOGLE_CACHE_DAYS` | `.env` | 30 (max 30) | Google content lifetime |
-| `PLACES_GOOGLE_REFRESH_DAYS` | `.env` | 28 | refresh-on-read threshold |
-| `PLACES_SUGGESTION_RETENTION_DAYS` | `.env` | 30 (max 30) | suggestion runs (they hold previews) |
-| `PLACES_CLEANUP_CRON` | `.env` | `41 4 * * *` | the daily `places-cache-cleanup` job (scheduler timezone) |
+All in `.env` (`app/places/settings.py`, the same variable names). They are not in the admin
+settings registry: `app/core/config.py` is in the integrity closure of a released built-in plugin
+(`document.spreadsheet.text@1.0.0`, through `app/services/chat_attachments.py`), and production
+records closure checksums once, so Places cannot add fields or budgets there. For the same
+reason the Trip Assistant's cap is `PLACES_AI_BUDGET_USD`, not a key of `AI_AGENT_BUDGETS_USD`.
+Change them in `.env` and restart the API and the worker.
+
+| Key | Default | What |
+|---|---|---|
+| `GOOGLE_MAPS_API_KEY` | unset | Places API (New) key (secret); unset = OpenStreetMap only |
+| `PLACES_ROUTES_ENABLED` | `false` | Routes API legs (billed) |
+| `PLACES_OSM_ENABLED` | `true` | Nominatim / Overpass / Commons |
+| `NOMINATIM_CONTACT` | blank | e-mail or URL added to the User-Agent |
+| `NOMINATIM_USER_AGENT` | `AureonAgentsAssembler/1.0 (self-hosted)` | identifying User-Agent |
+| `PLACES_AI_ENABLED` | `false` | the Trip Assistant for everyone |
+| `PLACES_AI_BUDGET_USD` | 0 (refused) | monthly cap of the `places` budget (USD) |
+| `PLACES_AI_MODEL` | blank = `AI_MODEL_FAST`, else `AI_MODEL_ROUTER` | the fast tier (must be priced) |
+| `PLACES_AI_MODEL_CAPABLE` | blank = `AI_MODEL_MAIN` | the capable tier (must be priced) |
+| `PLACES_AI_REQUESTS_PER_MINUTE` | 10 | per user, all actions |
+| `PLACES_HTTP_TIMEOUT_SECONDS` | 10 | provider and short-link timeouts |
+| `PLACES_RESOLVE_PER_MINUTE` | 30 | resolve + search per user |
+| `PLACES_EXPORT_PER_HOUR` | 5 | exports per user |
+| `PLACES_GOOGLE_CACHE_DAYS` | 30 (max 30) | Google content lifetime |
+| `PLACES_GOOGLE_REFRESH_DAYS` | 28 | refresh-on-read threshold |
+| `PLACES_SUGGESTION_RETENTION_DAYS` | 30 (max 30) | suggestion runs (they hold previews) |
+| `PLACES_CLEANUP_CRON` | `41 4 * * *` | the daily `places-cache-cleanup` job (scheduler timezone) |
+
+The 8 Places plugin capabilities live in `app/plugins/library/places.py`
+(`PLACES_CAPABILITIES`), not in `types.CAPABILITIES`, for the same closure reason; the 8
+`places.*` entries are in `app/plugins/catalogue.lock.json` and no released closure changed.
 
 Per-user consent, action switches and the model tier live in `places.ai_preferences`.
 Egress: [egress.md](egress.md) lists the hosts.

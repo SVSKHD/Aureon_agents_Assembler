@@ -8,6 +8,7 @@ visibility; composite keys keep it in SQL too)."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -17,9 +18,23 @@ from pydantic import SecretStr
 from sqlalchemy.exc import DBAPIError
 
 from app.places.providers import COMMONS, GOOGLE_PLACES, NOMINATIM
+from app.places.settings import places_settings, set_places_settings
 from app.services import places as svc
 from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
 from tests.test_places_unit import GID, GOOGLE_PLACE, PLACE_URL
+
+
+def _places(**over: Any) -> None:
+    """Change Places settings for this test (app/places/settings.py; reset after each test)."""
+    set_places_settings(places_settings().model_copy(update=over))
+
+
+@pytest.fixture(autouse=True)
+def _reset_places_settings() -> Iterator[None]:
+    set_places_settings(None)
+    yield
+    set_places_settings(None)
+
 
 pytestmark = pytest.mark.db
 P = "/api/v1/places"
@@ -159,9 +174,7 @@ async def test_preview_save_uses_the_server_copy_and_dedupes_by_provider_id(
     make_env: EnvFactory,  # noqa: F811
 ) -> None:
     async with make_env() as env:
-        env.app.state.settings = env.app.state.settings.model_copy(
-            update={"GOOGLE_MAPS_API_KEY": SecretStr("AIza-test")}
-        )
+        _places(**{"GOOGLE_MAPS_API_KEY": SecretStr("AIza-test")})
         with respx.mock(assert_all_called=False) as mock:
             mock.post(f"{GOOGLE_PLACES}/places:searchText").respond(
                 200, json={"places": [{"id": GID}]}
@@ -301,9 +314,7 @@ async def test_resolve_errors_and_osm_fallback(make_env: EnvFactory) -> None:  #
                 and ph.headers["location"] == "https://upload.wikimedia.org/t.jpg"
             )
         # No provider at all: 424 with the parsed place for a manual add.
-        env.app.state.settings = env.app.state.settings.model_copy(
-            update={"PLACES_OSM_ENABLED": False}
-        )
+        _places(**{"PLACES_OSM_ENABLED": False})
         r = await env.send("a", "POST", f"{P}/resolve", json={"url": PLACE_URL})
         assert r.status_code == 424
         d = r.json()["detail"]
@@ -321,9 +332,7 @@ async def test_resolve_errors_and_osm_fallback(make_env: EnvFactory) -> None:  #
 
 async def test_lookups_are_rate_limited(make_env: EnvFactory) -> None:  # noqa: F811
     async with make_env() as env:
-        env.app.state.settings = env.app.state.settings.model_copy(
-            update={"PLACES_RESOLVE_PER_MINUTE": 2, "PLACES_OSM_ENABLED": False}
-        )
+        _places(**{"PLACES_RESOLVE_PER_MINUTE": 2, "PLACES_OSM_ENABLED": False})
         codes = [
             (await env.send("a", "POST", f"{P}/resolve", json={"url": PLACE_URL})).status_code
             for _ in range(3)
@@ -735,7 +744,7 @@ async def test_google_cache_cleanup_and_refresh_on_read(make_env: EnvFactory) ->
             f"('{a}', 'Fresh', 'google', 'ChIJfreshfresh00', 1, 1, 'A', 4, NULL, NULL, '[]', '', now()), "
             f"('{a}', 'Old OSM', 'osm', 'N5', 2, 2, 'B', NULL, NULL, NULL, '[]', '', now() - interval '90 days')"
         )
-        out = await svc.cleanup(env.maker, env.app.state.settings)
+        out = await svc.cleanup(env.maker, places_settings())
         assert out["google_cleared"] == 1
         rows = await env.sql(
             "SELECT name, provider_place_id, lat, lng, address, rating, phone, website, photos::text, "
@@ -744,11 +753,9 @@ async def test_google_cache_cleanup_and_refresh_on_read(make_env: EnvFactory) ->
         assert rows[0] == ("Fresh", "ChIJfreshfresh00", 1, 1, "A", 4, None, None, "[]", "", False)
         assert rows[1] == ("My Eiffel", GID, None, None, None, None, None, None, "[]", "mine", True)
         assert rows[2][0] == "Old OSM" and rows[2][2] == 2  # OSM data has no 30-day rule
-        assert (await svc.cleanup(env.maker, env.app.state.settings))["google_cleared"] == 0
+        assert (await svc.cleanup(env.maker, places_settings()))["google_cleared"] == 0
         # With a key, reading a stale Google place refreshes it (the person's name stays).
-        env.app.state.settings = env.app.state.settings.model_copy(
-            update={"GOOGLE_MAPS_API_KEY": SecretStr("AIza-test")}
-        )
+        _places(**{"GOOGLE_MAPS_API_KEY": SecretStr("AIza-test")})
         pid = (await _ok(await env.get("a", f"{P}?q=Eiffel")))["items"][0]["id"]
         with respx.mock(assert_all_called=True) as mock:
             mock.get(f"{GOOGLE_PLACES}/places/{GID}").respond(200, json=GOOGLE_PLACE)
@@ -781,7 +788,7 @@ async def test_suggestion_runs_expire_and_stuck_runs_fail(make_env: EnvFactory) 
             f"('{a}', '{t['id']}', 'stuck', 'nearby', 'running', gen_random_uuid(), "
             "now() - interval '1 hour')"
         )
-        out = await svc.cleanup(env.maker, env.app.state.settings, now=datetime.now(UTC))
+        out = await svc.cleanup(env.maker, places_settings(), now=datetime.now(UTC))
         assert out["runs_deleted"] == 1 and out["runs_abandoned"] == 1
         assert await env.sql("SELECT client_id, status, error FROM places.suggestion_runs") == [
             ("stuck", "failed", "abandoned")
@@ -819,9 +826,7 @@ async def test_export_and_delete_all_touch_only_your_rows(make_env: EnvFactory) 
         )
         assert (await _ok(await env.get("a", P)))["total"] == 0
         assert (await _ok(await env.get("b", P)))["total"] == 1
-        env.app.state.settings = env.app.state.settings.model_copy(
-            update={"PLACES_EXPORT_PER_HOUR": 1}
-        )
+        _places(**{"PLACES_EXPORT_PER_HOUR": 1})
         r = await env.get("a", f"{P}/export")
         assert r.status_code == 429 and r.headers["retry-after"]
 

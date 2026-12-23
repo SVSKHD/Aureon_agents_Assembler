@@ -32,8 +32,6 @@ tests/test_plugins_library_unit.py::test_capabilities_in_vocabulary).
   .bollinger / .vwap, research.structure, research.ohlc.validate, research.strategy.signals
 * document.extract.text
 * agent.action (orchestrator ACTIONS) and agent.freefall
-* places (app/plugins/library/places.py): geo.parse.maps_url, geo.distance, geo.route.order,
-  geo.dedupe, geo.hours.check, trip.conflicts, trip.candidates.filter, trip.schedule.suggest
 * future contracts: net.fetch, net.browser.render, html.extract, mail.search, mail.draft
 """
 
@@ -114,14 +112,6 @@ CAPABILITIES: frozenset[str] = frozenset(
         "document.extract.text",
         "agent.action",
         "agent.freefall",
-        "geo.parse.maps_url",
-        "geo.distance",
-        "geo.route.order",
-        "geo.dedupe",
-        "geo.hours.check",
-        "trip.conflicts",
-        "trip.candidates.filter",
-        "trip.schedule.suggest",
         "net.fetch",
         "net.browser.render",
         "html.extract",

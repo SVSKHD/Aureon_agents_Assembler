@@ -34,6 +34,7 @@ from app.places.providers import (
     Providers,
     google_place,
 )
+from app.places.settings import PlacesSettings
 
 PUBLIC_IP = "93.184.216.34"
 PLACE_URL = (
@@ -463,8 +464,9 @@ def test_categories() -> None:
 # --- provider adapters ---------------------------------------------------------------------
 
 
-def _settings(settings: Settings, **over: Any) -> Settings:
-    return settings.model_copy(update=over)
+def _settings(settings: Settings, **over: Any) -> PlacesSettings:
+    """Places settings for the provider adapters (app/places/settings.py)."""
+    return PlacesSettings().model_copy(update=over)
 
 
 class FakeRedis:

@@ -80,11 +80,22 @@ def refusal(
     shared = shared_total(settings, spend)
     if shared + estimate > total_cap:
         return "monthly", total_cap, shared
-    agent_cap = settings.AI_AGENT_BUDGETS_USD.get(budget, ZERO)
+    agent_cap = _agent_cap(settings, budget)
     used = spend.by_budget.get(budget, ZERO)
     if used + estimate > agent_cap:
         return budget, agent_cap, used
     return None
+
+
+def _agent_cap(settings: Settings, budget: str) -> Decimal:
+    """A budget's monthly cap. The Trip Assistant's lives in the Places settings
+    (PLACES_AI_BUDGET_USD): core config cannot gain budgets without changing a released
+    plugin's integrity closure (app/places/settings.py)."""
+    if budget == "places":
+        from app.places.settings import places_settings
+
+        return places_settings().PLACES_AI_BUDGET_USD
+    return settings.AI_AGENT_BUDGETS_USD.get(budget, ZERO)
 
 
 class BudgetExceeded(Exception):

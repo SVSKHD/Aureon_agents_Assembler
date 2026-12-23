@@ -168,16 +168,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         def places_state() -> tuple[str, dict[str, object]]:
             # Server-wide switches only: never a user, a trip or a result.
+            from app.places.settings import places_settings
+
             s: Settings = app.state.settings
+            ps = places_settings()
             return (
                 "idle",
                 {
-                    "enabled": s.PLACES_AI_ENABLED,
-                    "model": s.places_model("fast") or None,
-                    "model_capable": s.places_model("capable") or None,
+                    "enabled": ps.PLACES_AI_ENABLED,
+                    "model": ps.places_model(s, "fast") or None,
+                    "model_capable": ps.places_model(s, "capable") or None,
                     "actions": list(PLACES_ACTIONS),
-                    "google_configured": bool(s.google_maps_key),
-                    "osm_enabled": s.PLACES_OSM_ENABLED,
+                    "google_configured": bool(ps.google_maps_key),
+                    "osm_enabled": ps.PLACES_OSM_ENABLED,
                 },
             )
 

@@ -30,9 +30,9 @@ from urllib.parse import quote
 
 import httpx
 
-from app.core.config import Settings
 from app.core.logging import get_logger
 from app.places import pure
+from app.places.settings import PlacesSettings
 
 log = get_logger("places.providers")
 
@@ -152,14 +152,14 @@ class PlaceData:
 # --- shared plumbing -----------------------------------------------------------------------
 
 
-def http_client(settings: Settings) -> httpx.AsyncClient:
+def http_client(settings: PlacesSettings) -> httpx.AsyncClient:
     """Fixed provider hosts only; redirects are never followed."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(settings.PLACES_HTTP_TIMEOUT_SECONDS), follow_redirects=False
     )
 
 
-def user_agent(settings: Settings) -> str:
+def user_agent(settings: PlacesSettings) -> str:
     ua = (settings.NOMINATIM_USER_AGENT or "AureonAgentsAssembler/1.0").strip()[:200]
     contact = (settings.NOMINATIM_CONTACT or "").strip()[:200]
     return f"{ua} {contact}".strip() if contact and contact not in ua else ua
@@ -341,7 +341,7 @@ def google_place(raw: Mapping[str, Any], confidence: str = "exact") -> PlaceData
 
 
 class Google:
-    def __init__(self, settings: Settings, http: httpx.AsyncClient, cache: Cache) -> None:
+    def __init__(self, settings: PlacesSettings, http: httpx.AsyncClient, cache: Cache) -> None:
         self.key = settings.google_maps_key
         self.http, self.cache, self.settings = http, cache, settings
 
@@ -560,7 +560,7 @@ def overpass_place(raw: Mapping[str, Any]) -> PlaceData | None:
 
 
 class Osm:
-    def __init__(self, settings: Settings, http: httpx.AsyncClient, cache: Cache) -> None:
+    def __init__(self, settings: PlacesSettings, http: httpx.AsyncClient, cache: Cache) -> None:
         self.http, self.cache, self.settings = http, cache, settings
         self.ua = user_agent(settings)
 
@@ -787,7 +787,9 @@ class Osm:
 class Providers:
     """What the services use. `google` is None without a key; `osm` is None when off."""
 
-    def __init__(self, settings: Settings, http: httpx.AsyncClient, redis: Any | None) -> None:
+    def __init__(
+        self, settings: PlacesSettings, http: httpx.AsyncClient, redis: Any | None
+    ) -> None:
         self.settings = settings
         self.cache = Cache(redis)
         self.google = Google(settings, http, self.cache) if settings.google_maps_key else None

@@ -17,12 +17,12 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.ui import ui_module
-from app.auth.deps import CsrfProtected, Current, DbSession, SettingsDep
-from app.core.config import Settings
+from app.auth.deps import CsrfProtected, Current, DbSession
 from app.core.logging import get_logger
 from app.models.places import Place
 from app.places import links, pure
 from app.places.providers import ProviderError, Providers, http_client, user_agent
+from app.places.settings import PlacesSettings, PlacesSettingsDep
 from app.schemas import places as s
 from app.schemas.common import Page
 from app.services import audit
@@ -75,7 +75,7 @@ async def limit(
         )
 
 
-def providers_for(request: Request, settings: Settings, http: Any) -> Providers:
+def providers_for(request: Request, settings: PlacesSettings, http: Any) -> Providers:
     return Providers(settings, http, getattr(request.app.state, "redis", None))
 
 
@@ -83,7 +83,7 @@ def providers_for(request: Request, settings: Settings, http: Any) -> Providers:
 
 
 @router.get("/providers", response_model=s.PlaceProvidersOut)
-async def providers(_: Current, settings: SettingsDep) -> s.PlaceProvidersOut:
+async def providers(_: Current, settings: PlacesSettingsDep) -> s.PlaceProvidersOut:
     """Which place providers this server uses, and the attribution text to show."""
     return svc.providers_info(settings)
 
@@ -91,7 +91,7 @@ async def providers(_: Current, settings: SettingsDep) -> s.PlaceProvidersOut:
 @router.post("/resolve", response_model=s.PlaceResolveOut, responses=LOOKUP_ERRORS)
 async def resolve(
     body: s.PlaceResolveIn, request: Request, db: DbSession, current: CsrfProtected,
-    settings: SettingsDep,
+    settings: PlacesSettingsDep,
 ) -> s.PlaceResolveOut:  # fmt: skip
     """A pasted Google Maps link → a preview (not saved). Short links are expanded by reading
     only their Location header (allow-listed hosts, public addresses, at most 5 hops); the
@@ -126,7 +126,7 @@ async def resolve(
 @router.post("/search", response_model=s.PlaceSearchOut, responses=LOOKUP_ERRORS)
 async def search(
     body: s.PlaceSearchIn, request: Request, db: DbSession, current: CsrfProtected,
-    settings: SettingsDep,
+    settings: PlacesSettingsDep,
 ) -> s.PlaceSearchOut:  # fmt: skip
     """An explicit search (no type-ahead): previews, not saved. Google Text Search (biased
     to `near`), else Nominatim (bounded to `near` ± radius_km)."""
@@ -153,7 +153,7 @@ async def search(
 
 @router.get("/export", responses={200: {"content": {"application/json": {}}}, 429: {}})
 async def export(
-    request: Request, db: DbSession, current: Current, settings: SettingsDep
+    request: Request, db: DbSession, current: Current, settings: PlacesSettingsDep
 ) -> JSONResponse:
     """Every places row of yours (places, collections, visits, trips, stops, Trip Assistant
     runs and preferences) as a JSON download. PLACES_EXPORT_PER_HOUR; audited (counts only)."""
@@ -267,7 +267,11 @@ async def create_place(
 
 @router.get("/{place_id}", response_model=s.PlaceOut, responses=ERRORS)
 async def get_place(
-    place_id: uuid.UUID, request: Request, db: DbSession, current: Current, settings: SettingsDep
+    place_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    current: Current,
+    settings: PlacesSettingsDep,
 ) -> s.PlaceOut:
     """A Google place older than PLACES_GOOGLE_REFRESH_DAYS is refreshed first when a key is
     set (best effort)."""
@@ -293,7 +297,7 @@ async def delete_place(place_id: uuid.UUID, db: DbSession, current: CsrfProtecte
 @router.post("/{place_id}/refresh", response_model=s.PlaceOut, responses={**ERRORS, 424: {}})
 async def refresh_place(
     place_id: uuid.UUID, request: Request, db: DbSession, current: CsrfProtected,
-    settings: SettingsDep,
+    settings: PlacesSettingsDep,
 ) -> s.PlaceOut:  # fmt: skip
     """Re-reads the place from its provider (your name, notes and links are kept)."""
     async with http_client(settings) as http:
@@ -304,7 +308,7 @@ async def refresh_place(
 @router.get("/{place_id}/photos/{key}", status_code=302, responses={302: {}, 404: {}, 424: {}})
 async def photo(
     place_id: uuid.UUID, key: Annotated[str, Path(max_length=8)], request: Request,
-    db: DbSession, current: Current, settings: SettingsDep,
+    db: DbSession, current: Current, settings: PlacesSettingsDep,
     w: Annotated[int, Query(ge=16, le=4800)] = 800,
 ) -> Response:  # fmt: skip
     """302 to a fresh photo URL: Google's photoUri asked for now (never stored; cached an

@@ -11,8 +11,8 @@ Code: `app/places/providers.py` (adapters), `app/places/links.py` (short links),
 
 ## Google Maps Platform: Places API (New)
 
-On only when `GOOGLE_MAPS_API_KEY` is set (a secret in the settings registry, category
-`places`; re-auth to change). Enable **Places API (New)** for the key, and **Routes API** only
+On only when `GOOGLE_MAPS_API_KEY` is set (a secret in `.env`, read by
+`app/places/settings.py`; restart the API and the worker after changing it). Enable **Places API (New)** for the key, and **Routes API** only
 if you turn on `PLACES_ROUTES_ENABLED`. Restrict the key to those APIs and to the server's
 egress IP.
 

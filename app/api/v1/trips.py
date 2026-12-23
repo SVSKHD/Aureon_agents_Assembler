@@ -48,6 +48,7 @@ from app.models.orch import OrchTask
 from app.models.places import ACTIONS, SuggestionRun, Trip, TripStop
 from app.places import assistant
 from app.places.providers import PlaceData, ProviderError, http_client
+from app.places.settings import PlacesSettings, PlacesSettingsDep
 from app.schemas import places as s
 from app.schemas.common import Page
 from app.services import places as svc
@@ -88,7 +89,7 @@ async def create_trip(body: s.TripIn, db: DbSession, current: CsrfProtected) -> 
 
 
 async def _prefs_out(
-    db: DbSession, user_id: uuid.UUID, settings: Settings
+    db: DbSession, user_id: uuid.UUID, settings: Settings, ps: PlacesSettings
 ) -> s.TripAiPreferencesOut:
     row = await svc.ai_preferences(db, user_id)
     spent = await db.scalar(
@@ -98,40 +99,44 @@ async def _prefs_out(
     )
     flags = {a: bool((row.actions or {}).get(a)) for a in ACTIONS}
     return s.TripAiPreferencesOut(
-        enabled_globally=settings.PLACES_AI_ENABLED,
+        enabled_globally=ps.PLACES_AI_ENABLED,
         consent=bool(row.consent),
         consented_at=row.consented_at,
         actions=s.TripAiActions(**flags),
         model=row.model_tier or "fast",
         models={
-            "fast": settings.places_model("fast") or None,
-            "capable": settings.places_model("capable") or None,
+            "fast": ps.places_model(settings, "fast") or None,
+            "capable": ps.places_model(settings, "capable") or None,
         },
         budget=s.TripAiBudget(
             spent_usd=float(Decimal(spent or 0)),
-            limit_usd=float(settings.AI_AGENT_BUDGETS_USD.get("places", Decimal(0))),
+            limit_usd=float(ps.PLACES_AI_BUDGET_USD),
         ),
     )
 
 
 @router.get("/ai/preferences", response_model=s.TripAiPreferencesOut)
 async def get_ai_preferences(
-    db: DbSession, current: Current, settings: SettingsDep
+    db: DbSession, current: Current, settings: SettingsDep, ps: PlacesSettingsDep
 ) -> s.TripAiPreferencesOut:
     """Whether the Trip Assistant is on for everyone, your consent and per-action switches
     (all off until you turn them on), the model tier, and this month's `places` budget spend
     (all users together) against its cap."""
-    return await _prefs_out(db, current.user.id, settings)
+    return await _prefs_out(db, current.user.id, settings, ps)
 
 
 @router.put("/ai/preferences", response_model=s.TripAiPreferencesOut, responses={422: {}})
 async def put_ai_preferences(
-    body: s.TripAiPreferencesIn, db: DbSession, current: CsrfProtected, settings: SettingsDep
+    body: s.TripAiPreferencesIn,
+    db: DbSession,
+    current: CsrfProtected,
+    settings: SettingsDep,
+    ps: PlacesSettingsDep,
 ) -> s.TripAiPreferencesOut:
     """Changes only what is sent. Withdrawing consent stops every AI action at once; the
     switches are kept for when you consent again."""
     await svc.save_ai_preferences(db, current.user.id, body)
-    return await _prefs_out(db, current.user.id, settings)
+    return await _prefs_out(db, current.user.id, settings, ps)
 
 
 # --- one trip ------------------------------------------------------------------------------------
@@ -206,15 +211,15 @@ async def put_schedule(
 
 @router.get("/{trip_id}/route", response_model=s.TripRouteOut, responses=ERRORS)
 async def route(
-    trip_id: uuid.UUID, request: Request, db: DbSession, current: Current, settings: SettingsDep,
+    trip_id: uuid.UUID, request: Request, db: DbSession, current: Current, ps: PlacesSettingsDep,
     day: date | None = None,
 ) -> s.TripRouteOut:  # fmt: skip
     """Legs between consecutive stops (each day, or `day`), always `estimate: true` with the
     method (haversine; google_routes when PLACES_ROUTES_ENABLED and a key). order_suggestion:
     nearest neighbour + 2-opt, deterministic."""
-    async with http_client(settings) as http:
-        prov = providers_for(request, settings, http)
-        return await run(svc.route(db, current.user.id, trip_id, day, prov, settings))
+    async with http_client(ps) as http:
+        prov = providers_for(request, ps, http)
+        return await run(svc.route(db, current.user.id, trip_id, day, prov, ps))
 
 
 # --- Trip Assistant runs ------------------------------------------------------------------------
@@ -258,11 +263,12 @@ def run_out(
 
 
 async def _gate(
-    request: Request, db: DbSession, user_id: uuid.UUID, settings: Settings, action: str,
+    request: Request, db: DbSession, user_id: uuid.UUID, settings: Settings, ps: PlacesSettings,
+    action: str,
     tier: str,
 ) -> tuple[ClaudeGateway, str]:  # fmt: skip
     """The gates, in the contract's order, before any provider or model call."""
-    if not settings.PLACES_AI_ENABLED:
+    if not ps.PLACES_AI_ENABLED:
         raise _err(503, "places_ai_disabled", "the Trip Assistant is turned off on this server")
     paused = getattr(request.app.state, "agent_paused", {}) or {}
     if paused.get(PLACES.id) or paused.get(CLAUDE.id):
@@ -272,17 +278,14 @@ async def _gate(
         raise _err(403, "consent_required", "consent to sending trip data to the AI first")
     if not (prefs.actions or {}).get(action):
         raise _err(403, "action_disabled", f"turn on {action} in the Trip Assistant settings")
-    await limit(request, user_id, settings.PLACES_AI_REQUESTS_PER_MINUTE, 60, "places-ai",
+    await limit(request, user_id, ps.PLACES_AI_REQUESTS_PER_MINUTE, 60, "places-ai",
                 "Trip Assistant runs a minute")  # fmt: skip
-    cap = settings.AI_AGENT_BUDGETS_USD.get("places", Decimal(0))
-    if cap <= 0:
-        raise _err(
-            402, "budget_exceeded", "the Trip Assistant budget is 0 (AI_AGENT_BUDGETS_USD.places)"
-        )
+    if ps.PLACES_AI_BUDGET_USD <= 0:
+        raise _err(402, "budget_exceeded", "the Trip Assistant budget is 0 (PLACES_AI_BUDGET_USD)")
     gw: ClaudeGateway | None = getattr(request.app.state, "ai", None)
     if gw is None or not gw.configured:
         raise _err(503, "ai_unavailable", "ANTHROPIC_API_KEY is not set")
-    model = settings.places_model(tier)
+    model = ps.places_model(settings, tier)
     if not model:
         raise _err(503, "ai_unavailable", "no Trip Assistant model is configured")
     return gw, model
@@ -314,7 +317,7 @@ async def _existing_run(db: DbSession, user_id: uuid.UUID, client_id: str) -> Su
              responses=AI_ERRORS)  # fmt: skip
 async def suggest(
     trip_id: uuid.UUID, body: s.SuggestIn, request: Request, db: DbSession,
-    current: CsrfProtected, settings: SettingsDep,
+    current: CsrfProtected, settings: SettingsDep, ps: PlacesSettingsDep,
 ) -> s.SuggestionRunOut:  # fmt: skip
     """One synchronous suggestion run (replaying `client_id` answers the stored run). Errors
     after the run started carry `detail.run_id` (the run is recorded as failed)."""
@@ -333,7 +336,7 @@ async def suggest(
     prefs = await svc.ai_preferences(db, user_id)
     tier = body.model or prefs.model_tier or "fast"
     if uses_ai:
-        gateway, model = await _gate(request, db, user_id, settings, body.action, tier)
+        gateway, model = await _gate(request, db, user_id, settings, ps, body.action, tier)
     r = SuggestionRun(
         user_id=user_id, trip_id=trip.id, client_id=body.client_id, action=body.action,
         instructions=body.instructions, status="running", ai_used=False, ai_required=uses_ai,
@@ -359,8 +362,8 @@ async def suggest(
     req = assistant.Request(action=body.action, instructions=body.instructions, day=body.day,
                             radius_km=body.radius_km, model=model)  # fmt: skip
     failure: HTTPException | None = None
-    async with http_client(settings) as http:
-        prov = providers_for(request, settings, http)
+    async with http_client(ps) as http:
+        prov = providers_for(request, ps, http)
         runner = assistant.Runner(db=db, redis=redis, user_id=user_id, run=r, providers=prov)
         await runner.open_task()
         await db.commit()

@@ -73,9 +73,6 @@ AI_AGENT_BUDGET_DEFAULTS: dict[str, Decimal] = {
     # The Fitness Agent (docs/49-fitness.md). 0 = every Fitness Agent call is refused until the
     # owner sets a cap in AI_AGENT_BUDGETS_USD.
     "fitness": Decimal("0"),
-    # The Trip Assistant of Places to Visit (docs/50-places.md). 0 = every Trip Assistant model
-    # call is refused until the owner sets a cap in AI_AGENT_BUDGETS_USD.
-    "places": Decimal("0"),
 }
 
 
@@ -1052,41 +1049,6 @@ class Settings(BaseSettings):
     FITNESS_CHANGES_MAX_ROWS: int = Field(default=5000, ge=10)
     # GET /api/v1/fitness/export requests per user per hour.
     FITNESS_EXPORT_PER_HOUR: int = Field(default=5, ge=1, le=100)
-    # --- Places to Visit and the Trip Assistant (docs/50-places.md) ---
-    # Google Maps Platform key with Places API (New) enabled. Server-side only: never logged,
-    # never returned. Unset = OpenStreetMap (Nominatim / Overpass) and Wikimedia Commons only.
-    GOOGLE_MAPS_API_KEY: SecretStr | None = None
-    # /trips/{id}/route may call the Routes API (computeRoutes) when this is on and the key is
-    # set; otherwise (and on any failure) the haversine estimate.
-    PLACES_ROUTES_ENABLED: bool = False
-    # The free fallback: Nominatim (1 request/s across the app), Overpass, Wikidata/Commons.
-    PLACES_OSM_ENABLED: bool = True
-    # Identifying User-Agent for Nominatim, Overpass, Wikidata and Commons (their usage policies
-    # require one). NOMINATIM_CONTACT (an e-mail or URL) is appended when set.
-    NOMINATIM_USER_AGENT: str = "AureonAgentsAssembler/1.0 (self-hosted)"
-    NOMINATIM_CONTACT: str = ""
-    PLACES_HTTP_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=60)
-    # POST /places/resolve and /places/search together, per user per minute.
-    PLACES_RESOLVE_PER_MINUTE: int = Field(default=30, ge=1, le=600)
-    # GET /api/v1/places/export requests per user per hour.
-    PLACES_EXPORT_PER_HOUR: int = Field(default=5, ge=1, le=100)
-    # Google content (everything but the place id) is kept at most this many days (Google
-    # Maps Platform terms: 30), and refreshed on read once older than PLACES_GOOGLE_REFRESH_DAYS.
-    PLACES_GOOGLE_CACHE_DAYS: int = Field(default=30, ge=1, le=30)
-    PLACES_GOOGLE_REFRESH_DAYS: int = Field(default=28, ge=1, le=30)
-    # Trip Assistant suggestion runs (which hold provider previews) are deleted after this.
-    PLACES_SUGGESTION_RETENTION_DAYS: int = Field(default=30, ge=1, le=30)
-    # The daily cache cleanup (scheduler timezone). Empty = off (not recommended with Google).
-    PLACES_CLEANUP_CRON: str = "41 4 * * *"
-    # The Trip Assistant: off until this is on, the person has consented and the action's own
-    # switch is on (all checked before any model call).
-    PLACES_AI_ENABLED: bool = False
-    # Models: "fast" = PLACES_AI_MODEL, else the fast model (AI_MODEL_FAST, else
-    # AI_MODEL_ROUTER); "capable" = PLACES_AI_MODEL_CAPABLE, else AI_MODEL_MAIN.
-    PLACES_AI_MODEL: str = ""
-    PLACES_AI_MODEL_CAPABLE: str = ""
-    # Trip Assistant runs per user per minute (all actions together).
-    PLACES_AI_REQUESTS_PER_MINUTE: int = Field(default=10, ge=1, le=600)
     # How long a provider's model list (GET .../models: no tokens) is reused, seconds.
     AI_PROVIDER_MODELS_TTL_SECONDS: int = Field(default=600, ge=10, le=86_400)
     # --- Gemini and OpenAI: text-only chat providers (owner decision 2026-12-22, docs/26) ---
@@ -1164,16 +1126,6 @@ class Settings(BaseSettings):
     def fitness_model(self) -> str:
         """The Fitness Agent's model: FITNESS_AI_MODEL, else the fast model."""
         return (self.FITNESS_AI_MODEL or "").strip() or self.fast_model
-
-    @property
-    def google_maps_key(self) -> str:
-        return _secret_text(self.GOOGLE_MAPS_API_KEY)
-
-    def places_model(self, tier: str) -> str:
-        """The Trip Assistant's model for a tier: fast or capable."""
-        if tier == "capable":
-            return (self.PLACES_AI_MODEL_CAPABLE or "").strip() or self.AI_MODEL_MAIN.strip()
-        return (self.PLACES_AI_MODEL or "").strip() or self.fast_model
 
     def claude_price(self, model: str) -> tuple[Decimal, Decimal, Decimal] | None:
         """(input, output, cache read) USD per million tokens, or None (never called)."""
