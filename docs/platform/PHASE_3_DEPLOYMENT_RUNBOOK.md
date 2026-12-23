@@ -25,7 +25,7 @@
    - `pg_dump -Fc` of the aureon database, using the read-only/migrator role, as in the Phase 1/2 deploy;
    - `git rev-parse HEAD` of the prod checkout, plus copies of `.env` and `compose.override.yaml`;
    - a tag of the current API image: `docker tag aureon-agentic:<current> aureon-agentic:rollback-phase3`.
-4. **Rollback rehearsal on a restored dump** (strongly recommended; not done in Phase 3 development):
+4. **Rollback rehearsal on a restored dump** (done 2026-12-23 on the `predeploy-phase3-20261223T094718Z` dump; see `PHASE_3_DEPLOYMENT_REPORT.md`):
    - restore the dump into a throwaway PG17 with the real roles (`aureon_migrator`, `aureon_app`);
    - run `alembic upgrade head`, then `alembic downgrade 0044`, then `alembic upgrade head`;
    - check the grants of `orch.control_requests`, `orch.side_effects`, `plugins.artifacts` and `plugins.lifecycle_requests`.
@@ -58,7 +58,7 @@
 ## 4. Sandbox (optional, separate approval)
 
 Not part of the default deploy.
-1. **Recommended first: install gVisor.** This needs sudo, so it needs the owner. Install the `runsc` binary, add `"runtimes": {"runsc": {"path": "/usr/local/bin/runsc"}}` to `/etc/docker/daemon.json`, and restart dockerd (a brief outage of every container). Without it, only *reviewed* imported plugins can run (hardened runc); untrusted plugins stay refused.
+1. **Recommended first: install gVisor.** Follow `PHASE_3_GVISOR_RUNBOOK.md` (host checks, apt install of `runsc`, one `daemon.json` key, `systemctl reload docker` with no container restart, verification, rollback). It needs sudo and the owner's separate approval.
 2. **Build and pin the image.** Run `docker build -f sandbox/Dockerfile -t aureon-sandbox:<tag> .`, then set `SANDBOX_IMAGE=aureon-sandbox@sha256:<digest>`.
 3. **Set the launcher environment in `.env`:**
    - `SANDBOX_LAUNCHER_TOKEN`: 48+ random characters, never committed;

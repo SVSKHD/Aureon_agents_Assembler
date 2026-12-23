@@ -32,7 +32,7 @@ Phase 3 delivered the secure Python runtime, the sandbox, the DAG workflow engin
 ## 3. Open items, by priority
 
 ### Needs the owner (sudo or decisions)
-1. **gVisor (`runsc`)**: the installation and the `daemon.json` change need sudo. Until it is installed, untrusted plugins are refused on this host.
+1. **gVisor (`runsc`)**: the installation and the `daemon.json` change need sudo; the exact procedure is `PHASE_3_GVISOR_RUNBOOK.md` (a `systemctl reload docker`, no container restart). Until it is installed, untrusted plugins are refused on this host, and `SANDBOX_MIN_ISOLATION_UNTRUSTED` can only be `runsc`.
 2. **Server CI gate (TD-07)**: needs sudo.
 3. **Deployment approval** for Phase 3 (`PHASE_3_DEPLOYMENT_RUNBOOK.md`), and separately for enabling the sandbox.
 4. **Retention windows:** confirm `PLUGINS_EXECUTION_RETENTION_DAYS` and `ORCH_TASK_RETENTION_DAYS` before setting `RETENTION_CLEANUP_ENABLED=true`.
@@ -47,8 +47,8 @@ Phase 3 delivered the secure Python runtime, the sandbox, the DAG workflow engin
    - There is no secret broker; `secret_provider` is unset, so secret-using sandbox plugins are refused.
    - Sandbox plugins are stdlib-only.
    - There is no egress proxy, so all network policies other than none are refused.
-4. **SR-08:** the python-only scope does not cross raw threads or `run_in_executor`. Keep model calls on asyncio or `asyncio.to_thread`, or propagate the context explicitly.
-5. **SR-06 remainder:** a plugin can close its own violation channel (defense in depth only).
+4. **SR-08 (fixed):** the python-only scope follows raw threads and thread pools. A thread started inside a python-only step keeps refusing model calls for its whole life; do not start long-lived shared threads from plugin steps.
+5. **SR-06c (fixed):** tampering with the violation channel is itself a violation. The audit hook's decision logic still runs in the plugin's address space (defense in depth only; the container is the boundary).
 6. **Budgets:**
    - `budget_used` has no wall-time counter, so the UI never shows `max_wall_seconds`;
    - `budget_used` accumulates across `retry_run`;

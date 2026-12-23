@@ -99,4 +99,4 @@ The sandbox stays off until gVisor is installed and the owner approves enabling 
 
 ## 7. Outstanding
 
-See `PHASE_4_HANDOVER.md` §3: gVisor (sudo), TD-07 (sudo), the closure coupling to `contract.py`, graph-step approvals, a secret broker and egress proxy, SR-06/SR-08 remainders, the budget wall-time counter, and a browser check of the Astra workspace.
+See `PHASE_4_HANDOVER.md` §3: gVisor (sudo), TD-07 (sudo), the closure coupling to `contract.py`, graph-step approvals, a secret broker and egress proxy, SR-09's residual (socket access; gVisor runbook `PHASE_3_GVISOR_RUNBOOK.md`), the budget wall-time counter, and a browser check of the Astra workspace.
