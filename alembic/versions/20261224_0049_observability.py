@@ -15,7 +15,8 @@ the table owner). The read-only role gets SELECT. DELETE on orch.tasks / task_st
 task_events (0038, schema-wide) and on plugins.executions (0041) already exists, so the
 retention job needs no new grant.
 
-Additive: the previous image runs unchanged on this schema.
+Additive: the previous image runs unchanged on this schema. Downgrade keeps the control
+requests in aureon_rollback_kept; a later upgrade restores those whose run still exists (F-2).
 
 Revision ID: 0049
 Revises: 0047
@@ -58,6 +59,47 @@ END $$;
 """
 
 
+# Rollback keep (F-2), as in 0045: a downgrade copies the rows of the table it drops into the
+# private schema aureon_rollback_kept; a later upgrade puts them back.
+KEEP = "aureon_rollback_kept"
+
+
+def _kept(name: str) -> bool:
+    return bool(
+        op.get_bind().scalar(sa.text("SELECT to_regclass(:n) IS NOT NULL"), {"n": f"{KEEP}.{name}"})
+    )
+
+
+def _keep_table(name: str, qualified: str) -> None:
+    if not op.get_bind().scalar(sa.text(f"SELECT count(*) FROM {qualified}")):
+        return
+    if _kept(name):
+        raise RuntimeError(f"{KEEP}.{name} still holds rows from an earlier downgrade")
+    op.execute(f"CREATE SCHEMA IF NOT EXISTS {KEEP}")
+    op.execute(f"REVOKE ALL ON SCHEMA {KEEP} FROM PUBLIC")
+    op.execute(f"CREATE TABLE {KEEP}.{name} AS SELECT * FROM {qualified}")
+
+
+def _restore_table(name: str, qualified: str, cols: str) -> None:
+    if not _kept(name):
+        return
+    op.execute(
+        f"INSERT INTO {qualified} ({cols}) OVERRIDING SYSTEM VALUE "
+        f"SELECT {cols} FROM {KEEP}.{name} ON CONFLICT DO NOTHING"
+    )
+    op.execute(
+        f"SELECT setval(pg_get_serial_sequence('{qualified}', 'id'), "
+        f"GREATEST((SELECT max(id) FROM {qualified}), 1))"
+    )
+    op.execute(f"DROP TABLE {KEEP}.{name}")
+    if not op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = :k"),
+        {"k": KEEP},
+    ):  # fmt: skip
+        op.execute(f"DROP SCHEMA IF EXISTS {KEEP}")
+
+
 def upgrade() -> None:
     op.create_table(
         "control_requests",
@@ -92,9 +134,20 @@ def upgrade() -> None:
         postgresql_where=sa.text("status IN ('succeeded','failed','cancelled')"),
     )
     op.execute(GRANTS)
+    if _kept("orch_control_requests"):
+        # task_id is ON DELETE CASCADE: requests of runs deleted meanwhile go with them.
+        op.execute(
+            f"DELETE FROM {KEEP}.orch_control_requests k "
+            "WHERE NOT EXISTS (SELECT 1 FROM orch.tasks t WHERE t.id = k.task_id)"
+        )
+    _restore_table(
+        "orch_control_requests", "orch.control_requests",
+        "id, user_id, idempotency_key, task_id, step_id, action, request_digest, created_at",
+    )  # fmt: skip
 
 
 def downgrade() -> None:
+    _keep_table("orch_control_requests", "orch.control_requests")
     op.drop_index("ix_orch_tasks_finished", table_name="tasks", schema=ORCH)
     op.drop_index("ix_plugin_executions_finished", table_name="executions", schema="plugins")
     op.drop_table("control_requests", schema=ORCH)

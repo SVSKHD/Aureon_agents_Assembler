@@ -1746,6 +1746,7 @@ async def retry_run(
     *,
     actor: str,
     step_keys: list[str] | None = None,
+    paused: bool = False,
     now: datetime | None = None,
 ) -> OrchTask:
     """Re-queue only the failed / cancelled steps (or the given ones) and their dependents
@@ -1755,7 +1756,11 @@ async def retry_run(
 
     `uncertain` steps are never re-queued here (SR-05): their side effect may have happened,
     and only an admin's `reconcile_step` decides. They are kept as they are and keep blocking
-    their dependents."""
+    their dependents.
+
+    The pause state is explicit (F-1): `paused` replaces whatever the run had before, so a run
+    cancelled or failed while paused runs again unless the caller asks for it to stay paused.
+    The trace records both the old and the new state."""
     now = now or _now()
     task = await _locked_or_404(db, task_id)
     if task.status not in ("failed", "cancelled"):
@@ -1803,14 +1808,20 @@ async def retry_run(
         else:
             _reset(s)
         requeued.append(s.step_key or "")
+    was_paused = bool(task.paused)
     task.status = "queued"
     task.finished_at = None
     task.cancel_requested = False
     task.cancel_reason = None
+    task.paused = paused
     task.next_run_at = now
     task.updated_at = now
     await record_event(
-        db, task.id, actor, "run_retry_requested", detail={"steps": sorted(requeued)[:64]}
+        db,
+        task.id,
+        actor,
+        "run_retry_requested",
+        detail={"steps": sorted(requeued)[:64], "paused": paused, "was_paused": was_paused},
     )
     return task
 
