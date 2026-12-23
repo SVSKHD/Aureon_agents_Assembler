@@ -1,16 +1,17 @@
 # Phase 4 handover
 
-Phase 3 delivered the secure Python runtime, the sandbox, the DAG workflow engine and the Astra runtime workspace. **Phase 4 has not started** and needs the owner's approval. The Dynamic AI Agent Builder was deliberately not implemented.
+**Phase 3 is completed** (2026-12-23). It delivered the secure Python runtime, the sandbox, the DAG workflow engine and the Astra runtime workspace, and is deployed to production (`PHASE_3_DEPLOYMENT_REPORT.md` §9). **Phase 4 has not started** and needs the owner's approval. The Dynamic AI Agent Builder was deliberately not implemented.
 
 ## 1. State at handover
 
 | Item | Value |
 |---|---|
-| Backend branch | `feat/phase3-runtime` (local only, not pushed), from `main` 9d1edb2 |
-| Frontend branch | `feat/phase3-runtime-workspace` (local only, not pushed), from `dev02` 16287a8 |
-| Migrations | 0045 → 0047 → 0049 (revisions 0046 and 0048 were removed). Not applied to production. |
-| Production | unchanged: `main` 9d1edb2, `dev02` 16287a8, head 0044 |
-| Sandbox | off (`SANDBOX_ENABLED=false`, compose profile `sandbox`). Dev image `aureon-sandbox:dev` = `sha256:d5de43a4…0cdc` |
+| Production backend | `main` **ee1be99** (Phase 3 PR #90, closure PR #92 with F-1/F-2, report PRs #91/#93) |
+| Production frontend | `dev02` **13feb2d** (PR #137, retry dialog PR #139), release `13feb2d1d9cd` |
+| Migrations | head **0049** in production (0045 → 0047 → 0049; 0046 and 0048 were removed). Downgrades keep Phase 3 data (F-2). |
+| Sandbox | off (`SANDBOX_ENABLED=false`, no `sandbox` profile, no launcher container). Untrusted plugin execution **disabled**; gVisor **not installed**. |
+| Backups and evidence (keep) | `/mnt/spasta-data/backups/predeploy-phase3-20261223T094718Z/` and `/mnt/spasta-data/backups/predeploy-phase3-final-20261223T142348Z/` (dumps, globals, config, web release, screenshots, query output) |
+| Rollback images (keep) | `aureon-*:rollback-phase3`, `aureon-*:rollback-p3final`, `aureon-{imaging,coding,music}:running-p3final`, plus the rotating `:rollback` |
 | Plugins | 54 versions in the catalogue (45 active built-ins, 9 drafts); no draft activated |
 
 ## 2. What Phase 4 can build on
@@ -32,10 +33,18 @@ Phase 3 delivered the secure Python runtime, the sandbox, the DAG workflow engin
 ## 3. Open items, by priority
 
 ### Needs the owner (sudo or decisions)
-1. **gVisor (`runsc`)**: the installation and the `daemon.json` change need sudo; the exact procedure is `PHASE_3_GVISOR_RUNBOOK.md` (a `systemctl reload docker`, no container restart). Until it is installed, untrusted plugins are refused on this host, and `SANDBOX_MIN_ISOLATION_UNTRUSTED` can only be `runsc`.
-2. **Server CI gate (TD-07)**: needs sudo.
-3. **Deployment approval** for Phase 3 (`PHASE_3_DEPLOYMENT_RUNBOOK.md`), and separately for enabling the sandbox.
-4. **Retention windows:** confirm `PLUGINS_EXECUTION_RETENTION_DAYS` and `ORCH_TASK_RETENTION_DAYS` before setting `RETENTION_CLEANUP_ENABLED=true`.
+1. **gVisor (`runsc`): pending.** The owner runs `scripts/ops/gvisor-owner.sh` (procedure in `PHASE_3_GVISOR_RUNBOOK.md` §0: sudo, a `systemctl reload docker`, no container restart). Until then untrusted plugins are refused on this host, and enabling the sandbox needs a separate approval.
+2. **Outstanding security validation** (none of these has been done in production):
+   - the untrusted-plugin sandbox under `runsc`: isolation, egress refusal, resource limits and the refusal of a downgrade to in-process;
+   - the approval controls end to end (no approvable target exists while untrusted plugins are off);
+   - fetching one user's artifact as another user over the API (ownership is only checked in the database so far);
+   - a keyboard-only and screen-reader pass of the runtime workspace (F-3, deferred to Phase 6).
+3. **Places PR #89:** renumbered to migration 0050, but **must not merge** until its plugin checksum conflicts are resolved. Its edits to `types.py`, `config.py` and `safe_http.py` change the closures of all 45 released built-ins, and its 8 Places plugins are not in `catalogue.lock.json`. Move those edits out of the closure modules and add only the 8 lock entries.
+4. **Redis connectivity:** `coding-worker` is only on the `private-ai` network, so it cannot reach `aureon-redis` (`app_settings_report_failed` / `ConnectionError` every 5 min). This predates Phase 3.
+5. **Anthropic credential:** the API logs `ai_models_unavailable` (`ai_auth_failed`). The provider rejects the configured credential; configuring a new one needs the owner. Phase 3 made no AI calls.
+6. **Server CI gate (TD-07)**: needs sudo.
+7. **Restore from dump:** database-level grants are not in `pg_dump`. Re-run `deploy/sql/roles.sql` after a restore and before any downgrade.
+8. **Retention windows:** confirm `PLUGINS_EXECUTION_RETENTION_DAYS` and `ORCH_TASK_RETENTION_DAYS` before setting `RETENTION_CLEANUP_ENABLED=true`.
 
 ### Engineering debt
 1. **The closure lock depends on `app/plugins/contract.py`.** It is in every built-in closure, so any edit to it means new versions of all 45 built-ins.
@@ -59,7 +68,7 @@ Phase 3 delivered the secure Python runtime, the sandbox, the DAG workflow engin
 
 ### Frontend
 - **Approval links** go to the inbox, not to the specific request.
-- **No browser check yet:** the runtime workspace has not been checked in a browser against a deployed backend, on mobile or desktop. Do it at Stage 2 of the deployment.
+- **Browser check:** done on production (desktop and iPhone 13, signed in as `user`); see the deployment report §8 and §9.
 - **Unused fields:** the typed backend fields `side_effects`, `policy_violations` and the step `sandbox_id` are not shown yet.
 
 ## 4. Working rules that held up (keep them)
