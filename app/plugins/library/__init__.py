@@ -17,7 +17,7 @@ from app.plugins.contract import PluginSpec
 
 def builtin_plugins() -> list[PluginSpec]:
     from app.plugins.adapters import documents, orch_actions, research
-    from app.plugins.library import analysis, ingestion, reporting, text, transform
+    from app.plugins.library import analysis, ingestion, places, reporting, text, transform
 
     specs: list[PluginSpec] = []
     for module in (
@@ -29,6 +29,7 @@ def builtin_plugins() -> list[PluginSpec]:
         research,
         documents,
         orch_actions,
+        places,
     ):
         specs.extend(module.plugins())
     refs = [s.ref for s in specs]
