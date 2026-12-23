@@ -296,13 +296,8 @@ async def sync_catalogue(
             .on_conflict_do_nothing(index_elements=["id"])
         )
         values = version_row_values(spec, checksum=checksum, now=now)
-        if (
-            spec.execution_mode is ExecutionMode.sandbox
-            and spec.provenance.creation_method is not CreationMethod.builtin
-        ):
-            values["artifact_sha256"] = await _record_artifact(
-                db, validation.describe_only_bundle(spec), actor=actor
-            )
+        # A describe-only sandbox spec has no artifact: resolve_policy refuses it
+        # (`artifact_missing`); imports carry their bundle (import_bundle).
         try:
             verdict = closure_verdict(spec)
         except closure_mod.ClosureError:
@@ -522,7 +517,10 @@ async def transition(
         raise IllegalLifecycleMove("illegal_lifecycle_move", f"{src.value} -> {to.value}")
     builtin = is_builtin_row(row)
     evidence = test_evidence if test_evidence is not None else row.test_evidence
-    if to is Lifecycle.validated and not builtin:
+    # draft -> validated needs passing evidence. pending_approval -> validated is the
+    # rollback of an approval that ended without approving: request_approval re-checks the
+    # evidence before any new request, so a drifted version cannot advance from there.
+    if to is Lifecycle.validated and not builtin and src is Lifecycle.draft:
         problems = validation.evidence_problems(row, evidence)
         if problems:
             raise IllegalLifecycleMove("validation_required", "; ".join(problems[:5]))

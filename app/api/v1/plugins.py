@@ -665,9 +665,7 @@ async def import_plugin_bundle(
         files = validation.decode_files(body.files, body.encoding)
         b = validation.build_bundle(body.manifest, files, body.lockfile)
     except validation.BundleError as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": exc.code, "detail": exc.message}
-        ) from exc
+        raise HTTPException(422, {"code": exc.code, "detail": exc.message}) from exc
     m = b.manifest
     digest = registry.request_digest("import", m.plugin_id, m.version, {"sha256": b.sha256})
     if (hit := await _replay(db, admin, idempotency_key, digest)) is not None:

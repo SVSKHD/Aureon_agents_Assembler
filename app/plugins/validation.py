@@ -4,17 +4,17 @@
 A *sandbox bundle* is the complete, content-addressed definition of an imported or generated
 plugin: its manifest, its source files (helper modules included) and its dependency
 lockfile. The platform never imports or executes it: only the sandbox supervisor loads it,
-inside the sandbox container. Format (`aureon.bundle.v1`), canonical JSON, UTF-8, sorted
-keys, no whitespace:
+inside the sandbox container. Format (`aureon.bundle.v1`): the deterministic zip archive the
+supervisor unpacks (app/sandbox/supervisor.py `unpack_bundle`; stored, sorted members, fixed
+timestamps and modes):
 
-    {"format": "aureon.bundle.v1",
-     "manifest": {...},                       # see `Manifest`
-     "files": {"plugin.py": "<source>", ...}, # relative POSIX paths -> UTF-8 text
-     "lockfile": "name==1.2.3 --hash=sha256:..."}
+    plugin.py, helpers/x.py, ...   # the source files (relative POSIX paths, UTF-8 text)
+    aureon_bundle.json             # {"format": "aureon.bundle.v1", "manifest": {...}}
+    requirements.lock              # "name==1.2.3 --hash=sha256:..." lines (when any)
 
-`artifact_sha256 = sha256(bundle bytes)`: one checksum covers every bundle file, the
-manifest (entrypoint and declared execution fields included) and the lockfile. The sandbox
-launcher re-verifies it before every run (protocol.SandboxJob.artifact_sha256).
+`artifact_sha256 = sha256(zip bytes)`: one checksum covers every bundle file, the manifest
+(entrypoint and declared execution fields included) and the lockfile. The sandbox executor
+re-verifies it before every run, and the version's `source_ref` is the manifest entrypoint.
 
 The validation pipeline produces `test_evidence` (stored on the version; results, not code):
 
@@ -41,9 +41,11 @@ from __future__ import annotations
 import ast
 import base64
 import hashlib
+import io
 import json
 import re
 import uuid
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,7 +64,6 @@ from app.plugins.contract import (
     FilesystemAccess,
     NetworkAccess,
     SideEffect,
-    Trust,
 )
 
 if TYPE_CHECKING:
@@ -90,6 +91,11 @@ LOCK_LINE_RE = re.compile(
 # The sandbox image's installed distributions (workstream A publishes it). Absent: nothing
 # is allowed, so any dependency fails validation (fail closed).
 SANDBOX_LOCK_PATH = Path(__file__).resolve().parents[2] / "sandbox" / "requirements.lock"
+# Zip members the platform writes next to the source files (covered by the bundle sha256).
+MANIFEST_MEMBER = "aureon_bundle.json"
+LOCKFILE_MEMBER = "requirements.lock"
+_RESERVED_MEMBERS = frozenset({MANIFEST_MEMBER, LOCKFILE_MEMBER})
+_ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 
 
 class BundleError(Exception):
@@ -241,14 +247,25 @@ class Bundle:
     lockfile: str
 
     def to_bytes(self) -> bytes:
-        return _canonical(
-            {
-                "format": BUNDLE_FORMAT,
-                "manifest": self.manifest.model_dump(mode="json"),
-                "files": dict(sorted(self.files.items())),
-                "lockfile": self.lockfile,
-            }
-        )
+        """The deterministic zip the sandbox supervisor unpacks (app/sandbox/supervisor.py):
+        stored (no compression), sorted members, fixed timestamps and modes. Members: the
+        source files, `aureon_bundle.json` (format + manifest) and, when present,
+        `requirements.lock`. The sha256 of these bytes is the version's artifact_sha256, so
+        it covers every file, the manifest and the lockfile."""
+        members = dict(self.files)
+        members[MANIFEST_MEMBER] = _canonical(
+            {"format": BUNDLE_FORMAT, "manifest": self.manifest.model_dump(mode="json")}
+        ).decode()
+        if self.lockfile:
+            members[LOCKFILE_MEMBER] = self.lockfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as z:
+            for name in sorted(members):
+                info = zipfile.ZipInfo(name, date_time=_ZIP_DATE)
+                info.external_attr = 0o100644 << 16
+                info.create_system = 3
+                z.writestr(info, members[name].encode())
+        return buf.getvalue()
 
     @property
     def sha256(self) -> str:
@@ -287,6 +304,8 @@ def build_bundle(
     for path, content in files.items():
         if not isinstance(path, str) or not FILE_PATH_RE.match(path) or ".." in path:
             raise BundleError("bad_file_path", "file paths are relative POSIX names")
+        if path in _RESERVED_MEMBERS:
+            raise BundleError("bad_file_path", f"{path} is reserved")
         if not path.endswith(ALLOWED_SUFFIXES):
             raise BundleError("bad_file_type", "only .py .json .txt .md .csv files")
         if not isinstance(content, str) or "\x00" in content:
@@ -308,52 +327,28 @@ def build_bundle(
 def parse_bundle(data: bytes) -> Bundle:
     """The inverse of Bundle.to_bytes (canonical form required: re-encoding must give the
     same bytes, so the sha256 is unambiguous)."""
+    if len(data) > MAX_BUNDLE_BYTES:
+        raise BundleError("bundle_too_large", f"a bundle is at most {MAX_BUNDLE_BYTES} bytes")
     try:
-        doc = json.loads(data.decode())
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            if len(infos) > MAX_FILES + len(_RESERVED_MEMBERS):
+                raise BundleError("bundle_too_large", f"at most {MAX_FILES} files")
+            if sum(i.file_size for i in infos) > MAX_BUNDLE_BYTES:
+                raise BundleError("bundle_too_large", "bundle too large when unpacked")
+            members = {i.filename: z.read(i).decode() for i in infos}
+        doc = json.loads(members.pop(MANIFEST_MEMBER))
+    except BundleError:
+        raise
+    except (zipfile.BadZipFile, KeyError, ValueError, UnicodeDecodeError, EOFError):
         raise BundleError("bad_bundle", "not a bundle") from None
     if not isinstance(doc, dict) or doc.get("format") != BUNDLE_FORMAT:
         raise BundleError("bad_bundle", "unknown bundle format")
-    b = build_bundle(doc.get("manifest") or {}, doc.get("files") or {}, doc.get("lockfile") or "")
+    lockfile = members.pop(LOCKFILE_MEMBER, "")
+    b = build_bundle(doc.get("manifest") or {}, members, lockfile)
     if b.to_bytes() != data:
         raise BundleError("bad_bundle", "bundle is not in canonical form")
     return b
-
-
-def describe_only_bundle(spec: Any) -> Bundle:
-    """The bundle of a describe-only sandbox PluginSpec (no code, can never validate). Phase
-    2 registered such specs as drafts; 0045 requires an artifact for every non-builtin
-    sandbox version, so sync records this content-addressed description instead."""
-    schemas = spec.schemas()
-    m = Manifest(
-        plugin_id=spec.plugin_id,
-        version=spec.version,
-        name=spec.name,
-        description=spec.description,
-        category=spec.category,
-        capabilities=sorted(spec.capabilities),
-        entrypoint="",
-        input_schema=schemas["input"],
-        output_schema=schemas["output"],
-        config_schema=schemas["config"],
-        determinism=spec.determinism,
-        idempotent=spec.idempotent,
-        retry_eligible=spec.retry_eligible,
-        side_effect=spec.side_effect,
-        timeout_seconds=spec.limits.timeout_seconds,
-        permissions=sorted(spec.security.permissions),
-        network=spec.security.network,
-        filesystem=spec.security.filesystem,
-        secret_refs=sorted(spec.security.secret_refs),
-        approval_required=spec.security.approval_required,
-        trust="reviewed" if spec.security.trust is Trust.reviewed else "untrusted",
-        creation_method=spec.provenance.creation_method.value,
-        author=spec.provenance.author[:120],
-        dependencies=[tuple(d) for d in spec.provenance.dependencies],
-        ai_usage=spec.ai_usage,
-        describe_only=True,
-    )
-    return Bundle(m, {}, "")
 
 
 def version_values_from_manifest(b: Bundle, *, sandbox_image: str | None = None) -> dict[str, Any]:
@@ -391,7 +386,8 @@ def version_values_from_manifest(b: Bundle, *, sandbox_image: str | None = None)
         "approval_required": m.approval_required,
         "trust": m.trust,
         "creation_method": m.creation_method,
-        "source_ref": f"bundle:{b.sha256}"[:300],
+        # the sandbox executor's entrypoint (module:function inside the bundle)
+        "source_ref": m.entrypoint,
         "wraps": None,
         "dependencies": [list(d) for d in m.dependencies],
         "test_refs": [f"bundle:{b.sha256[:12]}::{t.name}" for t in m.tests],
@@ -524,7 +520,13 @@ def scan_source(
                 if not scratch:
                     _finding(out, path, node, f"file_access:{node.attr}")
         elif isinstance(node, ast.Name):
-            if node.id in BANNED_CALLS and not isinstance(node.ctx, ast.Store):
+            # `input` is also the sandbox entrypoint's first parameter (run(input, config)):
+            # only a call to it is refused (above), not the name.
+            if (
+                node.id in BANNED_CALLS
+                and node.id != "input"
+                and not isinstance(node.ctx, ast.Store)
+            ):
                 _finding(out, path, node, f"name:{node.id}")
             elif node.id in ("__builtins__", "__loader__", "__spec__", "__file__"):
                 _finding(out, path, node, f"dunder:{node.id}")
@@ -682,8 +684,10 @@ def _schema_problems(schema: Mapping[str, Any], value: Any) -> list[str]:
     problems = [f"missing {k}" for k in schema.get("required", []) if k not in value]
     if schema.get("additionalProperties") is False:
         problems += [f"undeclared {k}" for k in value if k not in props]
-    types: dict[str, type | tuple[type, ...]] = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
-             "object": dict, "array": list, "null": type(None)}  # fmt: skip
+    types: dict[str, type | tuple[type, ...]] = {
+        "string": str, "integer": int, "number": (int, float), "boolean": bool,
+        "object": dict, "array": list, "null": type(None),
+    }  # fmt: skip
     for k, v in value.items():
         t = (props.get(k) or {}).get("type")
         if isinstance(t, str) and t in types:
@@ -880,7 +884,6 @@ __all__ = [
     "ValidationContext",
     "build_bundle",
     "check_security",
-    "describe_only_bundle",
     "evidence_digest",
     "evidence_problems",
     "finish_evidence",
