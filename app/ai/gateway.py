@@ -22,6 +22,11 @@ Every call, in order:
    cancelled by the user (POST /api/ai/chat/{turn_id}/cancel) is settled at its reserved worst
    case, with error "cancelled": the bill for a partial answer is not reported once the
    stream is closed, so the budget errs on the safe side.
+7. Attribution (Phase 2, docs/platform/AI_INVOCATION_ATTRIBUTION.md): the reservation records
+   the bound trace context and declared purpose (app/ai/budget.py `attribution`); the
+   settlement records the model the API says answered (`response_model`; `model` stays the
+   requested one, which pricing keys on) and whether tokens and cost are known. An error or a
+   cancellation leaves both unknown (flagged, never a silent zero).
 
 Gemini and OpenAI (text only) have their own gateways under app/ai/providers/ with the same
 rules (docs/26-ai-providers.md).
@@ -153,6 +158,15 @@ def _translate(exc: Exception) -> GatewayError:
         err.code = "unreachable"
         return err
     return GatewayError(f"Claude call failed ({type(exc).__name__})")
+
+
+def sdk_message_endpoints() -> list[tuple[Any, str]]:
+    """The SDK's message endpoints (class, method), for app/ai/attribution.py's
+    forbid_model_calls(): only this module may import the SDK."""
+    from anthropic.resources.messages import AsyncMessages, Messages
+
+    return [(AsyncMessages, "create"), (AsyncMessages, "stream"),
+            (Messages, "create"), (Messages, "stream")]  # fmt: skip
 
 
 def _usage(msg: Message) -> TokenUsage:
@@ -333,15 +347,25 @@ class ClaudeGateway:
                 cost_usd=cost,
                 request_id=getattr(msg, "_request_id", None),
                 stop_reason=msg.stop_reason,
+                response_model=getattr(msg, "model", None) or None,
             )
         except asyncio.CancelledError:
             # Stopped by the user: what the partial answer cost is unknown, so the reservation
-            # keeps its worst case (the safe side).
-            settled = Settlement(outcome="error", cost_usd=estimate, error="cancelled")
+            # keeps its worst case (the safe side), flagged unknown.
+            settled = Settlement(
+                outcome="error",
+                cost_usd=estimate,
+                error="cancelled",
+                tokens_known=False,
+                cost_known=False,
+            )
             raise
         except Exception as exc:
             err = _translate(exc)
             settled.error = err.code
+            # No final message, so no usage: the zeros on this row are unknowns, not "free".
+            # (The cost settled is unchanged from before attribution: 0 for an error.)
+            settled.tokens_known = settled.cost_known = False
             raise err from None
         finally:
             settled.latency_ms = int((time.monotonic() - t0) * 1000)

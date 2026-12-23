@@ -1,0 +1,9 @@
+sku,name,category,price,qty,updated
+A100,Widget,tools,9.99,10,2026-01-05
+A101,Gadget,tools,19.5,,2026-01-06
+A100,Widget,tools,9.99,10,2026-01-05
+B200,  Sprocket ,parts,4.25,100,2026-02-01
+B201,"=HYPERLINK(""http://evil.example/x"",""click"")",parts,-3,5,2026-02-02
+C300,Gizmo,toys,49,2,2026-03-01
+C301,Doohickey,toys,1200,1,2026-03-02
+C302,gizmo,toys,49,3,2026-03-03

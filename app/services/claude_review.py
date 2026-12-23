@@ -31,12 +31,14 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.budget import PgUsageStore, UsageStore
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.integrations.claude_cli import ClaudeCLI
 from app.integrations.github.client import GitHubClient, GitHubError
 from app.integrations.github.redact import redact as redact_tokens
 from app.models.reviews import DEDUPE_WHERE, Review
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 from app.schemas.reviews import ReviewOutput
 from app.services import audit
 from app.services import github_ops as ops
@@ -372,9 +374,15 @@ async def _finish(maker: async_sessionmaker[AsyncSession], job: ReviewJob, out: 
 
 
 async def review(
-    job: ReviewJob, settings: Settings, client: GitHubClient, cli: ClaudeCLI
+    job: ReviewJob,
+    settings: Settings,
+    client: GitHubClient,
+    cli: ClaudeCLI,
+    *,
+    store: UsageStore | None = None,
 ) -> Outcome:
-    """Steps 1-4 of the module docstring; never raises for an expected failure."""
+    """Steps 1-4 of the module docstring; never raises for an expected failure. With a usage
+    store the CLI run is recorded in ai.usage (app/integrations/claude_cli.py, TD-03)."""
     cap = settings.CLAUDE_REVIEW_MAX_DIFF_BYTES
     try:
         raw, too_large = await fetch_diff(client, job.repo, job.base_sha, job.head_sha, cap)
@@ -410,7 +418,9 @@ async def review(
     prompt = build_prompt(filtered.title, filtered.body, filtered.diff)
     started = time.monotonic()
     try:
-        res = await cli.run(prompt, avail.path)
+        # A PR review someone asked for (POST /reviews or the webhook the owner enabled).
+        with ai_purpose(AiPurpose.code_review, AiNecessity.user_requested, AiCategory.devops):
+            res = await cli.run(prompt, avail.path, store=store)
     except OSError as exc:
         cli.invalidate()
         return _unavailable("cli_error", f"could not start the CLI ({type(exc).__name__})",
@@ -452,7 +462,7 @@ async def run_job(
             await db.execute(
                 update(Review).where(Review.id == job.review_id).values(status="running")
             )
-        out = await review(job, settings, client, cli)
+        out = await review(job, settings, client, cli, store=PgUsageStore(maker))
     except asyncio.CancelledError:
         await _finish(maker, job, _unavailable("cancelled", "the server shut down", {}))
         raise

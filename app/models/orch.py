@@ -18,6 +18,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -45,6 +46,8 @@ class OrchTask(Base):
         UniqueConstraint("owner_user_id", "idempotency_key", name="uq_orch_tasks_owner_idem"),
         Index("ix_orch_tasks_due", "status", "paused", "next_run_at"),
         Index("ix_orch_tasks_owner_created", "owner_user_id", "created_at"),
+        Index("ix_orch_tasks_correlation", "correlation_id"),
+        Index("ix_orch_tasks_workflow", "workflow_id", "workflow_version"),
         {"schema": "orch"},
     )
 
@@ -70,6 +73,11 @@ class OrchTask(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 2 tracing (migration 0042): the workflow version this run executes (NULL for an
+    # ad-hoc task) and the correlation id every record of the run carries.
+    workflow_id: Mapped[str | None] = mapped_column(String(100))
+    workflow_version: Mapped[int | None] = mapped_column(Integer)
+    correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 class OrchStep(Base):
@@ -106,12 +114,18 @@ class OrchStep(Base):
     error_code: Mapped[str | None] = mapped_column(String(64))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 2: the exact plugin version a plugin step runs (pinned at task creation).
+    plugin_id: Mapped[str | None] = mapped_column(String(100))
+    plugin_version: Mapped[str | None] = mapped_column(String(32))
 
 
 class OrchEvent(Base):
     __tablename__ = "task_events"
     __table_args__ = (
         Index("ix_orch_task_events_task", "task_id", "id"),
+        Index("ix_orch_task_events_correlation", "correlation_id", "id"),
+        Index("ix_orch_task_events_execution", "execution_id"),
+        UniqueConstraint("event_uuid", name="uq_orch_task_events_event_uuid"),
         {"schema": "orch"},
     )
 
@@ -121,4 +135,52 @@ class OrchEvent(Base):
     event: Mapped[str] = mapped_column(String(40))
     actor: Mapped[str] = mapped_column(String(64))
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Phase 2 trace fields (migration 0042). event_uuid is the stable trace event id;
+    # parent_event_uuid links an event to the one that caused it.
+    event_uuid: Mapped[uuid.UUID] = mapped_column(Uuid, server_default=text("gen_random_uuid()"))
+    parent_event_uuid: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    plugin_id: Mapped[str | None] = mapped_column(String(100))
+    plugin_version: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[str | None] = mapped_column(String(24))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+
+class OrchWorkflow(Base):
+    """A named workflow (Phase 2 minimal: sequential plugin steps). Phase 3 adds the compiler,
+    DAG edges and approval of versions on these same tables."""
+
+    __tablename__ = "workflows"
+    __table_args__ = (
+        CheckConstraint("id ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,4}$'", name="id_format"),
+        {"schema": "orch"},
+    )
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(2000), server_default=text("''"))
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrchWorkflowVersion(Base):
+    """An immutable workflow version: its definition pins exact plugin versions, so a run never
+    switches to a newer plugin silently (trigger orch.forbid_workflow_version_mutation)."""
+
+    __tablename__ = "workflow_versions"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", "version", name="uq_orch_workflow_versions"),
+        CheckConstraint("version >= 1", name="version_positive"),
+        CheckConstraint("length(sha256) = 64", name="sha_len"),
+        {"schema": "orch"},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("orch.workflows.id", ondelete="RESTRICT"))
+    version: Mapped[int] = mapped_column(Integer)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
