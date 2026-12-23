@@ -16,6 +16,8 @@ from app.api.v1 import (
     dhan_auth,
     dhan_feed,
     finance,
+    fitness,
+    fitness_ai,
     github,
     github_actions,
     github_issues,
@@ -85,3 +87,7 @@ api_router.include_router(aureon_v163.router)
 api_router.include_router(music.router)
 # /api/v1/music/admin: music clients and API keys (admin session + CSRF, docs/46)
 api_router.include_router(music_admin.router)
+# /api/v1/fitness: workouts, routines, programs, records, body, sync, export (docs/49)
+api_router.include_router(fitness.router)
+# /api/v1/fitness/ai: the Fitness Agent (consent + per-workflow switches; docs/49)
+api_router.include_router(fitness_ai.router)

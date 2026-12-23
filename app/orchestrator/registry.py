@@ -220,6 +220,28 @@ def builtin_manifests(freefall_base_url: str = "") -> list[Manifest]:
             ("claude",),
             ("complete", "usage.read"),
         ),
+        _internal(
+            "fitness",
+            "Fitness Agent",
+            "Optional workout helpers on Claude: program drafts, session and weekly reviews, "
+            "substitutions, progression and voice fallback. Off until enabled, consented and "
+            "switched on per workflow; results are proposals (docs/49).",
+            ("fitness",),
+            (
+                "fitness.program_builder",
+                "fitness.session_review",
+                "fitness.weekly_review",
+                "fitness.substitution",
+                "fitness.progression",
+                "fitness.voice_interpret",
+            ),
+            role="user",
+        ),
+        _not_implemented(
+            "opengym-mcp",
+            "openGym MCP",
+            "Interoperability with openGym over MCP (Aureon has no MCP client yet; docs/49).",
+        ),
         _not_implemented(
             "voice-studio",
             "Voice Studio",

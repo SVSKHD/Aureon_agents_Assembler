@@ -43,6 +43,9 @@ IMAGING = AgentSpec("imaging", "Stable Diffusion worker", "imaging")
 SCHEDULER = AgentSpec("scheduler", "Scheduler", "scheduler")
 # Heartbeat comes from the scheduler's `github_sync` task (docs/18-github-foundation.md).
 GITHUB = AgentSpec("github", "GitHub integration", "integration")
+# The Fitness Agent's workflows (docs/49-fitness.md): heartbeat from the API process; an admin
+# pause stops every workflow (503 ai_paused).
+FITNESS = AgentSpec("fitness", "Fitness agent", "llm")
 
 
 def effective_state(agent: Agent, stale_after: float, now: datetime | None = None) -> str:
