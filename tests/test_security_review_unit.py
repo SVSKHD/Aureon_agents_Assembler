@@ -430,3 +430,14 @@ def test_sr01_bounded_schema_keywords_keep_their_meaning() -> None:
     assert _schema_errors(p, {"m": 1}) != []
     # a pattern RE2 cannot run (backreference) makes the stored schema unusable: fail closed
     assert _schema_errors({"type": "string", "pattern": "(a)\\1"}, "aa") is None
+
+
+def test_sr08_whisper_transcription_is_a_guarded_model_call() -> None:
+    import asyncio
+
+    from app.core.config import Settings
+    from app.services import transcribe
+
+    with python_only_scope(run_id="r", step_id="s", plugin_ref="p@1.0.0"):
+        with pytest.raises(PythonOnlyViolation):
+            asyncio.run(transcribe.transcribe(Settings.model_construct(), b"", None))
