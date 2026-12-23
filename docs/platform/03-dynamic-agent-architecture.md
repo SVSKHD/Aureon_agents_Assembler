@@ -20,22 +20,22 @@ agent catalogue = `CentralRegistry` (`app/orchestrator/registry.py:367`) + heart
 ## 2. Plugin registry
 ### 2.1 Contract (generalises `ActionSpec`, VERIFIED at `actions.py:43`)
 ```python
-class PluginSpec(BaseModel):          # app/plugins/contract.py (new)
-    id: str                          # "research.backtest.run"
-    version: str                     # semver; (id, version) immutable once approved
+class PluginSpec(BaseModel):  # app/plugins/contract.py (new)
+    id: str  # "research.backtest.run"
+    version: str  # semver; (id, version) immutable once approved
     kind: Literal["det", "io", "write", "ai", "control"]
-    input_model: type[BaseModel]     # pydantic, extra="forbid" (same rule as ActionSpec)
+    input_model: type[BaseModel]  # pydantic, extra="forbid" (same rule as ActionSpec)
     output_model: type[BaseModel]
     idempotent: bool
-    approval_required: bool          # forced True for kind="write"
-    scopes: frozenset[str]           # ⊆ caller token scopes (task_store.py:183-226 check reused)
-    timeout_seconds: int             # ≤ lease − margin, or step uses lease renewal (04 §5)
-    resources: ResourceLimits        # cpu, mem_mb, wall_s, net: none|allowlist, fs: none|ro|scratch
+    approval_required: bool  # forced True for kind="write"
+    scopes: frozenset[str]  # ⊆ caller token scopes (task_store.py:183-226 check reused)
+    timeout_seconds: int  # ≤ lease − margin, or step uses lease renewal (04 §5)
+    resources: ResourceLimits  # cpu, mem_mb, wall_s, net: none|allowlist, fs: none|ro|scratch
     execution: Literal["inproc", "worker", "sandbox"]
     origin: Literal["builtin", "wrapped", "generated"]
-    ai_usage: Literal["none", "optional", "required"]   # feeds dependency reduction (06)
-    replaces_ai_signature: str | None                   # set when a det plugin supersedes an AI op
-    handler: Callable[[Ctx, BaseModel], Awaitable[BaseModel]]   # builtin/wrapped only
+    ai_usage: Literal["none", "optional", "required"]  # feeds dependency reduction (06)
+    replaces_ai_signature: str | None  # set when a det plugin supersedes an AI op
+    handler: Callable[[Ctx, BaseModel], Awaitable[BaseModel]]  # builtin/wrapped only
 ```
 `Outcome` and the error vocabulary (`tasks.py:62-64`: unreachable, not_configured, timeout, upstream_error, …)
 become the plugin result contract unchanged, so retry rules (`tasks.py:81-110`) apply to plugins as-is.
