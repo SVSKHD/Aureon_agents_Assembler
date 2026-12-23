@@ -48,6 +48,16 @@ def _q(url: str, sql: str) -> str:
     return _psql(url, sql).stdout.strip()
 
 
+def _head() -> str:
+    """The migration head of this tree (later migrations, e.g. Places 0050, follow 0049)."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    heads = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_heads()
+    assert len(heads) == 1, heads
+    return heads[0]
+
+
 def _alembic(url: str, *args: str) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "DATABASE_URL": url, "MIGRATIONS_DATABASE_URL": url}
     return subprocess.run(
@@ -236,7 +246,7 @@ def test_rollback_and_reupgrade_keep_phase3_data(scratch: str) -> None:
     ctl = _q(pg, "SELECT idempotency_key FROM orch.control_requests ORDER BY id")
     assert ctl == "ctl-f2-1"  # the deleted run's request went with it (CASCADE semantics)
     assert _q(pg, "SELECT idempotency_key FROM plugins.lifecycle_requests") == "life-f2-1"
-    assert _q(pg, "SELECT version_num FROM public.aureon_alembic_version") == "0049"
+    assert _q(pg, "SELECT version_num FROM public.aureon_alembic_version") == _head()
 
     # 5. With leftovers still kept, another downgrade refuses rather than mixing them.
     blocked_down = _alembic(url, "downgrade", "0044")
