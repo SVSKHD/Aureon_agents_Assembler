@@ -29,6 +29,7 @@ def test_defaults_match_the_plan(settings: Settings) -> None:
         "reserve": Decimal("10"),
         "kratos": Decimal("0"),  # KRATOS research route: refused until the owner sets a cap
         "fitness": Decimal("0"),  # the Fitness Agent: refused until the owner sets a cap
+        "places": Decimal("0"),  # the Trip Assistant: refused until the owner sets a cap
     }
 
 

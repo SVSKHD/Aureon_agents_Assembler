@@ -97,6 +97,7 @@ def _s(
 CATEGORIES = (
     "ai",
     "agents",
+    "places",
     "dhan",
     "github",
     "discord",
@@ -152,7 +153,7 @@ REGISTRY: dict[str, Spec] = {
             "ai",
             "json_object",
             'Monthly caps per budget (USD): {"investments": 40, "business": 30, "chat": 20, '
-            '"reserve": 10, "kratos": 0, "fitness": 0} (0 = refused until set)',
+            '"reserve": 10, "kratos": 0, "fitness": 0, "places": 0} (0 = refused until set)',
         ),
         _s(
             "AI_MODEL_PRICES",
@@ -175,6 +176,52 @@ REGISTRY: dict[str, Spec] = {
             "ai",
             "int",
             "Fitness Agent requests per user per minute",
+        ),
+        # Trip Assistant (docs/50-places.md); per-user consent and switches live in
+        # places.ai_preferences, not here.
+        _s(
+            "PLACES_AI_ENABLED",
+            "ai",
+            "bool",
+            "Trip Assistant: enabled (each person must also consent and turn on each action)",
+        ),
+        _s("PLACES_AI_MODEL", "ai", "str", "Trip Assistant fast model (blank = AI_MODEL_FAST)"),
+        _s(
+            "PLACES_AI_MODEL_CAPABLE",
+            "ai",
+            "str",
+            "Trip Assistant capable model (blank = AI_MODEL_MAIN)",
+        ),
+        _s(
+            "PLACES_AI_REQUESTS_PER_MINUTE",
+            "ai",
+            "int",
+            "Trip Assistant requests per user per minute",
+        ),
+        # Places to Visit providers (docs/50-places.md, docs/places/providers.md).
+        _s(
+            "GOOGLE_MAPS_API_KEY",
+            "places",
+            "secret",
+            "Google Maps Platform key, Places API (New) enabled (blank = OpenStreetMap only)",
+        ),
+        _s(
+            "PLACES_ROUTES_ENABLED",
+            "places",
+            "bool",
+            "Use the Google Routes API for trip legs (billed; off = straight-line estimates)",
+        ),
+        _s(
+            "PLACES_OSM_ENABLED",
+            "places",
+            "bool",
+            "OpenStreetMap fallback: Nominatim, Overpass, Wikidata/Commons photos",
+        ),
+        _s(
+            "NOMINATIM_CONTACT",
+            "places",
+            "str",
+            "Contact (e-mail or URL) added to the User-Agent sent to OpenStreetMap services",
         ),
         _s("AI_MAX_STEPS", "ai", "int", "Tool steps per answer (max model calls per turn)"),
         _s("AI_TRADE_MAX_LOSS_INR", "ai", "decimal", "propose_trade: max loss per trade (INR)"),
@@ -1210,10 +1257,27 @@ async def _mt5(s: Settings, http: httpx.AsyncClient) -> TestOutcome:
     return TestOutcome(True, "MT5_INGEST_TOKEN is set (the bot proves it on its next push)")
 
 
+async def _places(s: Settings, http: httpx.AsyncClient) -> TestOutcome:
+    """The Google key reads one well-known place with the id-only field mask (the Essentials
+    IDs Only SKU: no Places content is fetched)."""
+    key = s.google_maps_key
+    if not key:
+        return TestOutcome(False, "GOOGLE_MAPS_API_KEY is not set (OpenStreetMap only)")
+    r = await http.get(
+        "https://places.googleapis.com/v1/places/ChIJN1t_tDeuEmsRUsoyG83frY4",
+        headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": "id"},
+        timeout=10.0,
+    )
+    if r.status_code == 200:
+        return TestOutcome(True, "Google Maps key OK (Places API (New))")
+    return TestOutcome(False, f"Google Places answered HTTP {r.status_code}")
+
+
 _TESTS: dict[str, Callable[[Settings, httpx.AsyncClient], Awaitable[TestOutcome]]] = {
     "ai": _ai,
     "dhan": _dhan,
     "github": _github,
     "discord": _discord,
     "mt5": _mt5,
+    "places": _places,
 }
