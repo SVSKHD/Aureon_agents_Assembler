@@ -281,11 +281,6 @@ def upgrade() -> None:
         op.add_column(v, col, schema=PLG)
     _swap_check(v, PLG, "lifecycle", f"lifecycle IN ({LIFECYCLE_NEW})")
     _swap_check(v, PLG, "side_effect", f"side_effect IN ({SIDE_EFFECT_NEW})")
-    op.create_check_constraint(
-        "sandbox_artifact", v,
-        "execution_mode <> 'sandbox' OR creation_method = 'builtin' OR artifact_sha256 IS NOT NULL",
-        schema=PLG,
-    )  # fmt: skip
     op.execute(_version_trigger(IMMUTABLE_NEW, closure=True))
 
     # --- plugins.artifacts ------------------------------------------------------------------
@@ -372,7 +367,6 @@ def downgrade() -> None:
         "WHERE side_effect = 'stop'"
     )
     op.execute("ALTER TABLE plugins.plugin_versions ENABLE TRIGGER plugin_versions_immutable")
-    op.drop_constraint(op.f("ck_plugin_versions_sandbox_artifact"), v, schema=PLG, type_="check")
     _swap_check(v, PLG, "side_effect", f"side_effect IN ({SIDE_EFFECT_OLD})", restore=True)
     _swap_check(v, PLG, "lifecycle", f"lifecycle IN ({LIFECYCLE_OLD})", restore=True)
     for name in (

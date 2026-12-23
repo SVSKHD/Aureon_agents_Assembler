@@ -87,11 +87,6 @@ class PluginVersion(Base):
         CheckConstraint("trust IN ('builtin','reviewed','untrusted')", name="trust"),
         CheckConstraint("ai_usage IN ('none','optional','required')", name="ai_usage"),
         CheckConstraint("timeout_seconds BETWEEN 1 AND 900", name="timeout"),
-        CheckConstraint(
-            "execution_mode <> 'sandbox' OR creation_method = 'builtin' "
-            "OR artifact_sha256 IS NOT NULL",
-            name="sandbox_artifact",
-        ),
         Index("ix_plugin_versions_lifecycle", "lifecycle"),
         {"schema": "plugins"},
     )
