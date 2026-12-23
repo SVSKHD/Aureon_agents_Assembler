@@ -593,6 +593,10 @@ async def cancel_task(
     """
     now = now or _now()
     task = await _locked(db, task_id)
+    if task.engine == "graph":  # Phase 3 graph hook: step-level cancellation
+        from app.orchestrator import graph_store
+
+        return await graph_store.cancel_run(db, task_id, actor=actor, now=now)
     if task.status in rules.TERMINAL_TASK:
         return task
     if task.status == "running":
@@ -619,6 +623,10 @@ async def pause_task(
 ) -> OrchTask:
     now = now or _now()
     task = await _locked(db, task_id)
+    if task.engine == "graph":  # Phase 3 graph hook
+        from app.orchestrator import graph_store
+
+        return await graph_store.pause_run(db, task_id, actor=actor, now=now)
     if task.status in rules.TERMINAL_TASK:
         raise TaskError(409, "task_finished", "a finished task cannot be paused")
     if not task.paused:
@@ -633,6 +641,10 @@ async def resume_task(
 ) -> OrchTask:
     now = now or _now()
     task = await _locked(db, task_id)
+    if task.engine == "graph":  # Phase 3 graph hook
+        from app.orchestrator import graph_store
+
+        return await graph_store.resume_run(db, task_id, actor=actor, now=now)
     if task.status in rules.TERMINAL_TASK:
         raise TaskError(409, "task_finished", "a finished task cannot be resumed")
     if task.paused:
@@ -771,6 +783,8 @@ async def claim_due(
                 OrchTask.status == "queued",
                 OrchTask.paused.is_(False),
                 OrchTask.next_run_at <= now,
+                # Phase 3: graph runs are advanced by graph_store.claim_ready_steps only.
+                OrchTask.engine == "sequential",
             )
             .order_by(OrchTask.next_run_at, OrchTask.created_at)
             .limit(settings.ORCH_TASK_WORKER_CONCURRENCY * 4)
@@ -792,6 +806,8 @@ async def claim_due(
                 OrchTask.locked_until > now,
             )
         )
+        # Phase 3: a graph run with a live step lease counts as one running task of its owner.
+        running = (running or 0) + await _graph_running_tasks(db, owner_id, now)
         if (running or 0) >= settings.ORCH_TASK_MAX_RUNNING_PER_USER:
             continue
         won = await db.execute(
@@ -825,6 +841,22 @@ async def claim_due(
             task.lease_owner = None
             task.locked_until = None
     return claims
+
+
+async def _graph_running_tasks(db: AsyncSession, owner_id: uuid.UUID, now: datetime) -> int:
+    count = await db.scalar(
+        select(func.count(func.distinct(OrchStep.task_id)))
+        .select_from(OrchStep)
+        .join(OrchTask, OrchTask.id == OrchStep.task_id)
+        .where(
+            OrchTask.owner_user_id == owner_id,
+            OrchTask.engine == "graph",
+            OrchStep.status == "running",
+            OrchStep.lease_owner.is_not(None),
+            OrchStep.locked_until > now,
+        )
+    )
+    return int(count or 0)
 
 
 def _bounded(output: dict[str, Any] | None) -> dict[str, Any]:
@@ -995,7 +1027,11 @@ async def recover_expired(
     expired = (
         await db.execute(
             select(OrchTask.id, OrchTask.lease_owner, OrchTask.owner_user_id)
-            .where(OrchTask.status == "running", OrchTask.locked_until < now)
+            .where(
+                OrchTask.status == "running",
+                OrchTask.locked_until < now,
+                OrchTask.engine == "sequential",  # graph runs: graph_store step recovery
+            )
             .order_by(OrchTask.locked_until)
             .limit(100)
             .with_for_update(skip_locked=True)

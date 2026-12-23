@@ -1,4 +1,4 @@
-"""Minimal workflow versions (Phase 2; Phase 3 adds the DAG compiler on the same tables).
+"""Workflow versions: v1 sequential definitions (Phase 2) and v2 graph definitions (Phase 3).
 
 A workflow definition is a sequence of plugin steps, each pinned to an exact registered and
 `active` plugin version. `create_version` writes an immutable `orch.workflow_versions` row
@@ -6,6 +6,11 @@ A workflow definition is a sequence of plugin steps, each pinned to an exact reg
 the existing version). `start_run` turns a version into an ordinary `orch.tasks` row through
 the existing `task_store.create_task`, so the existing orchestrator worker (`run_once`) runs it
 with its leases, retries, cancellation and events. There is no second scheduler or queue.
+
+Phase 3: a definition with `schema_version: 2` (app/workflows/definition.py) is compiled by
+the pure compiler (app/workflows/compiler.py) against the pinned versions' registered
+metadata; the version row stores the plan and its sha256. Its runs are `engine='graph'` tasks
+of the same orch tables (app/orchestrator/graph_store.py), executed by the same worker.
 """
 
 from __future__ import annotations
@@ -30,6 +35,9 @@ from app.plugins import registry
 from app.plugins.contract import Lifecycle
 from app.plugins.executor import REF_RE
 from app.plugins.redact import canonical_json, digest
+from app.workflows import compiler as wf_compiler
+from app.workflows.definition import WorkflowDefinitionV2
+from app.workflows.definition import canonical_definition as canonical_v2
 
 WORKFLOW_ID_RE = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}$"
 STEP_KEY_RE = r"^[a-z][a-z0-9_]{0,39}$"
@@ -135,9 +143,79 @@ async def validate_definition(
         seen.add(st.key)
 
 
+def parse_definition(raw: dict[str, Any]) -> WorkflowDefinition | WorkflowDefinitionV2:
+    """v2 when `schema_version` is 2, else the Phase 2 v1 model (unchanged)."""
+    if isinstance(raw, dict) and raw.get("schema_version") == 2:
+        return WorkflowDefinitionV2.model_validate(raw)
+    return WorkflowDefinition.model_validate(raw)
+
+
+def compile_limits(settings: Settings) -> wf_compiler.CompileLimits:
+    return wf_compiler.CompileLimits(
+        max_steps=settings.ORCH_GRAPH_MAX_STEPS,
+        max_parallel=settings.ORCH_GRAPH_MAX_PARALLEL,
+        foreach_max_items=settings.ORCH_FOREACH_MAX_ITEMS,
+    )
+
+
+async def plugin_infos(db: AsyncSession, refs: list[str]) -> dict[str, wf_compiler.PluginInfo]:
+    """Registered facts of the pinned versions (refs that do not parse or are not registered
+    are left out; the compiler reports them)."""
+    out: dict[str, wf_compiler.PluginInfo] = {}
+    for ref in refs:
+        try:
+            plugin_id, version = registry.parse_ref(ref)
+        except registry.RegistryError:
+            continue
+        row = await registry.get_version(db, plugin_id, version)
+        if row is None:
+            continue
+        out[ref] = wf_compiler.PluginInfo(
+            plugin_id=row.plugin_id,
+            version=row.version,
+            checksum=row.checksum,
+            lifecycle=row.lifecycle,
+            approval_required=row.approval_required,
+            execution_mode=row.execution_mode,
+            ai_usage=row.ai_usage,
+            idempotent=row.idempotent,
+            side_effect=row.side_effect,
+            timeout_seconds=row.timeout_seconds,
+            input_schema=dict(row.input_schema or {}),
+            output_schema=dict(row.output_schema or {}),
+            closure_checksum=getattr(row, "closure_checksum", None),
+        )
+    return out
+
+
+async def compile_v2(
+    db: AsyncSession, defn: WorkflowDefinitionV2, *, settings: Settings
+) -> wf_compiler.CompiledWorkflow:
+    """Compile against the registry; config validation with the in-process specs."""
+    infos = await plugin_infos(db, wf_compiler.plugin_refs(defn))
+    try:
+        compiled = wf_compiler.compile_workflow(defn, infos, compile_limits(settings))
+    except wf_compiler.CompileError as exc:
+        where = f"step {exc.step}: " if exc.step else ""
+        raise WorkflowError(422, exc.code, f"{where}{exc.message}"[:300]) from exc
+    for st in defn.steps:
+        plugin_id, version = registry.parse_ref(st.plugin)
+        spec = catalogue_mod.current().get(plugin_id, version)
+        if spec is not None:
+            try:
+                spec.config_model.model_validate(st.config)
+            except ValidationError as exc:
+                raise WorkflowError(
+                    422,
+                    "invalid_definition",
+                    f"step {st.key}: config has {exc.error_count()} problem(s)",
+                ) from exc
+    return compiled
+
+
 async def create_version(
     db: AsyncSession,
-    defn: WorkflowDefinition,
+    defn: WorkflowDefinition | WorkflowDefinitionV2,
     *,
     actor: str,
     settings: Settings,
@@ -145,7 +223,11 @@ async def create_version(
 ) -> tuple[OrchWorkflowVersion, bool]:
     """(version row, created). Leaves committing to the caller."""
     now = now or datetime.now(UTC)
-    await validate_definition(db, defn, settings=settings)
+    compiled: wf_compiler.CompiledWorkflow | None = None
+    if isinstance(defn, WorkflowDefinitionV2):
+        compiled = await compile_v2(db, defn, settings=settings)
+    else:
+        await validate_definition(db, defn, settings=settings)
     await db.execute(
         pg_insert(OrchWorkflow)
         .values(
@@ -161,7 +243,7 @@ async def create_version(
         select(OrchWorkflow).where(OrchWorkflow.id == defn.id).with_for_update()
     )  # serialises version numbering per workflow
     assert wf is not None
-    sha = definition_sha(defn)
+    sha = compiled.definition_sha256 if compiled is not None else definition_sha(defn)
     same = await db.scalar(
         select(OrchWorkflowVersion).where(
             OrchWorkflowVersion.workflow_id == defn.id, OrchWorkflowVersion.sha256 == sha
@@ -180,10 +262,17 @@ async def create_version(
     row = OrchWorkflowVersion(
         workflow_id=defn.id,
         version=(last or 0) + 1,
-        definition=canonical_definition(defn),
+        definition=(
+            canonical_v2(defn)
+            if isinstance(defn, WorkflowDefinitionV2)
+            else canonical_definition(defn)
+        ),
         sha256=sha,
         created_by=actor[:64],
         created_at=now,
+        schema_version=2 if compiled is not None else 1,
+        plan=compiled.plan if compiled is not None else None,
+        plan_sha256=compiled.plan_sha256 if compiled is not None else None,
     )
     db.add(row)
     await db.flush()
@@ -216,14 +305,29 @@ async def start_run(
     scopes: frozenset[str],
     settings: Settings,
     idempotency_key: str,
-    inputs: dict[str, dict[str, Any]] | None = None,
+    inputs: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> RunStart:
-    """Create the orch task for one run of an exact workflow version. `inputs` overrides
-    literal inputs per step key. Leaves committing to the caller."""
+    """Create the orch task for one run of an exact workflow version. Leaves committing to
+    the caller.
+
+    v1: `inputs` overrides literal inputs per step key (`{step_key: {name: value}}`).
+    v2: `inputs` are the run inputs the definition declares (`{name: value}`); the run is an
+    `engine='graph'` task with every static step pre-created."""
     row = await get_version(db, workflow_id, version)
     if row is None:
         raise WorkflowError(404, "not_found", "no such workflow version")
+    if row.schema_version == 2:
+        return await _start_graph_run(
+            db,
+            row,
+            owner_user_id=owner_user_id,
+            scopes=scopes,
+            settings=settings,
+            idempotency_key=idempotency_key,
+            inputs=inputs,
+            now=now,
+        )
     defn = WorkflowDefinition.model_validate(row.definition)
     overrides = inputs or {}
     unknown = set(overrides) - {s.key for s in defn.steps}
@@ -267,6 +371,56 @@ async def start_run(
     return RunStart(task=task, created=created)
 
 
+async def _start_graph_run(
+    db: AsyncSession,
+    row: OrchWorkflowVersion,
+    *,
+    owner_user_id: uuid.UUID,
+    scopes: frozenset[str],
+    settings: Settings,
+    idempotency_key: str,
+    inputs: dict[str, Any] | None,
+    now: datetime | None,
+) -> RunStart:
+    """Eligibility of every pinned version for this owner (as v1 does per step) and version
+    integrity: the registered checksum must still be the one the plan pinned."""
+    from app.orchestrator import graph_store
+    from app.plugins.contract import PermissionContext
+
+    plan = row.plan or {}
+    if not plan or not row.plan_sha256:
+        raise WorkflowError(409, "plan_missing", "this version has no compiled plan")
+    for ref, pinned in sorted((plan.get("plugins") or {}).items()):
+        plugin_id, version = registry.parse_ref(ref)
+        pv = await registry.get_version(db, plugin_id, version)
+        if pv is None:
+            raise WorkflowError(422, "unknown_plugin_version", f"{ref} is not registered")
+        if pv.checksum != pinned.get("checksum"):
+            raise WorkflowError(409, "integrity_mismatch", f"{ref} checksum differs from the plan")
+        reasons = registry.check_eligible(
+            pv, PermissionContext(user_id=owner_user_id, scopes=scopes)
+        )
+        if reasons == ["permission_denied"]:
+            raise WorkflowError(403, "scope_not_allowed", f"{ref}: missing scope for plugin")
+        if reasons:
+            raise WorkflowError(422, "plugin_not_eligible", f"{ref}: {', '.join(reasons)}")
+    task, created = await graph_store.create_graph_task(
+        db,
+        owner_user_id=owner_user_id,
+        actor=f"user:{owner_user_id}",
+        definition=row.definition,
+        plan=plan,
+        plan_sha256=row.plan_sha256,
+        workflow_id=row.workflow_id,
+        workflow_version=row.version,
+        run_inputs=inputs,
+        idempotency_key=idempotency_key,
+        settings=settings,
+        now=now,
+    )
+    return RunStart(task=task, created=created)
+
+
 async def compatible_workflow_versions(
     db: AsyncSession, plugin_id: str, version: str
 ) -> list[tuple[str, int]]:
@@ -288,11 +442,14 @@ async def compatible_workflow_versions(
 __all__ = [
     "REF_RE",
     "WorkflowDefinition",
+    "WorkflowDefinitionV2",
     "WorkflowError",
     "WorkflowStep",
     "canonical_json",
     "compatible_workflow_versions",
+    "compile_v2",
     "create_version",
+    "parse_definition",
     "start_run",
     "validate_definition",
 ]
