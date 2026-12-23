@@ -1,5 +1,7 @@
 # Phase 3: deployment report (2026-12-23)
 
+**Status: Phase 3 completed** (owner sign-off 2026-12-23). Open items carry forward in `PHASE_4_HANDOVER.md` §3.
+
 Phase 3 is deployed: backend first, then the Astra frontend. The closure fixes F-1 and F-2
 followed on the same day (§9: `main` **ee1be99**, `dev02` **13feb2d**). Untrusted plugins and the
 sandbox launcher stay **off**. No Docker restart, no host package, no gVisor install, and
@@ -351,7 +353,7 @@ So, after a restore from dump, re-run `deploy/sql/roles.sql` (or those `GRANT �
   - API `ai_models_unavailable` / `ai_auth_failed`;
   - coding worker `app_settings_report_failed` / `ConnectionError`.
 
-### Still open
+### Still open (carried into `PHASE_4_HANDOVER.md` §3)
 
 1. PR #89 (Places) is **not merged**. The plugin closure-lock conflicts must be resolved first.
 2. gVisor is not installed. The owner runs `scripts/ops/gvisor-owner.sh`. Untrusted plugins and the sandbox launcher stay **disabled**.
