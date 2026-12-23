@@ -527,13 +527,14 @@ def _schema_errors(schema: dict[str, Any], value: Any) -> list[str] | None:
         import jsonschema
     except ImportError:  # pragma: no cover - jsonschema is a declared dependency
         return None
+    from app.plugins.schema_check import bounded_validator
+
     try:
-        cls = jsonschema.validators.validator_for(schema, default=jsonschema.Draft202012Validator)
-        cls.check_schema(schema)
-        validator = cls(schema)
+        # regex keywords on RE2 (linear time): a stored schema is author-controlled (SR-01)
+        validator = bounded_validator(schema)
         errors = list(validator.iter_errors(value))
-    except (jsonschema.SchemaError, TypeError, ValueError, RecursionError):
-        return None
+    except (jsonschema.SchemaError, TypeError, ValueError, RecursionError, ImportError):
+        return None  # UnsupportedPattern is a ValueError: fail closed
     names: set[str] = set()
     props = set((schema.get("properties") or {}).keys())
     for e in errors:

@@ -46,11 +46,6 @@ def _run_isolated(code: str, timeout: float) -> subprocess.CompletedProcess[str]
 # --- SR-01: imported JSON Schemas are evaluated in-process with a backtracking regex engine -----
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-01: executor._schema_errors runs an imported schema's `pattern` with Python re "
-    "(catastrophic backtracking) synchronously on the orchestrator worker's event loop",
-)
 def test_sr01_sandbox_output_schema_pattern_cannot_stall_the_worker() -> None:
     # The plugin author controls both the output schema (manifest) and the output (the
     # sandboxed code). _apply_sandbox_result validates the output in the worker process.
@@ -403,10 +398,6 @@ def test_supervisor_frame_parsing_is_bounded() -> None:
     assert parse_supervisor_line(b'{"protocol":2}') is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SR-12: merged catalogue.lock.json predates the B+C change to plugins/contract.py",
-)
 def test_sr12_merged_catalogue_lock_matches_the_built_in_code() -> None:
     # Every built-in closure includes app.plugins.contract; a stale lock makes builtin_integrity
     # False for every built-in, so resolve_policy refuses all of them (integrity_mismatch).
@@ -422,3 +413,20 @@ def test_sr12_merged_catalogue_lock_matches_the_built_in_code() -> None:
         timeout=120,
     )
     assert r.returncode == 0, r.stdout[-500:]
+
+
+def test_sr01_bounded_schema_keywords_keep_their_meaning() -> None:
+    from app.plugins.executor import _schema_errors
+
+    s = {"type": "object", "additionalProperties": False, "required": ["s"],
+         "properties": {"s": {"type": "string", "pattern": "^a+$"}}}  # fmt: skip
+    assert _schema_errors(s, {"s": "aaa"}) == []
+    assert _schema_errors(s, {"s": "ab"}) == ["s"]
+    assert _schema_errors(s, {"s": "a", "x": 1}) == [""]
+    p = {"type": "object", "patternProperties": {"^n_": {"type": "integer"}},
+         "additionalProperties": False}  # fmt: skip
+    assert _schema_errors(p, {"n_a": 1}) == []
+    assert _schema_errors(p, {"n_a": "x"}) != []
+    assert _schema_errors(p, {"m": 1}) != []
+    # a pattern RE2 cannot run (backreference) makes the stored schema unusable: fail closed
+    assert _schema_errors({"type": "string", "pattern": "(a)\\1"}, "aa") is None
