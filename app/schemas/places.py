@@ -47,6 +47,8 @@ Clock = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 DocId = Annotated[str, StringConstraints(min_length=1, max_length=256)]
 Lat = Annotated[float, Field(ge=-90, le=90)]
 Lng = Annotated[float, Field(ge=-180, le=180)]
+
+
 def _maps_link(v: str) -> str:
     from app.places.pure import LinkError, check_maps_url
 
