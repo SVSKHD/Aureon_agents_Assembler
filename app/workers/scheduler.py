@@ -554,6 +554,14 @@ async def aureon_verify(ctx: TaskContext) -> dict[str, Any]:
     return {"mismatches": len(bad)}
 
 
+async def places_cache_cleanup(ctx: TaskContext) -> dict[str, Any]:
+    """Daily: Google content past its 30-day cache window is cleared (the place id, the
+    person's name and notes stay), old Trip Assistant runs are deleted (docs/50-places.md)."""
+    from app.services import places as places_svc
+
+    return await places_svc.cleanup(ctx.maker, ctx.settings)
+
+
 TASKS: dict[str, TaskFn] = {
     "purge_agent_history": purge_agent_history,
     "purge_expired_sessions": purge_expired_sessions,
@@ -588,6 +596,7 @@ TASKS: dict[str, TaskFn] = {
     "aureon_weekend_review": aureon_weekend_review,
     "aureon_weekly_review": aureon_weekly_review,
     "aureon_verify": aureon_verify,
+    "places_cache_cleanup": places_cache_cleanup,
 }
 
 # (id, task, cron) — created if missing; an admin's later edits (pause etc.) are kept.
@@ -667,6 +676,8 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
         jobs.append(("news-pull", "news_pull", settings.NEWS_PULL_CRON))
     if settings.DEVOPS_PURGE_CRON:
         jobs.append(("devops-purge", "devops_purge", settings.DEVOPS_PURGE_CRON))
+    if settings.PLACES_CLEANUP_CRON:  # always: Google content must not outlive 30 days
+        jobs.append(("places-cache-cleanup", "places_cache_cleanup", settings.PLACES_CLEANUP_CRON))
     if settings.AUREON_WORKERS_ENABLED:
         jobs += [
             ("aureon-tick", "aureon_tick", settings.AUREON_TICK_CRON),
