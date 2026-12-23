@@ -52,8 +52,15 @@ from app.models.music import (
     MusicTrack,
     MusicTrackUsage,
 )
-from app.models.orch import OrchEvent, OrchStep, OrchTask, OrchWorkflow, OrchWorkflowVersion
-from app.models.plugins import Plugin, PluginExecution, PluginVersion
+from app.models.orch import (
+    OrchEvent,
+    OrchSideEffect,
+    OrchStep,
+    OrchTask,
+    OrchWorkflow,
+    OrchWorkflowVersion,
+)
+from app.models.plugins import Plugin, PluginArtifact, PluginExecution, PluginVersion
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 
@@ -101,11 +108,13 @@ __all__ = [
     "NotificationPrefs",
     "NotificationRead",
     "OrchEvent",
+    "OrchSideEffect",
     "OrchStep",
     "OrchTask",
     "OrchWorkflow",
     "OrchWorkflowVersion",
     "Plugin",
+    "PluginArtifact",
     "PluginExecution",
     "PluginVersion",
     "RepairTask",

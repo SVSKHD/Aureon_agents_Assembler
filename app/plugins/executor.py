@@ -104,6 +104,10 @@ class Hooks:
 
     started: Hook | None = None
     finished: Hook | None = None
+    # Phase 3: set by the engine on cancellation or lease loss. The executor stops the
+    # workload (in-process: abandons the wait; sandbox: kills the container) and records the
+    # execution as `cancelled`.
+    cancelled: asyncio.Event | None = None
 
 
 class ArtifactDraft(BaseModel):

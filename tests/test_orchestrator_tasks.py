@@ -62,6 +62,7 @@ def test_status_vocabulary_matches_the_database_check() -> None:
     }  # fmt: skip
     assert rules.STEP_STATUSES == {
         "pending", "awaiting_approval", "running", "succeeded", "failed", "skipped", "cancelled",
+        "uncertain",
     }  # fmt: skip
 
 

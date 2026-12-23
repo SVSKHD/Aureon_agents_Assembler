@@ -21,17 +21,31 @@ from app.plugins.workflows import WorkflowDefinition
 # the exact value sets. tests/test_plugins_review_unit.py keeps them equal to the enums /
 # CHECK constraints they mirror.
 LifecycleLit = Literal[
-    "draft", "validated", "approved", "active", "disabled", "deprecated", "revoked"
+    "draft",
+    "validated",
+    "pending_approval",
+    "approved",
+    "active",
+    "disabled",
+    "deprecated",
+    "revoked",
 ]
-SideEffectLit = Literal["none", "artifact", "internal_write", "external_write"]
+SideEffectLit = Literal["none", "artifact", "internal_write", "external_write", "stop"]
 DeterminismLit = Literal["deterministic", "nondeterministic"]
 ExecutionModeLit = Literal["inproc", "worker", "sandbox"]
 TrustLit = Literal["builtin", "reviewed", "untrusted"]
 CreationMethodLit = Literal["builtin", "imported", "ai_generated"]
-ExecutionStatusLit = Literal["running", "succeeded", "failed", "timed_out", "refused"]
+ExecutionStatusLit = Literal["running", "succeeded", "failed", "timed_out", "refused", "cancelled"]
 RunStatusLit = Literal["queued", "running", "awaiting_approval", "succeeded", "failed", "cancelled"]
 StepStatusLit = Literal[
-    "pending", "awaiting_approval", "running", "succeeded", "failed", "skipped", "cancelled"
+    "pending",
+    "awaiting_approval",
+    "running",
+    "succeeded",
+    "failed",
+    "skipped",
+    "cancelled",
+    "uncertain",
 ]
 
 # --- plugins ----------------------------------------------------------------------------------
