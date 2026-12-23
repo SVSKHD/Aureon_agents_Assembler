@@ -42,11 +42,9 @@ Summary (see the migration docstring for details):
 | `plugins.artifacts` (new) | immutable content-addressed bundles (`sha256` pk, `content` bytea ≤ 2 MiB, `manifest`) |
 | `plugins.executions` | status `cancelled`; `isolation`, `worker_id`, `sandbox_id`, `fence`, `queued_at`, `queue_ms`, `cpu_ms`, `peak_memory_bytes`, `resource_source` rusage\|cgroup\|unknown, `policy_digest`, `policy_violations`, `artifact_sha256` |
 
-**Reserved revisions.** Each workstream owns exactly one reserved no-op revision and edits
-only that file: 0046 sandbox (A), 0047 policy/lifecycle (D+E), 0048 graph engine (B+C),
-0049 observability (F). The chain 0045→0046→0047→0048→0049 is fixed. Do not add other
-revisions. An unused reserved revision stays a no-op; the lead squashes or removes it at
-integration.
+**Revisions (final).** 0045 foundation (lead), 0047 policy/lifecycle (D+E), 0049
+observability (F). The reserved no-op revisions 0046 (A) and 0048 (B+C) stayed unused and
+were removed at integration: the chain is 0044→0045→0047→0049.
 
 ## 3. Sandbox protocol (`app/sandbox/protocol.py`)
 

@@ -18,7 +18,7 @@ retention job needs no new grant.
 Additive: the previous image runs unchanged on this schema.
 
 Revision ID: 0049
-Revises: 0048
+Revises: 0047
 Create Date: 2026-12-24
 """
 
@@ -29,7 +29,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0049"
-down_revision: str | None = "0048"
+down_revision: str | None = "0047"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

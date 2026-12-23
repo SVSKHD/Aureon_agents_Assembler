@@ -9,7 +9,7 @@ for the app role (SELECT, INSERT); the read-only role gets SELECT.
 Additive: the Phase 2 image never reads or writes it. Downgrade drops it.
 
 Revision ID: 0047
-Revises: 0046
+Revises: 0045
 Create Date: 2026-12-24
 """
 
@@ -21,7 +21,7 @@ from sqlalchemy.dialects import postgresql as pg
 from alembic import op
 
 revision: str = "0047"
-down_revision: str | None = "0046"
+down_revision: str | None = "0045"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
