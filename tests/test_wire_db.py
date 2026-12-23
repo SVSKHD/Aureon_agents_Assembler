@@ -256,12 +256,6 @@ async def test_stop_gate_dispatches_only_a_target_its_run_submitted(wctx: GCtx) 
     assert await _executions(wctx, bad.id) == []  # nothing was dispatched
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="app/plugins/executor.py (lead-owned) calls check_eligible without "
-    "stop_target_in_scope, so it refuses every in-process stop even after the dispatch gate "
-    "authorized the target; it should call registry.stop_scope (wire.md)",
-)
 async def test_stop_step_in_scope_succeeds_end_to_end(wctx: GCtx) -> None:
     await publish(wctx, definition("w.stop", [step("stop", STOP, inputs={"task_id": "ff-1"})]))
     ok = await start(wctx, "w.stop")

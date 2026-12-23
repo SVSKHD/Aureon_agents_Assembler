@@ -92,7 +92,7 @@ from app.plugins.redact import (
     redact_text,
     scrub_nul,
 )
-from app.plugins.registry import check_eligible, granted_secrets
+from app.plugins.registry import check_eligible, granted_secrets, stop_scope
 from app.runtime.policy import ExecutionPolicy, Isolation, resolve_policy
 from app.sandbox.protocol import (
     SandboxJob,
@@ -570,6 +570,7 @@ async def _prepare_sandbox(
     settings: Settings,
     runner: SandboxRunner | None,
     secret_provider: SecretProvider | None,
+    stop_target_in_scope: bool | None = None,
 ) -> _SandboxPrep:
     """Policy, artifact integrity, inputs and secrets for a sandbox-mode version. Never
     falls back to in-process execution: every problem is a refusal."""
@@ -598,6 +599,7 @@ async def _prepare_sandbox(
         available_isolation=prep.available,
         granted_secrets=await granted_secrets(db, row),
         integrity_ok=integrity_ok,
+        stop_target_in_scope=stop_target_in_scope,
     )
     if not decision.allowed or decision.policy is None:
         prep.failure = _refusal_failure(decision.refusals or ("policy_unknown_value",))
@@ -842,12 +844,20 @@ async def execute(
         merged: dict[str, Any] = dict(request.inputs)
         inp_obj: BaseModel | None = None
         cfg_obj: BaseModel | None = None
+        # side_effect=stop: the concrete target must be one this run/owner submitted
+        # (registry.stop_scope -> authorize_stop_target); None for every other version.
+        scope = await stop_scope(
+            db, row, inputs=request.inputs, input_refs=request.input_refs,
+            correlation_id=request.correlation_id, owner_user_id=permission.user_id,
+            run_id=request.run_id,
+        )  # fmt: skip
+        in_scope = None if scope is None else scope.allowed
         if row.execution_mode == ExecutionMode.sandbox.value:
             # Phase 3: imported/generated/untrusted code runs ONLY in the sandbox.
             eff = settings or _settings_or_defaults()
             runner = sandbox_runner if sandbox_runner is not None else default_sandbox_runner(eff)
             sandbox = await _prepare_sandbox(
-                db, request, row, permission, eff, runner, secret_provider
+                db, request, row, permission, eff, runner, secret_provider, in_scope
             )
             failure = sandbox.failure
             merged = sandbox.merged
@@ -859,7 +869,9 @@ async def execute(
         else:
             if spec is None:
                 spec = catalogue_mod.current().get(request.plugin_id, request.plugin_version)
-            reasons = check_eligible(row, permission, python_only=request.python_only)
+            reasons = check_eligible(
+                row, permission, python_only=request.python_only, stop_target_in_scope=in_scope
+            )
             if reasons:
                 cls = (
                     ErrorClass.permission_denied
@@ -878,7 +890,7 @@ async def execute(
             if settings is not None:
                 decision = resolve_policy(
                     row, permission, settings=settings, python_only=request.python_only,
-                    available_isolation=None,
+                    available_isolation=None, stop_target_in_scope=in_scope,
                 )  # fmt: skip
                 policy_digest = decision.policy.digest() if decision.policy else None
             if failure is None and spec is not None:

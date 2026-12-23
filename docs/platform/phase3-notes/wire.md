@@ -60,7 +60,7 @@ the run's own submit.
    test `tests/test_wire_db.py::test_stop_step_in_scope_succeeds_end_to_end` is
    `xfail(strict)` until then.
 2. **`catalogue.lock.json` was regenerated** (`python -m app.plugins.closure --write`).
-   `app/core/config.py` is in every built-in closure, and the lock was already stale at
+   (`app/core/config.py` is in the closure of one built-in only, `document.spreadsheet.text@1.0.0`, through `app.services.chat_attachments`; lead correction) and the lock was already stale at
    7caffee: `--check` failed there and the graph demos were refused. This will conflict with
    the lock you regenerated on feat/phase3-runtime. Regenerate it again after the merge.
 3. **No migration.** The chain is unchanged.
