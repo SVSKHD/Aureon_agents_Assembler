@@ -40,6 +40,7 @@ from app.orchestrator.identity import build_identity
 from app.orchestrator.registry import build_registry, db_internal_state
 from app.orchestrator.task_store import register_task_approvals
 from app.plugins import catalogue as plugin_catalogue
+from app.plugins import registry as plugin_registry
 from app.services import app_settings, app_settings_runtime, incidents, live_hub
 from app.services.claude_review import ReviewRunner
 from app.services.health import HealthService
@@ -76,6 +77,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.identity = build_identity(live, redis)
         # Task engine (docs/45): the orch.step approval kind must exist before any approval.
         register_task_approvals()
+        # Phase 3: the plugin.version approval kind (plugin lifecycle through ApprovalGate).
+        plugin_registry.register_plugin_approvals()
         # Plugin registry (Phase 2): register the built-in catalogue idempotently. Never fatal.
         await plugin_catalogue.sync_at_startup(app.state.sessionmaker, live, where="api")
         # Freefall adapter (docs/43): needs a base URL and the identity that signs its tokens.

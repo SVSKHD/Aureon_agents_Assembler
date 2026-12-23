@@ -92,7 +92,7 @@ from app.plugins.redact import (
     redact_text,
     scrub_nul,
 )
-from app.plugins.registry import check_eligible
+from app.plugins.registry import check_eligible, granted_secrets
 from app.runtime.policy import ExecutionPolicy, Isolation, resolve_policy
 from app.sandbox.protocol import (
     SandboxJob,
@@ -579,12 +579,24 @@ async def _prepare_sandbox(
         except Exception as exc:  # an unreachable launcher means: no sandbox
             log.warning("sandbox_probe_failed", error=type(exc).__name__)
             prep.available = None
+    # Artifact integrity is decided before the policy: resolve_policy refuses an unverified
+    # sandbox artifact at execute time (integrity_ok None counts as a mismatch).
+    art: PluginArtifact | None = None
+    integrity_ok: bool | None = None
+    if row.artifact_sha256:
+        art = await db.get(PluginArtifact, row.artifact_sha256)
+        integrity_ok = art is not None and (
+            hashlib.sha256(bytes(art.content)).hexdigest() == row.artifact_sha256
+            and len(art.content) == art.size_bytes
+        )
     decision = resolve_policy(
         row,
         permission,
         settings=settings,
         python_only=request.python_only,
         available_isolation=prep.available,
+        granted_secrets=await granted_secrets(db, row),
+        integrity_ok=integrity_ok,
     )
     if not decision.allowed or decision.policy is None:
         prep.failure = _refusal_failure(decision.refusals or ("policy_unknown_value",))
@@ -595,7 +607,6 @@ async def _prepare_sandbox(
         sha = row.artifact_sha256
         if not sha:
             raise _Failure(ErrorClass.integrity_error, "artifact_missing")
-        art = await db.get(PluginArtifact, sha)
         if art is None:
             raise _Failure(ErrorClass.integrity_error, "artifact_missing")
         content = bytes(art.content)
@@ -849,7 +860,7 @@ async def execute(
         else:
             if spec is None:
                 spec = catalogue_mod.current().get(request.plugin_id, request.plugin_version)
-            reasons = check_eligible(row, permission)
+            reasons = check_eligible(row, permission, python_only=request.python_only)
             if reasons:
                 cls = (
                     ErrorClass.permission_denied

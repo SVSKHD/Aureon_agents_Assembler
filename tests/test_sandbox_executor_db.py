@@ -25,6 +25,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import Settings
+from app.models.approvals import ApprovalRequest
 from app.models.auth import User
 from app.models.plugins import Plugin, PluginArtifact, PluginExecution, PluginVersion
 from app.plugins import catalogue, executor, registry
@@ -155,6 +156,15 @@ async def register(
             manifest = {"entrypoint": "plugin:run"}
             db.add(PluginArtifact(sha256=sha, content=stored, size_bytes=len(stored),
                                   manifest=manifest, created_by="tests"))  # fmt: skip
+        # imported code runs only as a version an admin approved: an executed plugin.version
+        # approval that granted the version's secrets (registry.granted_secrets)
+        approval_req = ApprovalRequest(
+            kind=registry.APPROVAL_KIND, target=f"{plugin_id}@{version}",
+            summary="test approval", requested_by=ctx.user_id, status="executed",
+            payload={"secret_refs": list(secret_refs)},
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )  # fmt: skip
+        db.add(approval_req)
         await db.flush()
         row = PluginVersion(
             plugin_id=plugin_id, version=version, checksum=sha,
@@ -168,6 +178,7 @@ async def register(
             approval_required=approval, trust=trust, creation_method="imported",
             source_ref="plugin:run", dependencies=[], ai_usage="none", lifecycle=lifecycle,
             artifact_sha256=sha, sandbox_image=IMAGE, policy={},
+            approval_request_id=approval_req.id,
         )  # fmt: skip
         db.add(row)
     return row

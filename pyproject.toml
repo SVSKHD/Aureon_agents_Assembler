@@ -32,6 +32,8 @@ dependencies = [
     "anthropic>=2.4,<3",
     # JSON Schema validation of sandbox plugin inputs/outputs (Phase 3, app/plugins/executor.py).
     "jsonschema>=4.23,<5",
+    # Bounded regex engine for the plugin library (RE2, linear time; P2-D3).
+    "google-re2>=1.1.20240702,<2",
 ]
 
 [project.optional-dependencies]

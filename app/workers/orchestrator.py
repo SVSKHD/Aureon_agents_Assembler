@@ -46,6 +46,7 @@ from app.orchestrator.freefall.client import FreefallClient, identity_minter
 from app.orchestrator.identity import Identity, build_identity
 from app.orchestrator.task_runner import run_action, run_graph_step
 from app.plugins import catalogue as plugin_catalogue
+from app.plugins import registry as plugin_registry
 from app.services import app_settings
 from app.services.approvals import ApprovalGate
 
@@ -225,6 +226,7 @@ async def legacy_pass(
     """The Phase 1/2 sequential pass, unchanged. Returns the number of claims it ran."""
     now = now or datetime.now(UTC)
     task_store.register_task_approvals()  # idempotent; approvals need the kind registered
+    plugin_registry.register_plugin_approvals()  # Phase 3 plugin.version kind (idempotent)
     gate = ApprovalGate(sm, settings)
 
     async with sm() as db:
@@ -282,6 +284,7 @@ async def main() -> int:
     identity = build_identity(settings, redis)
 
     task_store.register_task_approvals()
+    plugin_registry.register_plugin_approvals()
     # Phase 2: the built-in plugin catalogue is registered before the first pass (idempotent;
     # never fatal: an outage or a version conflict leaves those plugins unexecutable).
     await plugin_catalogue.sync_at_startup(maker, settings, where="orchestrator-worker")
