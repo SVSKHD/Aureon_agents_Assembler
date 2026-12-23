@@ -135,10 +135,8 @@ signed-in flows ran on:
   re-queues its steps, but nothing runs until **Resume** is pressed. Nothing is lost, and the
   UI shows "Queued · paused" with Resume enabled.
 
-  Fix options (Phase 3 follow-up):
-  - have `retry_run` clear the pause, or
-  - have the retry dialog say "the run stays paused".
-- **F-2 (rollback caveat, open):** downgrading 0045 and upgrading again drops
+  Fixed in PR #92 / Astra #139 (see §8); not yet deployed.
+- **F-2 (rollback caveat; fixed in PR #92, see §8):** downgrading 0045 and upgrading again drops
   `orch.workflow_versions.schema_version` and `plan`. Existing v2 workflow versions then read as
   v1 and cannot start (`plan_missing`). The rows are immutable (trigger), so the app cannot
   repair them. The repair was tested on the rehearsal copy (`PHASE_3_DEPLOYMENT_RUNBOOK.md` §5):
@@ -150,11 +148,99 @@ signed-in flows ran on:
   Production now has v2 versions (the three demos), so this applies to any future downgrade.
 - **F-3 (UX, minor):** wide parallel levels of the DAG need horizontal scrolling on phones. The
   container scrolls; nothing is clipped.
-- **Blocker B-1:** signed-in browser testing against **production** needs either the owner to
+- **Blocker B-1 (closed in §8):** signed-in browser testing against **production** needs either the owner to
   sign in, or approval to create a temporary test account.
 - **Blocker B-2:** untrusted plugin execution needs the gVisor installation (sudo, a separate
   approval) and then the launcher enablement review.
 - **Open from earlier:**
   - TD-07 (server CI gate, needs sudo);
   - retention windows (cleanup stays disabled);
-  - the `db-test` job is not yet a *required* status check on `main`; only `test` is required.
+  - the `db-test` job is not yet a *required* status check on `main`; only `test` is required
+    (now required, see §8).
+
+## 8. Closure (2026-12-23, after the deployment)
+
+### Commits
+
+| Item | Where | State |
+|---|---|---|
+| F-1 + F-2 backend fix | PR #92, `fix/phase3-closure` @ `0025981` | CI `test` pass (10m53s), `db-test` pass (30m22s); **not merged** (merging deploys; awaiting owner approval) |
+| F-1 Astra retry dialog | ASTRA-FRONTEND PR #139, `fix/phase3-retry-pause` @ `a00d3ce` | `build` pass; **not merged** (needs PR #92 deployed first) |
+| Places renumbering | PR #89 `claude/places` @ `edcbaae` (merge of `main` + 0045 → 0050) | pushed; PR comment explains the remaining closure-lock work |
+| Required checks on `main` | branch protection | now `test` **and** `db-test` (strict) |
+| gVisor owner commands | `scripts/ops/gvisor-owner.sh`, runbook §0 | prepared; not run |
+
+Production is still `main` **e3d7edf** / `dev02` **7af2ca4**, migration head **0049**.
+
+### F-1: explicit pause state on retry
+
+- **API:** `POST …/runs/{id}/retry` takes `paused` (default `false`). The retried run always gets the requested state. Nothing is inherited.
+- **Trace:** `run_retry_requested` records `paused` and `was_paused`.
+- **Idempotency:** `paused` is part of the request digest.
+- **Astra:** the retry dialog has a "Keep the run paused" option, off by default. If the run was paused when it stopped, the dialog says that retrying does not keep that pause.
+- **Tests:** three engine tests, one API test, two Astra tests.
+- **Live:** the authenticated test below confirmed today's production still has F-1 (`queued · paused` after a retry until Resume). The fix is not deployed.
+
+### F-2: rollback keeps Phase 3 data
+
+The new behaviour of the 0045/0047/0049 downgrades is described in `PHASE_3_DEPLOYMENT_RUNBOOK.md` §5.3: a private `aureon_rollback_kept` schema, restore of unchanged rows on re-upgrade, and refusals while graph runs are unfinished or leftovers remain.
+
+`tests/test_migrations_rollback_keep_db.py` covers:
+- a populated database with immutable v1 and v2 versions;
+- Phase 2 activity while downgraded;
+- exact restores, with the trigger active again;
+- identity continuity;
+- CASCADE / SET NULL semantics;
+- an empty database.
+
+The existing 0010→head drill passes.
+
+### Authenticated browser test on the live site (B-1 closed)
+
+- **Accounts:** two temporary accounts, `p3-closure-a@example.invalid` and `p3-closure-b@example.invalid`. Role `user` (scopes `agents:read`), no admin.
+  - Created with the app's own functions; audit event `test_account_created`.
+  - Passwords were random, read from a 0600 file through stdin, never printed, and shredded afterwards.
+  - **Afterwards:** `is_active=false`, every session revoked (1 each), audit event `test_account_disabled`. Rows and audit history are kept (create, login, start, pause, cancel, retry, resume, disable).
+- **Site:** `https://svskhd8.taila439d5.ts.net`.
+  - Desktop, 1440×900: account A.
+  - iPhone 13: account B.
+- **Result:** 11/11 checks passed, 0 page errors. Screenshots (13): `/mnt/spasta-data/backups/predeploy-phase3-20261223T094718Z/phase3-closure-evidence/screenshots/`.
+
+| Check | Result |
+|---|---|
+| Sign-in as a `user`; runtime empty state | no runs of its own; empty state rendered |
+| Permissions refused | admin's run: GET 404, pause 404; create workflow version 403; plugin lifecycle `validate` 403; step reconcile 403 (admin only) |
+| Cross-user isolation (B on mobile) | B lists 0 runs; A's run: GET 404, retry 404 |
+| Graph run paused → DAG → cancel (confirm dialog) | passed; cancelled run keeps `paused=true` |
+| Retry of that run (production, before the F-1 fix) | `queued · paused` until Resume (F-1 confirmed live), then succeeded |
+| Trace | 74 events incl. `run_paused`, `cancel_requested`, `run_retry_requested`, `run_resumed` |
+| B's own run on mobile | live → succeeded |
+| Zero AI | all three runs `ai_calls 0`, `ai_tokens 0`; `ai.usage` 317 rows / 5 923 459 tokens before and after |
+
+Not covered:
+- **Logout:** the script's logout call used a wrong path (404). The sessions were revoked when the accounts were disabled.
+- **Approval controls:** still not exercisable. There are no approvable built-in drafts, and untrusted plugins stay off.
+
+### F-3: deferred to Phase 6
+
+- No functional accessibility issue was found. The DAG container scrolls and nothing is clipped. Step nodes are buttons with accessible names ("<key>: <status>"), and the tests selected them that way.
+- Not checked: a dedicated keyboard-only and screen-reader pass.
+
+### Production services (12:40 UTC)
+
+- **Containers:** the same 24 containers and images as before the test. 18 report `healthy`; the rest have no health check, as before. API health 200.
+- **Data:** migration head 0049; the prod deploy stash is intact.
+- **Logs:** no errors in market-live, music, orchestrator, research or Redis.
+- **Scheduler:** `dhan-auto-login` is failing as it did before the deploy; other jobs succeeded.
+- **Warnings that predate this work:**
+  - `aureon-coding`: `app_settings_report_failed` (ConnectionError every 5 min). `coding-worker` is only on the `private-ai` network and cannot reach `aureon-redis`. Its compose service and the reporting code are identical before and after Phase 3. Logs from before the 11:04 deploy are gone (the container was recreated), so I could not compare against the old logs.
+  - `aureon-api`: `ai_models_unavailable` (`anthropic`, `ai_auth_failed`), 8 warnings since 11:38. The provider rejects the configured credential when the model list is requested. Phase 3 made no AI calls and did not change provider configuration. The credential needs the owner.
+
+### Remaining limitations
+
+1. PR #92 (F-1/F-2) and Astra #139 are **not deployed**: merging #92 is a production deploy and needs owner approval.
+2. PR #89 (Places) cannot merge yet. Its edits to shared modules change the integrity closures of all 45 released built-ins. The owner of that PR must move those edits out of the closure modules and add only the 8 Places lock entries.
+3. gVisor is not installed (owner runs `scripts/ops/gvisor-owner.sh`). Untrusted plugin execution and the sandbox launcher stay **disabled**.
+4. TD-07 (server CI gate, sudo) and retention windows are still open.
+5. The approval controls have no live test target.
+6. The coding-worker Redis reachability and the Anthropic credential warning are outside Phase 3 and are reported for the owner.
