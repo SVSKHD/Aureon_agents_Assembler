@@ -14,6 +14,34 @@ installed it, restarted Docker or changed `/etc/docker`.
 Every command that needs root is marked `sudo`. The operator runs them; no Aureon process
 has, or gets, root.
 
+## 0. Owner commands (final; run one step at a time)
+
+`scripts/ops/gvisor-owner.sh` performs sections 1–6 below. It never restarts Docker, never
+changes the default runtime, and keeps any existing `daemon.json` key (it adds
+`runtimes.runsc` only, after `dockerd --validate` accepts the merged file). It asks you to
+confirm the gVisor signing-key fingerprint against https://gvisor.dev before it installs
+anything.
+
+```bash
+cd /srv/projects/Aureon_agents_Assembler          # the deployed checkout (main)
+EV=/mnt/spasta-data/backups/gvisor-$(date -u +%Y%m%dT%H%M%SZ)
+
+scripts/ops/gvisor-owner.sh check                  # read-only; must end with "OK"
+sudo scripts/ops/gvisor-owner.sh install "$EV"     # apt + daemon.json + systemctl reload docker
+scripts/ops/gvisor-owner.sh verify "$EV"           # gVisor boots; runc still default; all up
+# then section 5.2 (sandbox suites under runsc)
+
+# if anything is wrong:
+sudo scripts/ops/gvisor-owner.sh rollback "$EV"    # restores daemon.json, reloads, removes runsc
+```
+
+`check` was run on 2026-12-23 (12:05 UTC) and printed `OK: host matches the runbook`:
+- x86_64, kernel 6.8.0-151, Ubuntu 24.04.5, Docker 29.9.2;
+- default runtime runc; `daemon.json` absent; no runsc;
+- 24 containers running; 26 GB free; `dockerd --validate` available.
+
+The manual steps below remain the reference for what the script does.
+
 ## 1. Host compatibility (read-only checks; values observed 2026-12-23)
 
 | Check | Command | Observed | Needed |
@@ -31,7 +59,7 @@ has, or gets, root.
 | AppArmor userns restriction | `sysctl kernel.apparmor_restrict_unprivileged_userns` | `1` | fine: dockerd runs runsc as root, not rootless |
 | Existing runsc | `command -v runsc` | none | — |
 | Running containers | `docker ps -q \| wc -l` | 24, all production ones `unless-stopped` | — |
-| Free disk | `df -h /` | 29 GB free (85% used) | runsc is ~50 MB |
+| Free disk | `df -h /` | 26 GB free (87% used) at the 12:05 re-check | runsc is ~50 MB |
 
 Stop if any check differs materially, for example:
 - `daemon.json` now exists: merge into it, never overwrite it;
