@@ -1,13 +1,13 @@
 # Deploy automation
 
-Every merge to `main` (this repo) or `dev01` (ASTRA-FRONTEND) is built and deployed on the
+Every merge to `main` (this repo) or `dev02` (ASTRA-FRONTEND) is built and deployed on the
 Spasta server within about a minute, with no inbound ports and no GitHub runner on the box.
 
 ## How it works
 
 ```
 GitHub (merge)                 server (pulls; nothing pushes to it)
-  main / dev01  <── git ls-remote, every 60 s ── aureon-deploy.timer
+  main / dev02  <── git ls-remote, every 60 s ── aureon-deploy.timer
                                                    └─ scripts/ops/deploy-poll.sh
                                                         ├─ backend:  scripts/deploy.sh
                                                         └─ frontend: ASTRA-FRONTEND/scripts/deploy.sh
@@ -67,7 +67,8 @@ never touch Postgres data, `.env` or `TRADING_LIVE_ENABLED` / `PHASE_G_APPROVED`
 
 ### Frontend: `ASTRA-FRONTEND/scripts/deploy.sh`
 
-1. `flock`, `git fetch` + `git reset --hard origin/dev01` of `/srv/projects/ASTRA-FRONTEND`.
+1. `flock`, `git fetch` + `git reset --hard origin/dev02` of `/srv/projects/ASTRA-FRONTEND-dev02`
+   (`FRONTEND_DIR` / `FRONTEND_BRANCH`, defaults in `scripts/ops/deploy-poll.sh`).
 2. A clean `git archive` of that commit, plus the server-local `.env.production`, is built in a
    `node:22-alpine` container as `svskhd8`: `pnpm install --frozen-lockfile && pnpm build`
    (which runs `verify`: format, stylelint, type-check, vitest). No Node on the host.

@@ -133,6 +133,19 @@ async def git_loop(
         state["git"] = None
 
 
+def model_status(client: Any, configured_model: str | None) -> dict[str, Any]:
+    """Heartbeat details that say plainly whether code tasks can run. `model` alone (the
+    configured CODE_MODEL) read as if a model were in use while every task failed NO_MODEL."""
+    if client is None:
+        return {
+            "model_client": None,
+            "code_tasks": "disabled",
+            "disabled": coding.NO_MODEL,
+            "configured_model": configured_model,
+        }
+    return {"model_client": "configured", "code_tasks": "enabled", "disabled": None}
+
+
 async def main() -> int:
     settings = await app_settings.worker_settings()
     configure_logging(settings.LOG_LEVEL)
@@ -160,6 +173,7 @@ async def main() -> int:
             "repos": sorted(cfg.repos),
             "model": cfg.model,
             "git_op": state.get("git"),
+            **model_status(ollama, cfg.model),
         }
 
     def on_paused(p: bool) -> None:

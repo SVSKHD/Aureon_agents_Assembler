@@ -317,7 +317,11 @@ async def test_watchlist_limits(make_env: EnvFactory) -> None:
 
 async def test_screener_inline_run_matches_real_candles(make_env: EnvFactory) -> None:
     async with make_env() as env:
-        up = cross_up_close()
+        # More than 24h of 15m bars, so the window always reaches the previous IST day and
+        # change_pct is defined whatever the wall-clock time the test runs at (67 bars only
+        # did before ~16:30 IST; TD-08, docs/ops/test-baseline.md).
+        up = cross_up_close(n_down=110)
+        assert len(up) * STEP > timedelta(hours=25)
         hit = await env.instrument("HIT")
         hit2 = await env.instrument("HIT2")
         flat = await env.instrument("FLAT")

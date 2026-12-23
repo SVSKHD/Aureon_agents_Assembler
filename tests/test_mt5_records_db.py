@@ -182,8 +182,11 @@ async def test_stats_when_empty(env: Env) -> None:
 
 
 async def test_retention_purge_only_when_configured(env: Env) -> None:
-    old = datetime.now(UTC) - timedelta(days=40)
-    await env.put([row(utc_time=old.isoformat()), row()])
+    now = datetime.now(UTC)
+    old = now - timedelta(days=40)
+    # The kept row is dated now: row()'s fixed 2026-11-13 default aged past the 30-day
+    # retention on 2026-12-13 and was purged too (TD-08, docs/ops/test-baseline.md).
+    await env.put([row(utc_time=old.isoformat()), row(utc_time=now.isoformat())])
     await env.put_bars([bar(ts="2020-01-06T00:00:00Z")])
     out = await svc.purge(env.maker, env.settings)  # MT5_RECORDS_RETENTION_DAYS=0
     assert out == {"records": 0, "retention_days": 0}

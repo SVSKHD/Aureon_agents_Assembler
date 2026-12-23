@@ -7,6 +7,11 @@
 # Nothing from GitHub executes here except the merged code of the two repos themselves.
 #
 # Pause: `touch /mnt/spasta-data/logs/DEPLOY_PAUSED` (or stop aureon-deploy.timer).
+#
+# CI gate (docs/ops/test-baseline.md, TD-07): a backend commit deploys only once GitHub reports
+# CI passed for that exact SHA. Fails closed: failed, pending, missing or unreadable CI = no
+# deploy (logged). Override: `touch /mnt/spasta-data/logs/DEPLOY_SKIP_CI_GATE` (empty = every
+# commit; a SHA per line = only those commits).
 set -euo pipefail
 
 LOG_DIR="${DEPLOY_LOG_DIR:-/mnt/spasta-data/logs}"
@@ -15,10 +20,101 @@ BACKEND_DIR="${BACKEND_DIR:-/opt/private-ai/aureon}"
 # target|repo dir|branch
 TARGETS=(
   "backend|$BACKEND_DIR|main"
-  "frontend|${FRONTEND_DIR:-/srv/projects/ASTRA-FRONTEND}|dev01"
+  "frontend|${FRONTEND_DIR:-/srv/projects/ASTRA-FRONTEND-dev02}|${FRONTEND_BRANCH:-dev02}"
 )
 
 log() { printf '%s poll %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$LOG_FILE"; }
+
+# --- CI gate (TD-07) ------------------------------------------------------------------------
+# Unauthenticated GitHub API (public repo, 60 requests/hour per IP). The poller runs every
+# minute, so the API is asked only for a SHA not yet deployed, and a verdict is cached in
+# $LOG_DIR/.ci-gate-<target> ("sha verdict epoch detail"): a SHA that is not green is asked
+# again at most every CI_GATE_RECHECK_SECONDS (2 requests each: at most 24/hour at 300s).
+CI_GATE_TARGETS="${CI_GATE_TARGETS:-backend}"
+CI_GATE_REPO="${CI_GATE_REPO:-SVSKHD/Aureon_agents_Assembler}"
+CI_GATE_API="${CI_GATE_API:-https://api.github.com}"
+# Check runs that must exist and have succeeded (space-separated): the `test` job of ci.yml,
+# which runs on every push to main.
+CI_GATE_REQUIRED_CHECKS="${CI_GATE_REQUIRED_CHECKS:-test}"
+CI_GATE_RECHECK_SECONDS="${CI_GATE_RECHECK_SECONDS:-300}"
+CI_GATE_SKIP_FILE="$LOG_DIR/DEPLOY_SKIP_CI_GATE"
+
+# "success", "failure <detail>", "pending <detail>" or "error <detail>" for one SHA, from the
+# check runs and the combined commit status. Any doubt is not success.
+ci_verdict() { # sha
+  local sha="$1" tmp out
+  tmp="$(mktemp -d)"
+  out=""
+  if curl -sSf --max-time 20 -H 'Accept: application/vnd.github+json' \
+    -o "$tmp/runs.json" "$CI_GATE_API/repos/$CI_GATE_REPO/commits/$sha/check-runs?per_page=100" \
+    2>"$tmp/err" &&
+    curl -sSf --max-time 20 -H 'Accept: application/vnd.github+json' \
+      -o "$tmp/status.json" "$CI_GATE_API/repos/$CI_GATE_REPO/commits/$sha/status" 2>>"$tmp/err"; then
+    out="$(python3 - "$sha" "$tmp/runs.json" "$tmp/status.json" "$CI_GATE_REQUIRED_CHECKS" <<'PY' 2>/dev/null || echo "error unreadable github answer"
+import json, sys
+
+sha, runs_file, status_file, required = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split()
+runs = json.load(open(runs_file))["check_runs"]
+status = json.load(open(status_file))
+latest = {}  # a re-run adds a check run with the same name: the newest one counts
+for r in runs:
+    if r.get("head_sha") != sha:
+        continue
+    if r["name"] not in latest or r["id"] > latest[r["name"]]["id"]:
+        latest[r["name"]] = r
+bad = sorted(f"{n}={r['conclusion']}" for n, r in latest.items()
+             if r["status"] == "completed" and r["conclusion"] not in ("success", "neutral", "skipped"))
+running = sorted(n for n, r in latest.items() if r["status"] != "completed")
+missing = [n for n in required if n not in latest]
+state, ctx = status.get("state"), int(status.get("total_count") or 0)
+if bad:
+    print("failure check runs " + ",".join(bad))
+elif ctx and state in ("failure", "error"):
+    print(f"failure commit status {state}")
+elif running:
+    print("pending running " + ",".join(running))
+elif missing:
+    print("pending no check run yet for " + ",".join(missing))
+elif not latest and not ctx:
+    print("pending no CI result yet")
+elif ctx and state != "success":  # no status contexts reads "pending" with total_count 0
+    print(f"pending commit status {state}")
+else:
+    print("success " + ",".join(sorted(latest)))
+PY
+)"
+  else # unreachable, rate-limited (403) or a commit GitHub does not know (422)
+    out="error github api request failed: $(head -n 1 "$tmp/err" | cut -c1-160)"
+  fi
+  rm -rf "$tmp"
+  echo "$out"
+}
+
+# 0 = this target's SHA may deploy. Logs every fresh verdict and every override.
+ci_gate() { # name sha
+  local name="$1" sha="$2" cache cached_sha cached_verdict cached_at verdict
+  [[ " $CI_GATE_TARGETS " == *" $name "* ]] || return 0
+  if [[ -e "$CI_GATE_SKIP_FILE" ]]; then
+    if [[ ! -s "$CI_GATE_SKIP_FILE" ]] || grep -qx "$sha" "$CI_GATE_SKIP_FILE"; then
+      log "$name: CI gate SKIPPED for ${sha:0:12} by $CI_GATE_SKIP_FILE"
+      return 0
+    fi
+  fi
+  cache="$LOG_DIR/.ci-gate-$name"
+  if read -r cached_sha cached_verdict cached_at _ <"$cache" 2>/dev/null &&
+    [[ "$cached_sha" == "$sha" && "$cached_at" =~ ^[0-9]+$ ]]; then
+    [[ "$cached_verdict" == success ]] && return 0
+    (($(date +%s) - cached_at < CI_GATE_RECHECK_SECONDS)) && return 1
+  fi
+  verdict="$(ci_verdict "$sha")"
+  printf '%s %s %s %s\n' "$sha" "${verdict%% *}" "$(date +%s)" "${verdict#* }" >"$cache"
+  if [[ "${verdict%% *}" == success ]]; then
+    log "$name: CI gate passed for ${sha:0:12} (${verdict#* })"
+    return 0
+  fi
+  log "$name: CI gate BLOCKED ${sha:0:12}: $verdict; not deploying (next check in ${CI_GATE_RECHECK_SECONDS}s; override: $CI_GATE_SKIP_FILE)"
+  return 1
+}
 
 record() { # best effort: never blocks or fails a deploy
   { (cd "$BACKEND_DIR" && timeout 120 docker compose run --rm --no-deps -T api \
@@ -113,7 +209,7 @@ fi
 rc=0
 for t in "${TARGETS[@]}"; do
   IFS='|' read -r name dir branch <<<"$t"
-  [[ -d "$dir/.git" ]] || { log "$name: $dir is not a git checkout, skipped"; continue; }
+  [[ "$(git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]] || { log "$name: $dir is not a git checkout, skipped"; continue; }
   remote="$(git -C "$dir" ls-remote --quiet origin "refs/heads/$branch" | cut -f1)" || remote=""
   [[ "$remote" =~ ^[0-9a-f]{40}$ ]] || { log "$name: cannot read origin/$branch, skipped"; continue; }
   deployed="$(cat "$LOG_DIR/.deployed-$name" 2>/dev/null || true)"
@@ -122,6 +218,7 @@ for t in "${TARGETS[@]}"; do
   # or `scripts/deploy.sh --force` by hand, tries again.
   failed="$(cat "$LOG_DIR/.failed-$name" 2>/dev/null || true)"
   [[ "$remote" == "$failed" ]] && continue
+  ci_gate "$name" "$remote" || continue
 
   script="$dir/scripts/deploy.sh"
   [[ -x "$script" ]] || git -C "$dir" fetch --quiet origin "$branch" || true
@@ -141,7 +238,11 @@ for t in "${TARGETS[@]}"; do
   drc=0
   # Run the deploy and report its progress while it runs (every PROGRESS_SECONDS when the
   # stages or the log changed, and at least once a minute so it never looks stale).
-  "$script" &
+  if [[ "$name" == "frontend" ]]; then
+    SPASTA_WEB_ROOT=/srv/www/spasta SMOKE_HOST=spasta.online DEPLOY_BRANCH="$branch" DEPLOY_TAG=frontend "$script" &
+  else
+    "$script" &
+  fi
   dpid=$!
   last_sig=""
   last_sent=$SECONDS

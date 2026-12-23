@@ -284,6 +284,37 @@ services:
     profiles: [research]
     restart: unless-stopped
 
+  # Orchestration task worker (docs/45): runs persistent orch.tasks (recover expired leases,
+  # claim due tasks, run each step through its agent with the lease checked). Opt-in and NOT
+  # in COMPOSE_PROFILES yet: enable by adding `orchestrator` there (runbook:
+  # docs/ops/phase1-stabilization-runbook.md). Same image as the API, no ports, no Docker
+  # socket, Redis + Postgres only. Liveness: the heartbeat file is touched after every pass
+  # that reached the database; a step may run up to ORCH_TASK_LEASE_SECONDS (120 s default),
+  # hence the longer --max-age than the other workers.
+  orchestrator-worker:
+    image: aureon-agentic:${IMAGE_TAG:-dev}
+    container_name: aureon-orchestrator
+    env_file: .env
+    environment:
+      ENV: ${ENV:-prod}
+    command: ["python", "-m", "app.workers.orchestrator"]
+    networks: [aureon, private-ai]   # Redis + Postgres (+ outbound to Freefall when configured)
+    # NO ports.
+    <<: *hardened
+    tmpfs: ["/tmp:size=32m"]
+    mem_limit: 512m
+    cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "--max-age", "300"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 30s
+    depends_on: *after-api
+    profiles: [orchestrator]
+    restart: unless-stopped
+
   # Coding agent (Phase 5b): patch tasks in isolated git worktrees, allowlisted test commands,
   # never merges or deploys. Git ops (docs/05-agents.md): clones of GITHUB_CODING_REPO_ALLOWLIST
   # live under CODE_CLONE_ROOT on the data-root volume below; pushes go to feature branches only.

@@ -761,7 +761,25 @@ def grid_params(base: dict[str, Any], grid: dict[str, list[Any]], cap: int) -> l
     return [{**base, **dict(zip(keys, combo, strict=True))} for combo in combos]
 
 
-async def claim_backtest(maker: async_sessionmaker[AsyncSession]) -> uuid.UUID | None:
+LEASE_EXPIRED = "lease_expired"
+
+
+def _lease_until(settings: Settings | None, now: datetime) -> datetime:
+    seconds = settings.BACKTEST_LEASE_SECONDS if settings is not None else 300
+    return now + timedelta(seconds=seconds)
+
+
+async def claim_backtest(
+    maker: async_sessionmaker[AsyncSession],
+    *,
+    worker_id: str | None = None,
+    settings: Settings | None = None,
+    now: datetime | None = None,
+) -> uuid.UUID | None:
+    """Claim the oldest queued run: `queued` → `running` with a lease (FOR UPDATE SKIP LOCKED,
+    so two workers never claim the same run). The claimer renews the lease while the run is
+    held (`renew_backtest_leases`); `recover_stale_backtests` takes back expired ones."""
+    now = now or datetime.now(UTC)
     async with maker() as db, db.begin():
         run_id = await db.scalar(
             select(BacktestRun.id)
@@ -775,14 +793,163 @@ async def claim_backtest(maker: async_sessionmaker[AsyncSession]) -> uuid.UUID |
         await db.execute(
             update(BacktestRun)
             .where(BacktestRun.id == run_id)
-            .values(status="running", started_at=func.now())
+            .values(
+                status="running",
+                started_at=func.now(),
+                lease_owner=(worker_id or "unknown")[:64],
+                lease_expires_at=_lease_until(settings, now),
+                heartbeat_at=now,
+                attempts=BacktestRun.attempts + 1,
+            )
         )
     return run_id
 
 
+async def renew_backtest_leases(
+    maker: async_sessionmaker[AsyncSession],
+    run_ids: Sequence[uuid.UUID],
+    *,
+    worker_id: str,
+    settings: Settings | None = None,
+    now: datetime | None = None,
+) -> set[uuid.UUID]:
+    """Extend the leases this worker still holds. Returns the ids renewed; an id missing from
+    the result was taken back (recovered or finished) and must not be written by us."""
+    if not run_ids:
+        return set()
+    now = now or datetime.now(UTC)
+    async with maker() as db, db.begin():
+        rows = await db.scalars(
+            update(BacktestRun)
+            .where(
+                BacktestRun.id.in_(list(run_ids)),
+                BacktestRun.status == "running",
+                BacktestRun.lease_owner == worker_id[:64],
+            )
+            .values(lease_expires_at=_lease_until(settings, now), heartbeat_at=now)
+            .returning(BacktestRun.id)
+        )
+        return set(rows.all())
+
+
+async def recover_stale_backtests(
+    maker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Take back `running` runs whose lease expired (their worker restarted or died).
+
+    A run with attempts left goes back to `queued`; one that used BACKTEST_MAX_ATTEMPTS is
+    `failed` with error `lease_expired`. Runs claimed before migration 0040 have no lease:
+    they count as expired once started longer ago than BACKTEST_LEASE_SECONDS."""
+    now = now or datetime.now(UTC)
+    legacy_cutoff = now - timedelta(seconds=settings.BACKTEST_LEASE_SECONDS)
+    out = {"requeued": 0, "failed": 0}
+    async with maker() as db, db.begin():
+        stale = (
+            await db.execute(
+                select(BacktestRun.id, BacktestRun.attempts, BacktestRun.lease_owner)
+                .where(
+                    BacktestRun.status == "running",
+                    (BacktestRun.lease_expires_at < now)
+                    | (
+                        BacktestRun.lease_expires_at.is_(None)
+                        & (
+                            BacktestRun.started_at.is_(None)
+                            | (BacktestRun.started_at < legacy_cutoff)
+                        )
+                    ),
+                )
+                .order_by(BacktestRun.started_at)
+                .limit(100)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        for run_id, attempts, owner in stale:
+            cleared = {"lease_owner": None, "lease_expires_at": None}
+            requeue = (attempts or 0) < settings.BACKTEST_MAX_ATTEMPTS
+            if requeue:
+                await db.execute(
+                    update(BacktestRun)
+                    .where(BacktestRun.id == run_id)
+                    .values(
+                        status="queued",
+                        started_at=None,
+                        error=f"{LEASE_EXPIRED}: requeued after attempt {attempts or 0}",
+                        **cleared,
+                    )
+                )
+                out["requeued"] += 1
+            else:
+                await db.execute(
+                    update(BacktestRun)
+                    .where(BacktestRun.id == run_id)
+                    .values(
+                        status="failed",
+                        error=(
+                            f"{LEASE_EXPIRED}: worker {owner or 'unknown'} stopped holding the "
+                            f"run; {attempts or 0} attempt(s) used"
+                        )[:1000],
+                        finished_at=func.now(),
+                        **cleared,
+                    )
+                )
+                out["failed"] += 1
+            log.warning(
+                "backtest_lease_expired",
+                run_id=str(run_id),
+                attempts=attempts,
+                owner=owner,
+                outcome="requeued" if requeue else "failed",
+            )
+    return out
+
+
+async def release_backtests(
+    maker: async_sessionmaker[AsyncSession], run_ids: Sequence[uuid.UUID], *, worker_id: str
+) -> int:
+    """Graceful shutdown: put the runs this worker still holds back in the queue, without
+    counting the interrupted claim as an attempt. Returns how many were released."""
+    if not run_ids:
+        return 0
+    async with maker() as db, db.begin():
+        rows = await db.scalars(
+            update(BacktestRun)
+            .where(
+                BacktestRun.id.in_(list(run_ids)),
+                BacktestRun.status == "running",
+                BacktestRun.lease_owner == worker_id[:64],
+            )
+            .values(
+                status="queued",
+                started_at=None,
+                lease_owner=None,
+                lease_expires_at=None,
+                attempts=func.greatest(BacktestRun.attempts - 1, 0),
+            )
+            .returning(BacktestRun.id)
+        )
+        return len(rows.all())
+
+
+def _held(run_id: uuid.UUID, worker_id: str | None) -> Any:
+    """The WHERE for a final write: still running and, for a leased claim, still ours."""
+    cond = and_(BacktestRun.id == run_id, BacktestRun.status == "running")
+    if worker_id is not None:
+        cond = and_(cond, BacktestRun.lease_owner == worker_id[:64])
+    return cond
+
+
 async def run_backtest(
-    maker: async_sessionmaker[AsyncSession], run_id: uuid.UUID, settings: Settings
+    maker: async_sessionmaker[AsyncSession],
+    run_id: uuid.UUID,
+    settings: Settings,
+    *,
+    worker_id: str | None = None,
 ) -> dict[str, Any]:
+    """Execute one claimed run. With `worker_id`, the result is written only while the lease
+    is still ours: a run taken back by the stale sweep is not written over."""
     async with maker() as db:
         run = await db.get(BacktestRun, run_id)
         assert run is not None
@@ -816,13 +983,39 @@ async def run_backtest(
         )
     except Exception as exc:  # recorded on the run, never crashes the worker
         async with maker() as db, db.begin():
-            await db.execute(
+            won = await db.execute(
                 update(BacktestRun)
-                .where(BacktestRun.id == run_id)
-                .values(status="failed", error=str(exc)[:1000], finished_at=func.now())
+                .where(_held(run_id, worker_id))
+                .values(
+                    status="failed",
+                    error=str(exc)[:1000],
+                    finished_at=func.now(),
+                    lease_owner=None,
+                    lease_expires_at=None,
+                )
+                .returning(BacktestRun.id)
             )
+            if won.first() is None:
+                return {"status": "lease_lost"}
         return {"status": "failed", "error": str(exc)[:200]}
     async with maker() as db, db.begin():
+        # Finish first, under the lease check: if the run was taken back, write no trades.
+        won = await db.execute(
+            update(BacktestRun)
+            .where(_held(run_id, worker_id))
+            .values(
+                status="done",
+                metrics=result.metrics,
+                error=None,
+                finished_at=func.now(),
+                lease_owner=None,
+                lease_expires_at=None,
+            )
+            .returning(BacktestRun.id)
+        )
+        if won.first() is None:
+            log.warning("backtest_lease_lost", run_id=str(run_id), worker_id=worker_id)
+            return {"status": "lease_lost"}
         if result.trades:
             await db.execute(
                 insert(BacktestTrade).values(
@@ -843,9 +1036,4 @@ async def run_backtest(
                     ]
                 )
             )
-        await db.execute(
-            update(BacktestRun)
-            .where(BacktestRun.id == run_id)
-            .values(status="done", metrics=result.metrics, finished_at=func.now())
-        )
     return {"status": "done", "trades": len(result.trades)}

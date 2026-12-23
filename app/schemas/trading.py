@@ -422,6 +422,9 @@ class BacktestRunOut(_FromAttrs):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    # Durable claims (migration 0040): claims so far and, while running, the lease end.
+    attempts: int = 0
+    lease_expires_at: datetime | None = None
 
 
 class BacktestTradeOut(_FromAttrs):

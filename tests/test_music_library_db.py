@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import shutil
 import subprocess
 import sys
 import types
@@ -117,6 +118,8 @@ _counter = iter(range(10_000))
 def _wav(tmp_path: Path, seconds: float = 1.0) -> Path:
     freq = 200 + next(_counter) * 7  # different audio => different SHA-256
     out = tmp_path / f"tone{freq}.wav"
+    if shutil.which("ffmpeg") is None:  # as the other music tests (TD-08)
+        pytest.skip("needs ffmpeg")
     subprocess.run(
         [
             "ffmpeg",

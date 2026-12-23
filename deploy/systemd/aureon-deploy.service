@@ -1,10 +1,10 @@
 # Pull-based auto-deploy (docs/deploy-automation.md): one poll of origin/main (backend) and
-# origin/dev01 (frontend); deploys whichever moved. Triggered every minute by the timer.
+# origin/dev02 (frontend); deploys whichever moved. Triggered every minute by the timer.
 # Install: sudo cp deploy/systemd/aureon-deploy.{service,timer} /etc/systemd/system/
 #          sudo systemctl daemon-reload && sudo systemctl enable --now aureon-deploy.timer
 # Pause:   sudo systemctl stop aureon-deploy.timer   (or touch /mnt/spasta-data/logs/DEPLOY_PAUSED)
 [Unit]
-Description=Aureon auto-deploy poll (backend main + frontend dev01)
+Description=Aureon auto-deploy poll (backend main + frontend dev02)
 Documentation=file:///opt/private-ai/aureon/docs/deploy-automation.md
 Requires=docker.service
 After=docker.service network-online.target aureon.service

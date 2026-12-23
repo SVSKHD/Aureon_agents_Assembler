@@ -491,8 +491,14 @@ async def test_backtest_and_explanations_via_api(env: Env) -> None:
         # AI explanation: queued, then the agent writes ai_analyses (Claude faked).
         q = await c.post(f"/api/trading/backtests/{ids[0]}/explain", headers=h)
         assert q.status_code == 202 and q.json()["position"] == 1
+        # The response names a dated model id: that, not AI_MODEL_MAIN, is what gets recorded.
         fake = FakeClaude(
-            [text_reply("Mixed results with modest edge.\nCosts matter; no news was considered.")]
+            [
+                text_reply(
+                    "Mixed results with modest edge.\nCosts matter; no news was considered.",
+                    model="claude-opus-5-5-20261201",
+                )
+            ]
         )
         got = await redis.brpop([ai.QUEUE_KEY], timeout=1)
         assert got
@@ -505,6 +511,7 @@ async def test_backtest_and_explanations_via_api(env: Env) -> None:
         assert "never invent" in sent["system"][0]["text"]
         lst = (await c.get("/api/trading/ai-analyses", params={"backtest_run_id": ids[0]})).json()
         assert lst[0]["summary"] == "Mixed results with modest edge."
+        assert lst[0]["model"] == "claude-opus-5-5-20261201"  # the model that answered
 
         # Bounded queue: 429 when full.
         s1 = Settings.model_validate({**env.settings.model_dump(), "RESEARCH_AI_QUEUE_MAX": 1})

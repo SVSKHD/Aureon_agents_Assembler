@@ -30,6 +30,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.heartbeat import touch_heartbeat_file
 from app.core.logging import configure_logging, get_logger
 from app.db.session import build_engine, build_sessionmaker
 from app.orchestrator import task_store
@@ -127,6 +128,10 @@ async def main() -> int:
         while not stopping.is_set():
             try:
                 ran = await run_once(maker, settings, worker_id=worker_id, freefall=freefall)
+                # Container liveness (compose `orchestrator-worker`, app/workers/healthcheck):
+                # only a pass that reached the database counts, so a worker that can no longer
+                # recover or claim turns unhealthy instead of looking alive.
+                await asyncio.to_thread(touch_heartbeat_file)
             except Exception as exc:
                 # Log the class only: messages can carry connection details.
                 log.error("orch_pass_failed", error=type(exc).__name__)

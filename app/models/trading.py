@@ -503,6 +503,13 @@ class BacktestRun(Base):
         CheckConstraint("status IN ('queued','running','done','failed')", name="status"),
         CheckConstraint(f"timeframe IN {TIMEFRAMES}", name="timeframe"),
         CheckConstraint("period_end > period_start", name="period"),
+        CheckConstraint("attempts >= 0", name="attempts"),
+        # The stale-run sweep (services/research.recover_stale_backtests) reads only these.
+        Index(
+            "ix_trading_backtest_runs_running_lease",
+            "lease_expires_at",
+            postgresql_where=text("status = 'running'"),
+        ),
         S,
     )
 
@@ -527,6 +534,11 @@ class BacktestRun(Base):
     created_at: Mapped[datetime] = _created()
     started_at: Mapped[datetime | None] = mapped_column(TS)
     finished_at: Mapped[datetime | None] = mapped_column(TS)
+    # Durable claims (migration 0040): who holds the running run, until when, how many claims.
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(TS)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TS)
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
 
 class BacktestTrade(Base):

@@ -40,13 +40,13 @@ jobs:
       - run: pytest -q -m "not db"
 
   db-test:
-    # Ubuntu 24.04: its archive carries postgresql-client-16 for the restore drill below
-    # (ubuntu-latest is 26.04, which does not).
+    # Postgres 17 as in production (private-ai-postgres-1 runs postgres:17). The 17 client for
+    # the restore drill comes from the PostgreSQL apt repository (PGDG) for Ubuntu 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: aureon
           POSTGRES_PASSWORD: aureon-ci-only
@@ -75,13 +75,18 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
-      # Postgres 16 service. The runner's own client is newer and writes settings 16 rejects
-      # (SET transaction_timeout), so use the 16 client, as the server does inside its container.
-      - name: Postgres 16 client tools
+      # Postgres 17 service; client and server major versions must match (production runs
+      # pg_dump inside its postgres:17 container), so install the 17 client from PGDG.
+      - name: Postgres 17 client tools
         run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
       - run: pytest -q -m db
 
   image:

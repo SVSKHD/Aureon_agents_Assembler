@@ -128,7 +128,8 @@ async def explain(
         row = AiAnalysis(
             signal_id=subject_id if kind == "signal" else None,
             backtest_run_id=subject_id if kind == "backtest" else None,
-            model=gateway.settings.AI_MODEL_MAIN[:200],
+            # The model that answered (the response's own `model`), not the configured one.
+            model=(res.message.model or gateway.settings.AI_MODEL_MAIN)[:200],
             summary=summary,
             content=content,
         )
