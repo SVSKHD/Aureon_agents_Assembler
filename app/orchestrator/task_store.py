@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -31,6 +32,9 @@ from app.models.auth import User
 from app.models.orch import OrchEvent, OrchStep, OrchTask
 from app.orchestrator import tasks as rules
 from app.orchestrator.actions import ACTIONS, validate_input
+from app.plugins import catalogue as plugin_catalogue
+from app.plugins import registry as plugin_registry
+from app.plugins.contract import PermissionContext
 from app.services.approvals import (
     REGISTRY,
     ApprovalGate,
@@ -40,6 +44,10 @@ from app.services.approvals import (
 from app.services.audit import ClientInfo
 
 APPROVAL_KIND = "orch.step"
+# Steps with this agent id run a registered plugin version through app/plugins/executor.py;
+# their action is "plugin:<plugin_id>@<MAJOR.MINOR.PATCH>" (exact pin, Phase 2).
+PLUGIN_AGENT_ID = "plugins"
+PLUGIN_ACTION_PREFIX = "plugin:"
 MAX_OUTPUT_BYTES = 8192
 # A step's timeout must end before the lease does, or the lease could be taken while the step
 # is still running and its outcome would be lost.
@@ -85,6 +93,95 @@ class TaskIn(BaseModel):
         return self
 
 
+class PluginStepInput(BaseModel):
+    """The input of a plugin step: literal inputs, references and the plugin config.
+    `input_refs` values are `exec:<uuid>[.path]` (an earlier execution of this run) or
+    `step:<ordinal>[.path]` (an earlier plugin step of this task, resolved at run time)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    input_refs: dict[str, str] = Field(default_factory=dict, max_length=32)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+STEP_REF_RE = re.compile(
+    r"^step:(?P<ordinal>[1-9][0-9]?)(?:\.(?P<path>[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+){0,7}))?$"
+)
+REF_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+
+async def _prepare_plugin_step(
+    db: AsyncSession,
+    st: StepIn,
+    ordinal: int,
+    *,
+    owner_user_id: uuid.UUID,
+    scopes: frozenset[str],
+    plugin_ordinals: set[int],
+) -> dict[str, Any]:
+    """Validate a plugin step at creation: exact version registered and eligible for this
+    owner, refs well-formed and pointing only backwards, config valid for the plugin."""
+    from app.plugins.executor import REF_RE  # local: keeps the import graph one-way
+
+    if not st.action.startswith(PLUGIN_ACTION_PREFIX):
+        raise TaskError(
+            422, "unknown_action", f"step {ordinal}: plugin steps run plugin:<id>@<x.y.z>"
+        )
+    try:
+        plugin_id, version = plugin_registry.parse_ref(st.action[len(PLUGIN_ACTION_PREFIX) :])
+    except plugin_registry.RegistryError as exc:
+        raise TaskError(422, exc.code, f"step {ordinal}: {exc.message}") from exc
+    row = await plugin_registry.get_version(db, plugin_id, version)
+    if row is None:
+        raise TaskError(422, "unknown_plugin_version", f"step {ordinal}: not registered")
+    reasons = plugin_registry.check_eligible(
+        row, PermissionContext(user_id=owner_user_id, scopes=scopes)
+    )
+    if reasons == ["permission_denied"]:
+        raise TaskError(403, "scope_not_allowed", f"step {ordinal}: missing scope for plugin")
+    if reasons:
+        raise TaskError(422, "plugin_not_eligible", f"step {ordinal}: {', '.join(reasons)}")
+    try:
+        body = PluginStepInput.model_validate(st.input)
+    except ValidationError as exc:
+        raise TaskError(
+            422, "invalid_step_input", f"step {ordinal}: {len(exc.errors())} problem(s)"
+        ) from exc
+    if set(body.inputs) & set(body.input_refs):
+        raise TaskError(422, "invalid_step_input", f"step {ordinal}: input and ref share a name")
+    for name, ref in body.input_refs.items():
+        if not REF_NAME_RE.match(name):
+            raise TaskError(422, "invalid_step_input", f"step {ordinal}: bad ref name")
+        m = STEP_REF_RE.match(ref)
+        if m is not None:
+            target = int(m.group("ordinal"))
+            if target >= ordinal or target not in plugin_ordinals:
+                raise TaskError(
+                    422, "invalid_step_input", f"step {ordinal}: refs point to earlier plugin steps"
+                )
+        elif not REF_RE.match(ref):
+            raise TaskError(422, "invalid_step_input", f"step {ordinal}: malformed ref")
+    spec = plugin_catalogue.current().get(plugin_id, version)
+    if spec is not None:
+        try:
+            spec.config_model.model_validate(body.config)
+        except ValidationError as exc:
+            raise TaskError(
+                422,
+                "invalid_step_input",
+                f"step {ordinal}: config has {len(exc.errors())} problem(s)",
+            ) from exc
+    return {
+        "input": body.model_dump(),
+        "idempotent": row.idempotent,
+        "approval_required": row.approval_required,
+        "plugin_id": plugin_id,
+        "plugin_version": version,
+        "plugin_timeout_seconds": row.timeout_seconds,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class Claim:
     """Everything the runner needs for one step, copied out of the ORM before the call."""
@@ -102,6 +199,12 @@ class Claim:
     max_attempts: int
     timeout_seconds: int
     retry_backoff_seconds: int
+    # Phase 2 trace fields (None for tasks created before migration 0042 / non-plugin steps).
+    correlation_id: uuid.UUID | None = None
+    workflow_id: str | None = None
+    workflow_version: int | None = None
+    plugin_id: str | None = None
+    plugin_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +213,10 @@ class Outcome:
     output: dict[str, Any] | None = None
     error_code: str | None = None
     timed_out: bool = False
+    # Plugin steps: the plugins.executions row this outcome came from.
+    execution_id: uuid.UUID | None = None
+    execution_status: str | None = None
+    duration_ms: int | None = None
 
 
 def _now() -> datetime:
@@ -128,25 +235,70 @@ async def _event(
     *,
     step_id: uuid.UUID | None = None,
     detail: dict[str, Any] | None = None,
-) -> None:
-    db.add(
-        OrchEvent(
-            task_id=task_id,
-            step_id=step_id,
-            event=event[:40],
-            actor=_actor_label(actor),
-            detail=detail or {},
-        )
+    correlation_id: uuid.UUID | None = None,
+    execution_id: uuid.UUID | None = None,
+    plugin_id: str | None = None,
+    plugin_version: str | None = None,
+    status: str | None = None,
+    duration_ms: int | None = None,
+    parent_event_uuid: uuid.UUID | None = None,
+) -> OrchEvent:
+    """The single orch event writer. Trace fields are optional, so every pre-Phase-2 caller
+    works unchanged: the correlation id defaults to the task's, and the parent is the previous
+    event of the same step (or, for task-level events, of the task)."""
+    if correlation_id is None:
+        task = await db.get(OrchTask, task_id)
+        correlation_id = task.correlation_id if task is not None else None
+    if parent_event_uuid is None:
+        prev = select(OrchEvent.event_uuid).where(OrchEvent.task_id == task_id)
+        if step_id is not None:
+            prev = prev.where(OrchEvent.step_id == step_id)
+        parent_event_uuid = await db.scalar(prev.order_by(OrchEvent.id.desc()).limit(1))
+        if parent_event_uuid is None and step_id is not None:
+            parent_event_uuid = await db.scalar(
+                select(OrchEvent.event_uuid)
+                .where(OrchEvent.task_id == task_id)
+                .order_by(OrchEvent.id.desc())
+                .limit(1)
+            )
+    ev = OrchEvent(
+        task_id=task_id,
+        step_id=step_id,
+        event=event[:40],
+        actor=_actor_label(actor),
+        detail=detail or {},
+        event_uuid=uuid.uuid4(),
+        parent_event_uuid=parent_event_uuid,
+        correlation_id=correlation_id,
+        execution_id=execution_id,
+        plugin_id=plugin_id,
+        plugin_version=plugin_version,
+        status=status[:24] if status else None,
+        duration_ms=duration_ms,
     )
+    db.add(ev)
+    await db.flush()
+    return ev
 
 
-def _digest(title: str, trigger: str, run_at: datetime | None, steps: list[dict[str, Any]]) -> str:
-    body = {
+record_event = _event  # public name for the plugin bridge (app/orchestrator/task_runner.py)
+
+
+def _digest(
+    title: str,
+    trigger: str,
+    run_at: datetime | None,
+    steps: list[dict[str, Any]],
+    workflow: str | None = None,
+) -> str:
+    body: dict[str, Any] = {
         "title": title,
         "trigger": trigger,
         "run_at": run_at.isoformat() if run_at else None,
         "steps": steps,
     }
+    if workflow is not None:  # only workflow runs: ad-hoc digests stay as they were
+        body["workflow"] = workflow
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -176,9 +328,15 @@ async def create_task(
     scopes: frozenset[str],
     settings: Settings,
     now: datetime | None = None,
+    workflow_id: str | None = None,
+    workflow_version: int | None = None,
+    correlation_id: uuid.UUID | None = None,
 ) -> tuple[OrchTask, bool]:
     """Create a task. Returns (task, created). A repeat with the same key and body returns the
     existing task (created=False). The same key with a different body is a conflict.
+
+    Plugin steps (agent_id "plugins") pin an exact registered version; see
+    `_prepare_plugin_step`. Every new task gets a correlation id (trace root).
     """
     now = now or _now()
     if len(body.steps) > settings.ORCH_TASK_MAX_STEPS:
@@ -186,7 +344,43 @@ async def create_task(
     max_timeout = settings.ORCH_TASK_LEASE_SECONDS - LEASE_MARGIN_SECONDS
 
     prepared: list[dict[str, Any]] = []
+    plugin_ordinals: set[int] = set()
     for ordinal, st in enumerate(body.steps, start=1):
+        if st.agent_id == PLUGIN_AGENT_ID:
+            # Only a timeout the caller asked for can exceed the lease; a plugin's own declared
+            # limit (up to 900 s by contract) is clamped, so it never makes a plugin unusable.
+            explicit = "timeout_seconds" in st.model_fields_set
+            if explicit and st.timeout_seconds > max_timeout:
+                raise TaskError(
+                    422, "timeout_exceeds_lease", f"step {ordinal}: timeout is too long"
+                )
+            plugin = await _prepare_plugin_step(
+                db,
+                st,
+                ordinal,
+                owner_user_id=owner_user_id,
+                scopes=scopes,
+                plugin_ordinals=plugin_ordinals,
+            )
+            plugin_ordinals.add(ordinal)
+            prepared.append(
+                {
+                    "ordinal": ordinal,
+                    "name": st.name,
+                    "agent_id": st.agent_id,
+                    "action": st.action,
+                    "max_attempts": st.max_attempts,
+                    "retry_backoff_seconds": st.retry_backoff_seconds,
+                    **plugin,
+                    # effective = min(asked or the plugin's limit, the plugin's limit, lease cap)
+                    "timeout_seconds": min(
+                        st.timeout_seconds if explicit else plugin["plugin_timeout_seconds"],
+                        plugin["plugin_timeout_seconds"],
+                        max_timeout,
+                    ),
+                }
+            )
+            continue
         spec = ACTIONS.get(st.action)
         if spec is None:
             raise TaskError(
@@ -246,6 +440,7 @@ async def create_task(
             }
             for p in prepared
         ],
+        workflow=f"{workflow_id}@{workflow_version}" if workflow_id else None,
     )
 
     existing = await db.scalar(
@@ -275,6 +470,9 @@ async def create_task(
         request_digest=digest,
         created_at=now,
         updated_at=now,
+        workflow_id=workflow_id,
+        workflow_version=workflow_version,
+        correlation_id=correlation_id or uuid.uuid4(),
     )
     db.add(task)
     await db.flush()
@@ -295,16 +493,15 @@ async def create_task(
                 max_attempts=p["max_attempts"],
                 timeout_seconds=p["timeout_seconds"],
                 retry_backoff_seconds=p["retry_backoff_seconds"],
+                plugin_id=p.get("plugin_id"),
+                plugin_version=p.get("plugin_version"),
             )
         )
     await db.flush()
-    await _event(
-        db,
-        task.id,
-        actor,
-        "created",
-        detail={"steps": len(prepared), "trigger": body.trigger},
-    )
+    detail: dict[str, Any] = {"steps": len(prepared), "trigger": body.trigger}
+    if workflow_id:
+        detail["workflow"] = f"{workflow_id}@{workflow_version}"
+    await _event(db, task.id, actor, "created", detail=detail, status="queued")
     return task, True
 
 
@@ -523,7 +720,14 @@ async def _prepare_step(
         "step_started",
         step_id=step.id,
         detail={"step": step.ordinal, "attempt": step.attempt},
+        plugin_id=step.plugin_id,
+        plugin_version=step.plugin_version,
+        status="running",
     )
+    return _claim(task, step, worker_id)
+
+
+def _claim(task: OrchTask, step: OrchStep, worker_id: str) -> Claim:
     return Claim(
         task_id=task.id,
         owner_user_id=task.owner_user_id,
@@ -538,6 +742,11 @@ async def _prepare_step(
         max_attempts=step.max_attempts,
         timeout_seconds=step.timeout_seconds,
         retry_backoff_seconds=step.retry_backoff_seconds,
+        correlation_id=task.correlation_id,
+        workflow_id=task.workflow_id,
+        workflow_version=task.workflow_version,
+        plugin_id=step.plugin_id,
+        plugin_version=step.plugin_version,
     )
 
 
@@ -628,6 +837,16 @@ def _bounded(output: dict[str, Any] | None) -> dict[str, Any]:
     return loaded
 
 
+def _trace_fields(step: OrchStep, outcome: Outcome, status: str) -> dict[str, Any]:
+    return {
+        "execution_id": outcome.execution_id,
+        "plugin_id": step.plugin_id,
+        "plugin_version": step.plugin_version,
+        "status": status,
+        "duration_ms": outcome.duration_ms,
+    }
+
+
 async def finish_step(
     db: AsyncSession,
     claim: Claim,
@@ -662,7 +881,13 @@ async def finish_step(
         step.output = _bounded(outcome.output)
         step.error_code = None
         await _event(
-            db, task.id, actor, "step_succeeded", step_id=step.id, detail={"step": step.ordinal}
+            db,
+            task.id,
+            actor,
+            "step_succeeded",
+            step_id=step.id,
+            detail={"step": step.ordinal},
+            **_trace_fields(step, outcome, "succeeded"),
         )
         remaining = [s for s in steps if s.status not in ("succeeded", "skipped")]
         if task.cancel_requested:
@@ -719,6 +944,7 @@ async def finish_step(
             "step_retry",
             step_id=step.id,
             detail={"step": step.ordinal, "code": code, "delay_seconds": delay},
+            **_trace_fields(step, outcome, "retry"),
         )
         return True
 
@@ -730,6 +956,7 @@ async def finish_step(
         "step_failed",
         step_id=step.id,
         detail={"step": step.ordinal, "code": code},
+        **_trace_fields(step, outcome, "failed"),
     )
     if task.cancel_requested:
         await _close_task(
@@ -788,34 +1015,52 @@ async def recover_expired(
             await _event(db, task.id, "recovery", "lease_expired", detail={})
             count += 1
             continue
-        claim = Claim(
-            task_id=task.id,
-            owner_user_id=task.owner_user_id,
-            step_id=step.id,
-            ordinal=step.ordinal,
-            worker_id=old_owner or "unknown",
-            action=step.action,
-            agent_id=step.agent_id,
-            input=dict(step.input),
-            idempotent=step.idempotent,
-            attempt=step.attempt,
-            max_attempts=step.max_attempts,
-            timeout_seconds=step.timeout_seconds,
-            retry_backoff_seconds=step.retry_backoff_seconds,
-        )
+        claim = _claim(task, step, old_owner or "unknown")
         await _event(
             db, task.id, "recovery", "lease_expired", step_id=step.id, detail={"step": step.ordinal}
         )
+        outcome = Outcome(ok=False, error_code="timeout", timed_out=True)
+        if step.agent_id == PLUGIN_AGENT_ID:
+            outcome = await _recover_plugin_step(db, task, step, now=now) or outcome
         await finish_step(
             db,
             claim,
-            Outcome(ok=False, error_code="timeout", timed_out=True),
+            outcome,
             settings=settings,
             now=now,
             expected_owner=old_owner,
         )
         count += 1
     return count
+
+
+async def _recover_plugin_step(
+    db: AsyncSession, task: OrchTask, step: OrchStep, *, now: datetime
+) -> Outcome | None:
+    """A plugin step whose worker died: if its execution for this attempt finished, keep that
+    result (no re-run); if it is still `running`, close it as timed_out/worker_lost."""
+    from app.orchestrator.task_runner import plugin_outcome  # local: task_runner imports us
+    from app.plugins.executor import abandon_running, latest_for_step, result_from_row
+
+    row = await latest_for_step(db, step.id, step.attempt)
+    if row is None:
+        return None
+    if row.status == "running":
+        await abandon_running(db, execution_ids=[row.id], now=now)
+        await _event(
+            db,
+            task.id,
+            "recovery",
+            "plugin_execution_finished",
+            step_id=step.id,
+            detail={"execution_id": str(row.id), "status": "timed_out", "code": "worker_lost"},
+            execution_id=row.id,
+            plugin_id=row.plugin_id,
+            plugin_version=row.plugin_version,
+            status="timed_out",
+            duration_ms=row.duration_ms,
+        )
+    return plugin_outcome(result_from_row(row), summary_bytes=2048)
 
 
 # --- approvals --------------------------------------------------------------------------------

@@ -515,6 +515,17 @@ class Settings(BaseSettings):
     ORCH_TASK_MAX_RUNNING_PER_USER: int = Field(default=2, ge=1, le=50)
     ORCH_TASK_MAX_STEPS: int = Field(default=10, ge=1, le=50)
     ORCH_TASK_RETRY_CAP_SECONDS: int = Field(default=3600, ge=1, le=86400)
+    # Phase 2 plugin runtime (docs/platform/PLUGIN_REGISTRY.md, EXECUTION_TRACING.md).
+    # Sync the built-in plugin catalogue into plugins.* at API/worker start (idempotent).
+    PLUGINS_SYNC_ON_STARTUP: bool = True
+    # Bound on one orch event's `detail` and a plugin step's summary (orch caps step output 8 KB).
+    PLUGINS_MAX_EVENT_DETAIL_BYTES: int = Field(default=2048, ge=256, le=4096)
+    # Bound on the redacted input preview kept on an execution row.
+    PLUGINS_MAX_INPUT_PREVIEW_BYTES: int = Field(default=4096, ge=256, le=65536)
+    # Outputs larger than this keep only a digest + truncated preview (not referenceable).
+    PLUGINS_MAX_STORED_OUTPUT_BYTES: int = Field(default=262_144, ge=1024, le=8_000_000)
+    # purge_old_executions() keeps finished executions this long (not scheduled in Phase 2).
+    PLUGINS_EXECUTION_RETENTION_DAYS: int = Field(default=180, ge=7, le=3650)
 
     @property
     def orch_identity_enabled(self) -> bool:

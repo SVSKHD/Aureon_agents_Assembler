@@ -32,8 +32,10 @@ from app.api.v1 import (
     mt5_records,
     music,
     music_admin,
+    observatory,
     orchestrator,
     paper,
+    plugins,
     public,
     repairs,
     reviews,
@@ -43,6 +45,7 @@ from app.api.v1 import (
     transcribe,
     ui_manifest,
     voice,
+    workflows,
 )
 
 api_router = APIRouter(prefix="/api")
@@ -87,6 +90,10 @@ api_router.include_router(aureon_v163.router)
 api_router.include_router(music.router)
 # /api/v1/music/admin: music clients and API keys (admin session + CSRF, docs/46)
 api_router.include_router(music_admin.router)
+# Phase 2 shared capability registry: plugins, workflow versions/runs, durable traces.
+api_router.include_router(plugins.router)  # /api/v1/plugins
+api_router.include_router(workflows.router)  # /api/v1/workflows
+api_router.include_router(observatory.router)  # /api/v1/observatory
 # /api/v1/fitness: workouts, routines, programs, records, body, sync, export (docs/49)
 api_router.include_router(fitness.router)
 # /api/v1/fitness/ai: the Fitness Agent (consent + per-workflow switches; docs/49)

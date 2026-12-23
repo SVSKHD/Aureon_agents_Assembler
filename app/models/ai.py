@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -158,6 +160,13 @@ class ToolCall(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+AI_PURPOSES_SQL = (
+    "'requirement_interpretation','workflow_generation','capability_generation',"
+    "'unstructured_interpretation','research_review','error_diagnosis','human_reasoning',"
+    "'code_review','other','unspecified'"
+)
+
+
 class Usage(Base):
     """One Claude call: tokens, cost and latency (never content). A row is written as
     `reserved` with the worst-case cost before the call and settled after it."""
@@ -171,6 +180,20 @@ class Usage(Base):
         ),
         Index("ix_ai_usage_at", "at"),
         Index("ix_ai_usage_budget_at", "budget", "at"),
+        CheckConstraint(f"purpose IN ({AI_PURPOSES_SQL})", name="purpose"),
+        CheckConstraint(
+            "necessity IN ('required','optional','user_requested','replaceable')", name="necessity"
+        ),
+        CheckConstraint(
+            "category IN ('workflow','chat','research','devops','kratos','other')", name="category"
+        ),
+        CheckConstraint(
+            "provider IN ('anthropic','gemini','openai','claude_cli','ollama')", name="provider"
+        ),
+        Index("ix_ai_usage_execution", "execution_id"),
+        Index("ix_ai_usage_run", "run_id"),
+        Index("ix_ai_usage_correlation", "correlation_id"),
+        Index("ix_ai_usage_purpose_at", "purpose", "at"),
         {"schema": "ai"},
     )
 
@@ -192,6 +215,24 @@ class Usage(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     stop_reason: Mapped[str | None] = mapped_column(String(32))
     error: Mapped[str | None] = mapped_column(String(64))
+    # Phase 2 attribution (migration 0043; docs/platform/AI_INVOCATION_ATTRIBUTION.md).
+    # `model` stays the REQUESTED model (pricing keys on it); `response_model` is the model id
+    # the provider says answered. tokens_known / cost_known are false when the provider gave no
+    # usage (error before a response, cancelled stream, Claude CLI): those zeros are unknowns.
+    provider: Mapped[str] = mapped_column(String(16), server_default=text("'anthropic'"))
+    response_model: Mapped[str | None] = mapped_column(String(64))
+    tokens_known: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    cost_known: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    workflow_id: Mapped[str | None] = mapped_column(String(100))
+    workflow_version: Mapped[int | None] = mapped_column(Integer)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    step_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    purpose: Mapped[str] = mapped_column(String(40), server_default=text("'unspecified'"))
+    necessity: Mapped[str] = mapped_column(String(16), server_default=text("'required'"))
+    category: Mapped[str] = mapped_column(String(16), server_default=text("'other'"))
+    retry_count: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
 
 
 class Approval(Base):

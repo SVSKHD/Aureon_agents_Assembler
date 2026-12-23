@@ -1,0 +1,94 @@
+{
+ "flights": [
+  {
+   "id": "BA117",
+   "route": {
+    "from": "LHR",
+    "to": "JFK"
+   },
+   "dep": 1767261600000,
+   "arr": "2026-01-01T13:25:00-05:00",
+   "duration": "7h 25m",
+   "price": {
+    "amount": 520.0,
+    "currency": "GBP"
+   },
+   "stops": 0
+  },
+  {
+   "id": "VS3",
+   "route": {
+    "from": "LHR",
+    "to": "JFK"
+   },
+   "dep": 1767267000000,
+   "arr": "2026-01-01T14:40:00-05:00",
+   "duration": "PT8H10M",
+   "price": {
+    "amount": 480.0,
+    "currency": "GBP"
+   },
+   "stops": 0
+  },
+  {
+   "id": "AF1381",
+   "route": {
+    "from": "LHR",
+    "to": "JFK"
+   },
+   "dep": 1767251700000,
+   "arr": "2026-01-01T13:05:00-05:00",
+   "duration": "10:50",
+   "price": {
+    "amount": 455.0,
+    "currency": "EUR"
+   },
+   "stops": 1
+  },
+  {
+   "id": "UA901",
+   "route": {
+    "from": "LHR",
+    "to": "EWR"
+   },
+   "dep": 1767258300000,
+   "arr": "2026-01-01T12:20:00-05:00",
+   "duration": "8h 15m",
+   "price": {
+    "amount": 610.0,
+    "currency": "USD"
+   },
+   "stops": 0
+  },
+  {
+   "id": "DL2",
+   "route": {
+    "from": "LHR",
+    "to": "JFK"
+   },
+   "dep": 1767283200000,
+   "arr": "2026-01-01T19:05:00-05:00",
+   "duration": "8h 5m",
+   "price": {
+    "amount": 399.0,
+    "currency": "USD"
+   },
+   "stops": 0
+  },
+  {
+   "id": "IB6251",
+   "route": {
+    "from": "LHR",
+    "to": "JFK"
+   },
+   "dep": 1767247200000,
+   "arr": "2026-01-01T15:45:00-05:00",
+   "duration": "14h 45m",
+   "price": {
+    "amount": 350.0,
+    "currency": "EUR"
+   },
+   "stops": 2
+  }
+ ]
+}

@@ -162,7 +162,7 @@ DECLARE
   r record;
   -- `audit` is handled separately below (append-only by default).
   dml_schemas text[] := ARRAY['core', 'ai', 'agents', 'trading', 'dhan', 'mt5', 'github', 'devops',
-                              'aureon', 'spasta', 'orch', 'music', 'fitness'];
+                              'aureon', 'spasta', 'orch', 'music', 'plugins', 'fitness'];
 BEGIN
   FOREACH s IN ARRAY dml_schemas || ARRAY['audit'] LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s);
@@ -217,6 +217,30 @@ BEGIN
       'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I '
       'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', mig, s, app);
   END LOOP;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------
+-- 4b. plugins: the registry (plugins.plugins, plugins.plugin_versions) is never deleted from by the
+--     app (versions are immutable and history is kept; a trigger refuses it too). Only
+--     plugins.executions may be deleted, by retention (executor.purge_old_executions).
+--     Same grants as migration 0041.
+-- ---------------------------------------------------------------------------------------
+DO $$
+DECLARE
+  app text := current_setting('aureon.app_role');
+  mig text := current_setting('aureon.migrator_role');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'plugins') THEN
+    RETURN;
+  END IF;
+  EXECUTE format('REVOKE DELETE ON ALL TABLES IN SCHEMA plugins FROM %I', app);
+  EXECUTE format(
+    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA plugins REVOKE DELETE ON TABLES FROM %I',
+    mig, app);
+  IF to_regclass('plugins.executions') IS NOT NULL THEN
+    EXECUTE format('GRANT DELETE ON plugins.executions TO %I', app);
+  END IF;
 END
 $$;
 

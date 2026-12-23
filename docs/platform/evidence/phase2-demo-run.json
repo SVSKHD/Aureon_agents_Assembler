@@ -1,0 +1,393 @@
+{
+  "report": "phase2-demo-workflows",
+  "environment": "local throwaway database",
+  "generated_at": "2026-12-22T21:34:00+00:00",
+  "alembic_head": "0043",
+  "model_call_guard": {
+    "attempts": 0,
+    "mode": "forbid_model_calls"
+  },
+  "workflows": [
+    {
+      "workflow_id": "demo.products_compare",
+      "workflow_version": 1,
+      "run_id": "205269e2-ff57-4d2f-8e18-dd1ff8207061",
+      "correlation_id": "272b4c5c-2f3a-409e-b01c-e323203dbc08",
+      "status": "succeeded",
+      "steps": 10,
+      "executions": 10,
+      "executions_succeeded": 10,
+      "run_wall_ms": 1562,
+      "execution_ms_total": 225,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [],
+      "result": {
+        "products_kept": 5,
+        "cheapest_sku": "B200",
+        "cheapest_price_eur": 3.94
+      },
+      "plugins": [
+        "data.csv.parse@1.0.0",
+        "text.normalize@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.aggregate@1.0.0",
+        "data.table.join@1.0.0",
+        "analysis.compare.numeric@1.0.0",
+        "analysis.rank@1.0.0",
+        "report.json.result@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.flights_compare",
+      "workflow_version": 1,
+      "run_id": "9aa4ff9f-0c99-48d1-b1f0-dba50923f8fd",
+      "correlation_id": "fffd64ca-3d3f-4b2c-83bc-a8a46ca323f3",
+      "status": "succeeded",
+      "steps": 8,
+      "executions": 8,
+      "executions_succeeded": 8,
+      "run_wall_ms": 1347,
+      "execution_ms_total": 224,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [
+        "artifact:216add63-5623-4c63-a5bb-b92b43f6aa4f"
+      ],
+      "result": {
+        "flights_ranked": 5,
+        "best_flight": "DL2",
+        "best_score": 0.941463,
+        "best_price_usd": 399.0
+      },
+      "plugins": [
+        "data.json.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "analysis.score.weighted@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.artifact.draft@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.flights_compare_xlsx",
+      "workflow_version": 1,
+      "run_id": "c9859697-e7b0-452f-9dd4-09fd40c435af",
+      "correlation_id": "600baad1-9596-48bf-a6d6-0789f59acc5c",
+      "status": "succeeded",
+      "steps": 8,
+      "executions": 8,
+      "executions_succeeded": 8,
+      "run_wall_ms": 1401,
+      "execution_ms_total": 223,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [
+        "artifact:a5d0985c-36db-40cd-8838-f49bbe6b983a"
+      ],
+      "result": {
+        "flights_ranked": 5,
+        "best_flight": "DL2",
+        "best_score": 0.941463,
+        "best_price_usd": 399.0
+      },
+      "plugins": [
+        "data.excel.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "data.units.normalize@1.0.0",
+        "data.table.filter@1.0.0",
+        "data.table.dedupe@1.0.0",
+        "analysis.score.weighted@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.artifact.draft@1.0.0"
+      ]
+    },
+    {
+      "workflow_id": "demo.candles_daily",
+      "workflow_version": 1,
+      "run_id": "b3b65148-2296-4f54-a271-606a2a791c6e",
+      "correlation_id": "21df02aa-b7c7-47f4-b1fb-d1e8d7c31d5e",
+      "status": "succeeded",
+      "steps": 7,
+      "executions": 7,
+      "executions_succeeded": 7,
+      "run_wall_ms": 1201,
+      "execution_ms_total": 190,
+      "python_only": true,
+      "ai_calls": 0,
+      "ai_input_tokens": 0,
+      "ai_output_tokens": 0,
+      "ai_cost_usd": "0",
+      "artifacts": [],
+      "result": {
+        "ohlc_valid": true,
+        "candles_in": 72,
+        "daily_bars": [
+          {
+            "ts": "2026-01-05T00:00:00Z",
+            "open": 100.0,
+            "high": 105.87,
+            "low": 97.19,
+            "close": 103.56,
+            "volume": 10331.0
+          },
+          {
+            "ts": "2026-01-06T00:00:00Z",
+            "open": 103.56,
+            "high": 106.25,
+            "low": 94.51,
+            "close": 97.55,
+            "volume": 11241.0
+          },
+          {
+            "ts": "2026-01-07T00:00:00Z",
+            "open": 97.55,
+            "high": 109.97,
+            "low": 96.94,
+            "close": 109.35,
+            "volume": 13364.0
+          }
+        ]
+      },
+      "plugins": [
+        "data.csv.parse@1.0.0",
+        "data.datetime.normalize@1.0.0",
+        "research.ohlc.validate@1.0.0",
+        "analysis.timeseries.resample@1.0.0",
+        "analysis.stats.summary@1.0.0",
+        "report.chart.data@1.0.0",
+        "report.json.result@1.0.0"
+      ]
+    }
+  ],
+  "totals": {
+    "runs": 4,
+    "runs_succeeded": 4,
+    "steps": 33,
+    "executions": 33,
+    "python_only_executions": 33,
+    "ai_calls": 0,
+    "ai_tokens": 0,
+    "artifacts": 2,
+    "ai_assisted_executions": 0,
+    "distinct_plugins": 19,
+    "plugins_used_by_2plus_workflows": 9,
+    "plugins_shared_by_definition": 9
+  },
+  "plugin_reuse": [
+    {
+      "plugin": "analysis.stats.summary@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.datetime.normalize@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.table.dedupe@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.table.filter@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "data.units.normalize@1.0.0",
+      "distinct_workflows": 3,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx",
+        "demo.products_compare"
+      ],
+      "executions": 3,
+      "python_only": 3
+    },
+    {
+      "plugin": "analysis.score.weighted@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "data.csv.parse@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.products_compare"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "report.artifact.draft@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.flights_compare",
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "report.json.result@1.0.0",
+      "distinct_workflows": 2,
+      "workflows": [
+        "demo.candles_daily",
+        "demo.products_compare"
+      ],
+      "executions": 2,
+      "python_only": 2
+    },
+    {
+      "plugin": "analysis.compare.numeric@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "analysis.rank@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "analysis.timeseries.resample@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.excel.parse@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.flights_compare_xlsx"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.json.parse@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.flights_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.table.aggregate@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "data.table.join@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "report.chart.data@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "research.ohlc.validate@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.candles_daily"
+      ],
+      "executions": 1,
+      "python_only": 1
+    },
+    {
+      "plugin": "text.normalize@1.0.0",
+      "distinct_workflows": 1,
+      "workflows": [
+        "demo.products_compare"
+      ],
+      "executions": 1,
+      "python_only": 1
+    }
+  ],
+  "analytics": {
+    "executions": 33,
+    "python_only": 33,
+    "ai_assisted": 0,
+    "ai_dependency_ratio": 0.0,
+    "ai_calls": 0,
+    "ai_known_input_tokens": 0,
+    "ai_known_output_tokens": 0,
+    "ai_unknown_token_calls": 0,
+    "ai_cost_known_usd": "0",
+    "ai_cost_unknown_calls": 0,
+    "estimated_avoided_ai_calls": {
+      "value": 2,
+      "label": "estimate"
+    }
+  }
+}

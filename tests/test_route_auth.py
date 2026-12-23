@@ -302,6 +302,9 @@ ADMIN = {
     ("POST", "/api/v1/music/admin/clients/{client_id}/keys"),
     ("DELETE", "/api/v1/music/admin/clients/{client_id}/keys/{key_id}"),
     ("POST", "/api/v1/music/admin/clients/{client_id}/keys/{key_id}/regenerate"),
+    # Phase 2 plugin registry: lifecycle changes and workflow versions (admin + CSRF, audited).
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/lifecycle"),
+    ("POST", "/api/v1/workflows/{workflow_id}/versions"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}

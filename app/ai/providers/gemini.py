@@ -79,6 +79,8 @@ class GeminiProvider(HttpTextProvider):
             return out
         if data.get("error"):
             raise ValueError("error event")
+        if isinstance(data.get("modelVersion"), str):
+            out.model = data["modelVersion"][:64]
         feedback = data.get("promptFeedback") or {}
         if isinstance(feedback, dict) and feedback.get("blockReason"):
             out.refused, out.finish = True, "refusal"

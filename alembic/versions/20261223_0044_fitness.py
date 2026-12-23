@@ -17,8 +17,8 @@ With none, it drops the tables and the schema and puts the old budget check back
 while 'fitness' usage rows exist, so history stays and new ones are refused; the grants go
 with the schema).
 
-Revision ID: 0041
-Revises: 0040
+Revision ID: 0044
+Revises: 0043
 Create Date: 2026-12-23
 """
 
@@ -29,8 +29,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0041"
-down_revision: str | None = "0040"
+revision: str = "0044"
+down_revision: str | None = "0043"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

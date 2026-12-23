@@ -36,6 +36,7 @@ from app.ai.gateway import CallResult, ClaudeGateway, GatewayError
 from app.fitness.catalogue import LEVEL_RANK, catalogue, substitution_candidates
 from app.fitness.stats import SessionRow
 from app.fitness.stats import minutes as session_minutes
+from app.plugins.context import AiNecessity, AiPurpose, ai_purpose
 from app.schemas import fitness as fs
 from app.services import fitness as svc
 
@@ -194,15 +195,17 @@ def _data(obj: Any) -> str:
 async def _ask(
     gateway: ClaudeGateway, model: str, workflow: str, task: str, data: str, max_tokens: int
 ) -> CallResult:
-    return await gateway.call(
-        agent=f"fitness:{workflow}",
-        budget=BUDGET_OF["fitness"],
-        system=SYSTEM + "\n\n" + task,
-        messages=[{"role": "user", "content": f"<data>\n{data}\n</data>"}],
-        model=model,
-        max_tokens=min(max_tokens, gateway.settings.AI_MAX_OUTPUT_TOKENS),
-        cache_conversation=False,
-    )
+    # attribution (ai.usage): the person asked for this optional workflow
+    with ai_purpose(AiPurpose.human_reasoning, AiNecessity.user_requested):
+        return await gateway.call(
+            agent=f"fitness:{workflow}",
+            budget=BUDGET_OF["fitness"],
+            system=SYSTEM + "\n\n" + task,
+            messages=[{"role": "user", "content": f"<data>\n{data}\n</data>"}],
+            model=model,
+            max_tokens=min(max_tokens, gateway.settings.AI_MAX_OUTPUT_TOKENS),
+            cache_conversation=False,
+        )
 
 
 class InputError(Exception):

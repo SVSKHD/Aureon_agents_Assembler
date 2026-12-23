@@ -370,3 +370,21 @@ def test_migrator_runs_migrations_and_grants_follow(cluster: Cluster, tmp_path: 
     # Refused either at the DDL ("must be owner") or, when the head migration's downgrade is a
     # no-op (0038 keeps its grants), at the version table ("permission denied").
     assert r.returncode != 0 and ("must be owner" in out or "permission denied" in out)
+
+
+@pytest.mark.db
+async def test_app_role_purges_plugin_executions_but_never_deletes_the_registry(
+    app_engine: AsyncEngine,
+) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.plugins.executor import purge_old_executions
+
+    async with AsyncSession(app_engine) as db:  # retention, as the scheduler would run it
+        assert await purge_old_executions(db, datetime.now(UTC)) == 0
+        await db.commit()
+    for sql in ("DELETE FROM plugins.plugin_versions", "DELETE FROM plugins.plugins"):
+        msg = await _denied(app_engine, sql)
+        assert "permission denied" in msg, (sql, msg)

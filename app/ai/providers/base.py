@@ -74,6 +74,7 @@ class Chunk:
     usage: TokenUsage | None = None
     finish: str | None = None
     refused: bool = False
+    model: str | None = None  # the model id the provider says answered, when it says
 
 
 @dataclass(slots=True)
@@ -283,7 +284,7 @@ class HttpTextProvider:
         try:
             rid = await self.store.reserve(
                 s, agent=agent, budget=budget, model=model, estimate=estimate,
-                conversation_id=conversation_id,
+                conversation_id=conversation_id, provider=self.id,
             )  # fmt: skip
         except BudgetExceeded as exc:
             log.warning("ai_budget_refused", provider=self.id, budget=budget, cap=exc.cap)
@@ -295,6 +296,7 @@ class HttpTextProvider:
         parts: list[str] = []
         usage: TokenUsage | None = None
         finish: str | None = None
+        answered_by: str | None = None
         refused = False
         try:
             async with asyncio.timeout(s.AI_TIMEOUT_SECONDS):
@@ -316,6 +318,7 @@ class HttpTextProvider:
                                         await on_text(c.text)
                                 usage = c.usage or usage
                                 finish = c.finish or finish
+                                answered_by = c.model or answered_by
                                 refused = refused or c.refused
                         break
                     except (_Status, httpx.TransportError) as exc:
@@ -326,8 +329,9 @@ class HttpTextProvider:
                         await self._backoff(attempt)
             text = "".join(parts).strip()
             stop = "refusal" if refused else (finish or "end_turn")
+            known = usage is not None
             if usage is None:
-                # No usage reported: keep the worst case (the safe side).
+                # No usage reported: keep the worst case (the safe side), flagged unknown.
                 cost, usage = estimate, TokenUsage()
             else:
                 cost = cost_usd(s, model, usage, self.id)
@@ -339,13 +343,25 @@ class HttpTextProvider:
                 cost_usd=cost,
                 request_id=settled.request_id,
                 stop_reason=stop[:32],
+                response_model=answered_by,
+                tokens_known=known,
+                cost_known=known,
             )
         except asyncio.CancelledError:
-            settled = Settlement(outcome="error", cost_usd=estimate, error="cancelled")
+            settled = Settlement(
+                outcome="error",
+                cost_usd=estimate,
+                error="cancelled",
+                tokens_known=False,
+                cost_known=False,
+                response_model=answered_by,
+            )
             raise
         except Exception as exc:
             err = self._translate(exc)
             settled.error = err.code
+            settled.response_model = answered_by
+            settled.tokens_known = settled.cost_known = False  # no usage: unknown, not zero
             if parts:  # output already reached the user: bill it on the safe side
                 settled.cost_usd = estimate
             raise err from None

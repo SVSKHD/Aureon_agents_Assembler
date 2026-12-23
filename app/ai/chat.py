@@ -35,6 +35,7 @@ from app.ai.providers.base import HttpTextProvider
 from app.ai.redact import Redactor
 from app.ai.tools.registry import Registry, ToolContext
 from app.models.ai import Conversation, Message
+from app.plugins.context import AiCategory, AiNecessity, AiPurpose, ai_purpose
 from app.services import chat_attachments as files
 
 
@@ -199,14 +200,16 @@ async def route(gateway: ClaudeGateway, text: str, user_id: uuid.UUID | None) ->
     model = gateway.settings.AI_MODEL_ROUTER.strip()
     if not model:
         return "general"
-    res = await gateway.call(
-        agent="router",
-        budget=BUDGET_OF["router"],
-        system=ROUTER_SYSTEM,
-        messages=[{"role": "user", "content": text[:2000]}],
-        model=model,
-        max_tokens=1024,
-    )
+    # The router picks the agent for the user's message: part of answering it.
+    with ai_purpose(AiPurpose.human_reasoning, AiNecessity.user_requested, AiCategory.chat):
+        res = await gateway.call(
+            agent="router",
+            budget=BUDGET_OF["router"],
+            system=ROUTER_SYSTEM,
+            messages=[{"role": "user", "content": text[:2000]}],
+            model=model,
+            max_tokens=1024,
+        )
     return parse_route(res.text)
 
 
@@ -331,18 +334,26 @@ async def turn(
     )
     if has_files and ctx.user_id is not None:
         to_claude = await asyncio.to_thread(files.expand, settings, ctx.user_id, to_claude)
-    result = await loop.run(
-        gateway,
-        registry,
-        ctx,
-        # Without tools (Compare mode) the agent prompts would promise lookups it cannot do.
-        system=SYSTEM[agent] if tools_enabled else TEXT_SYSTEM,
-        budget=BUDGET_OF[agent],
-        history=to_claude,
-        model=model,
-        on_event=on_event,  # text and tool events stream to the client as they happen
-        tools_enabled=tools_enabled,
+    # Why these calls happen (ai.usage attribution): a user's chat turn, or the scheduled
+    # daily / weekly report (app/ai/reports.py, agent "report"), which nobody typed.
+    purpose = (
+        ai_purpose(AiPurpose.other, AiNecessity.required, AiCategory.other)
+        if agent == "report"
+        else ai_purpose(AiPurpose.human_reasoning, AiNecessity.user_requested, AiCategory.chat)
     )
+    with purpose:
+        result = await loop.run(
+            gateway,
+            registry,
+            ctx,
+            # Without tools (Compare mode) the agent prompts would promise lookups it cannot do.
+            system=SYSTEM[agent] if tools_enabled else TEXT_SYSTEM,
+            budget=BUDGET_OF[agent],
+            history=to_claude,
+            model=model,
+            on_event=on_event,  # text and tool events stream to the client as they happen
+            tools_enabled=tools_enabled,
+        )
     last_id: int | None = None
     async with ctx.maker() as db, db.begin():
         db.add(
@@ -411,16 +422,17 @@ async def text_turn(
         if on_event is not None:
             await on_event("text", {"delta": piece})
 
-    res = await provider.stream(
-        agent="general",
-        budget=BUDGET_OF["general"],
-        system=TEXT_SYSTEM,
-        messages=_merge([*history, {"role": "user", "content": text_in}]),
-        model=model,
-        on_text=on_text,
-        conversation_id=conversation.id,
-        redactor=redactor,
-    )
+    with ai_purpose(AiPurpose.human_reasoning, AiNecessity.user_requested, AiCategory.chat):
+        res = await provider.stream(
+            agent="general",
+            budget=BUDGET_OF["general"],
+            system=TEXT_SYSTEM,
+            messages=_merge([*history, {"role": "user", "content": text_in}]),
+            model=model,
+            on_text=on_text,
+            conversation_id=conversation.id,
+            redactor=redactor,
+        )
     async with maker() as db, db.begin():
         db.add(
             Message(

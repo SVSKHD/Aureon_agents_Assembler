@@ -18,7 +18,7 @@
   orchestrator manifest). New budget `fitness` in `AI_AGENT_BUDGETS_USD`, default 0 (refused).
 - Bundled catalogue metadata from free-exercise-db (Unlicense, data only; images excluded because
   their copyright is uncertain): `app/fitness/data/` with a provenance note.
-- Migration **0041**: schema `fitness` (12 tables, composite FK sets → sessions, one unfinished
+- Migration **0044**: schema `fitness` (12 tables, composite FK sets → sessions, one unfinished
   session per user), `ai.usage` budget check accepts `fitness`, grants as in 0038. Downgrade
   refuses while any fitness row exists. `deploy/sql/roles.sql` lists `fitness`: re-run it after
   migrating.
