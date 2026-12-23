@@ -1,4 +1,4 @@
-"""Fitness tables, schema `fitness` (docs/49-fitness.md, migration 0040).
+"""Fitness tables, schema `fitness` (docs/49-fitness.md, migration 0041).
 
 Every row belongs to one user (`user_id` → core.users ON DELETE CASCADE); the API scopes every
 query by it and answers 404 for another account's row, admins included.

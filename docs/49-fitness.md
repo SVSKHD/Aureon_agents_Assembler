@@ -10,7 +10,7 @@ export and delete-all, and an optional Fitness Agent on Claude.
 - **Design and audit** behind it: the app repository's `docs/fitness/aureon-design.md`, section 9.
 - Code: `app/api/v1/fitness.py`, `app/api/v1/fitness_ai.py`, `app/services/fitness.py`,
   `app/schemas/fitness.py`, `app/fitness/` (catalogue, stats, templates, agent),
-  `app/models/fitness.py`, migration `alembic/versions/20261223_0040_fitness.py`.
+  `app/models/fitness.py`, migration `alembic/versions/20261223_0041_fitness.py`.
 
 ## Rules
 
@@ -208,7 +208,7 @@ because runs are readable by every signed-in user. The orchestrator lists it as 
 
 Per-user consent and workflow switches live in `fitness.ai_preferences`, not in settings.
 
-## Database (migration 0040, schema `fitness`)
+## Database (migration 0041, schema `fitness`)
 
 `exercises`, `favorites`, `routines`, `programs`, `scheduled_workouts`, `sessions`,
 `session_sets`, `active_state`, `body_metrics`, `ai_preferences`, `ai_invocations`,
