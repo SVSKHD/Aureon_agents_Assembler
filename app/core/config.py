@@ -70,6 +70,9 @@ AI_AGENT_BUDGET_DEFAULTS: dict[str, Decimal] = {
     # KRATOS research specialists (docs/39-kratos-ai-gateway.md). 0 = every KRATOS call is refused
     # until the owner sets a cap in AI_AGENT_BUDGETS_USD.
     "kratos": Decimal("0"),
+    # The Fitness Agent (docs/49-fitness.md). 0 = every Fitness Agent call is refused until the
+    # owner sets a cap in AI_AGENT_BUDGETS_USD.
+    "fitness": Decimal("0"),
 }
 
 
@@ -980,6 +983,20 @@ class Settings(BaseSettings):
     AI_MODEL_FAST: str = ""
     # Requests per user per minute to /api/ai/correct and /api/ai/extract together.
     AI_ASSIST_REQUESTS_PER_MINUTE: int = Field(default=30, ge=1, le=600)
+    # --- Fitness (docs/49-fitness.md) ---
+    # The Fitness Agent: off until this is on, the person has consented and the workflow's own
+    # switch is on (all three are checked before any model call).
+    FITNESS_AI_ENABLED: bool = False
+    # The model for the Fitness Agent. Empty = the fast model (AI_MODEL_FAST, else AI_MODEL_ROUTER).
+    FITNESS_AI_MODEL: str = ""
+    # Fitness Agent requests per user per minute (all workflows together).
+    FITNESS_AI_REQUESTS_PER_MINUTE: int = Field(default=10, ge=1, le=600)
+    # PUT /api/v1/fitness/sessions/active/state: the app's state, at most this many bytes (JSON).
+    FITNESS_ACTIVE_STATE_MAX_BYTES: int = Field(default=262_144, ge=1024, le=4 * 1024 * 1024)
+    # Max rows per kind returned by one GET /api/v1/fitness/changes call.
+    FITNESS_CHANGES_MAX_ROWS: int = Field(default=5000, ge=10)
+    # GET /api/v1/fitness/export requests per user per hour.
+    FITNESS_EXPORT_PER_HOUR: int = Field(default=5, ge=1, le=100)
     # How long a provider's model list (GET .../models: no tokens) is reused, seconds.
     AI_PROVIDER_MODELS_TTL_SECONDS: int = Field(default=600, ge=10, le=86_400)
     # --- Gemini and OpenAI: text-only chat providers (owner decision 2026-12-22, docs/26) ---
@@ -1052,6 +1069,11 @@ class Settings(BaseSettings):
     def fast_model(self) -> str:
         """The model for correction and extraction: AI_MODEL_FAST, else AI_MODEL_ROUTER."""
         return (self.AI_MODEL_FAST or self.AI_MODEL_ROUTER or "").strip()
+
+    @property
+    def fitness_model(self) -> str:
+        """The Fitness Agent's model: FITNESS_AI_MODEL, else the fast model."""
+        return (self.FITNESS_AI_MODEL or "").strip() or self.fast_model
 
     def claude_price(self, model: str) -> tuple[Decimal, Decimal, Decimal] | None:
         """(input, output, cache read) USD per million tokens, or None (never called)."""
