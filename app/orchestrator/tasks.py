@@ -30,6 +30,9 @@ StepStatus = Literal[
     "failed",
     "skipped",
     "cancelled",
+    # Phase 3: a non-idempotent step's outcome is unknown (worker died / timed out after it
+    # may have acted). Blocks its dependents until reconciled (app/orchestrator/side_effects.py).
+    "uncertain",
 ]
 
 TASK_STATUSES: Final[frozenset[str]] = frozenset(get_args(TaskStatus))

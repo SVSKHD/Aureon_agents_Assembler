@@ -27,6 +27,9 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --chown=aureon:aureon app ./app
 COPY --chown=aureon:aureon alembic ./alembic
 COPY --chown=aureon:aureon alembic.ini ./
+# The sandbox launcher's seccomp profile (app/sandbox/launcher.py DEFAULT_SECCOMP); compose
+# also bind-mounts it read-only. Root-owned and read-only for the app user.
+COPY --chmod=0444 sandbox/seccomp.json ./sandbox/seccomp.json
 USER aureon
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

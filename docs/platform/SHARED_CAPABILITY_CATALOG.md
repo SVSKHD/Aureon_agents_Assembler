@@ -5,7 +5,7 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 `python scripts/ops/plugin-catalogue.py > docs/platform/SHARED_CAPABILITY_CATALOG.md`;
 `tests/test_plugins_catalogue_doc.py` fails when this file is stale.
 
-**Built-ins: 52** (all `creation_method=builtin`, `trust=builtin`). **Future contracts: 5** (registered as `draft`, no handler: they cannot execute in Phase 2). Mode `worker` = wraps an existing orch action; not executable by the Phase 2 in-process adapter.
+**Built-ins: 57** (all `creation_method=builtin`, `trust=builtin`). **Future contracts: 5** (registered as `draft`, no handler: they cannot execute in Phase 2). Mode `worker` = wraps an existing orch action; not executable by the Phase 2 in-process adapter.
 
 ## analysis (15)
 
@@ -27,7 +27,7 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 | `places.schedule.suggest` | 1.0.0 | trip.schedule.suggest | deterministic | none | inproc | 10 | — | 6 |
 | `places.trip.conflicts` | 1.0.0 | trip.conflicts | deterministic | none | inproc | 10 | — | 6 |
 
-## ingestion (8)
+## ingestion (9)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
@@ -38,14 +38,16 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 | `data.table.detect_types` | 1.0.0 | table.detect.dtypes | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.inspect` | 1.0.0 | table.inspect.schema | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.validate` | 1.0.0 | table.validate | deterministic | none | inproc | 60 | — | 6 |
+| `data.table.validate` | 1.1.0 | table.validate | deterministic | none | inproc | 60 | — | 4 |
 | `document.spreadsheet.text` | 1.0.0 | document.extract.text | deterministic | none | inproc | 120 | `app.services.chat_attachments:spreadsheet_text` | 6 |
 
-## integration (3)
+## integration (4)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
 | `orch.freefall.capabilities` | 1.0.0 | agent.action, agent.freefall | nondeterministic | none | worker | 120 | `app.orchestrator.actions:ACTIONS['freefall.capabilities']` | 1 |
 | `orch.freefall.task.cancel` | 1.0.0 | agent.action, agent.freefall | nondeterministic | none | worker | 120 | `app.orchestrator.actions:ACTIONS['freefall.task.cancel']` | 1 |
+| `orch.freefall.task.cancel` | 1.1.0 | agent.action, agent.freefall | nondeterministic | stop | worker | 120 | `app.orchestrator.actions:ACTIONS['freefall.task.cancel']` | 1 |
 | `orch.freefall.task.submit` | 1.0.0 | agent.action, agent.freefall | nondeterministic | external_write | worker | 120 | `app.orchestrator.actions:ACTIONS['freefall.task.submit']` | 1 |
 
 ## reporting (6)
@@ -68,25 +70,28 @@ Generated from the code: `app.plugins.library.builtin_plugins()` and
 | `research.strategy.signals` | 1.0.0 | research.strategy.signals | deterministic | none | inproc | 60 | `app.agents.research.strategies:REGISTRY` | 6 |
 | `research.structure.detect` | 1.0.0 | research.structure | deterministic | none | inproc | 60 | `app.agents.research.indicators:structure` | 6 |
 
-## text (7)
+## text (9)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
 | `places.maps_url.parse` | 1.0.0 | geo.parse.maps_url | deterministic | none | inproc | 10 | — | 6 |
 | `text.duplicates` | 1.0.0 | text.detect.duplicates | deterministic | none | inproc | 60 | — | 6 |
 | `text.extract.fields` | 1.0.0 | text.extract.fields | deterministic | none | inproc | 60 | — | 6 |
+| `text.extract.fields` | 1.1.0 | text.extract.fields | deterministic | none | inproc | 60 | — | 4 |
 | `text.extract.urls` | 1.0.0 | text.extract.urls | deterministic | none | inproc | 60 | — | 6 |
 | `text.keywords.match` | 1.0.0 | text.match.keywords | deterministic | none | inproc | 60 | — | 6 |
 | `text.normalize` | 1.0.0 | text.normalize | deterministic | none | inproc | 60 | — | 6 |
 | `text.regex.match` | 1.0.0 | text.match.regex | deterministic | none | inproc | 60 | — | 7 |
+| `text.regex.match` | 1.1.0 | text.match.regex | deterministic | none | inproc | 60 | — | 4 |
 
-## transformation (9)
+## transformation (10)
 
 | Plugin | Version | Capabilities | Determinism | Side effect | Mode | Timeout s | Wraps | Test refs |
 |---|---|---|---|---|---|---|---|---|
 | `data.table.aggregate` | 1.0.0 | table.aggregate | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.dedupe` | 1.0.0 | table.dedupe | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.filter` | 1.0.0 | table.filter | deterministic | none | inproc | 60 | — | 6 |
+| `data.table.filter` | 1.1.0 | table.filter | deterministic | none | inproc | 60 | — | 4 |
 | `data.table.join` | 1.0.0 | table.join | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.map_columns` | 1.0.0 | table.map.columns | deterministic | none | inproc | 60 | — | 6 |
 | `data.table.missing` | 1.0.0 | table.detect.missing | deterministic | none | inproc | 60 | — | 6 |

@@ -3,19 +3,26 @@
 Signed-in users read the catalogue, discovery and usage (usage is owner-scoped; admins see all).
 Lifecycle transitions are admin + CSRF and audited (`plugin_lifecycle_<to>`). Responses never
 carry handler source, file paths or secret values; `source_ref` is shown to admins only.
+
+Phase 3 (docs/platform/phase3-notes/policy.md): validate, request-approval (ApprovalGate kind
+`plugin.version`), activate, disable, revoke and bundle import. Each is admin + CSRF, takes an
+`Idempotency-Key` (a replay returns the first result; another request under the same key is a
+409) and is audited. Imported bundles are stored and never executed here.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.ui import ui_meta, ui_module
 from app.auth.deps import AdminRequired, Current, DbSession
 from app.models.plugins import Plugin, PluginVersion
-from app.plugins import discovery, metrics, registry, workflows
+from app.plugins import discovery, metrics, registry, validation, workflows
 from app.plugins.contract import EXECUTABLE_STATES, Lifecycle
 from app.plugins.redact import strip_abs_paths
 from app.schemas.common import Page
@@ -34,10 +41,13 @@ from app.schemas.plugins import (
     SecurityOut,
     WorkflowRefOut,
 )
+from app.services.approvals import ApprovalError, ApprovalGate
 from app.services.audit import ClientInfo
 
 UI_MODULE = ui_module("plugins", label="Plugins", group="platform", icon="puzzle", order=60)
 router = APIRouter(prefix="/v1/plugins", tags=["plugins"])
+
+registry.register_plugin_approvals()  # the ApprovalGate kind `plugin.version`
 
 
 def _is_admin(current: Current) -> bool:
@@ -320,18 +330,367 @@ async def transition_plugin_version(
     revoked is terminal). Audited."""
     p = await _plugin_or_404(db, plugin_id)
     try:
-        v = await registry.transition(
-            db,
-            plugin_id,
-            version,
-            body.to,
-            actor=f"user:{admin.user.id}",
-            reason=body.reason,
-            actor_user_id=admin.user.id,
-            client=ClientInfo.from_request(request),
-        )
+        if body.to is Lifecycle.revoked:  # the same path as /revoke (running executions)
+            v, _ = await registry.revoke(
+                db,
+                plugin_id,
+                version,
+                reason=body.reason,
+                category="other",
+                actor=f"user:{admin.user.id}",
+                actor_user_id=admin.user.id,
+                client=ClientInfo.from_request(request),
+            )
+        else:
+            v = await registry.transition(
+                db,
+                plugin_id,
+                version,
+                body.to,
+                actor=f"user:{admin.user.id}",
+                reason=body.reason,
+                actor_user_id=admin.user.id,
+                client=ClientInfo.from_request(request),
+            )
     except registry.RegistryError as exc:
         await db.rollback()
         raise _err(exc) from exc
     await db.commit()
     return await _version_detail(db, p, v, admin=True)
+
+
+# --- Phase 3: validation, approval, activation, revocation, import ----------------------------
+
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)]
+
+
+class ReasonIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class RevokeIn(ReasonIn):
+    category: Literal["security", "defect", "superseded", "other"] = "other"
+
+
+class ImportIn(BaseModel):
+    """A sandbox bundle (format aureon.bundle.v1): the manifest, the source files and the
+    pinned lockfile (`name==version --hash=sha256:...` lines)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    manifest: dict[str, Any]
+    files: dict[str, str] = Field(max_length=validation.MAX_FILES)
+    lockfile: str = Field(default="", max_length=64_000)
+    encoding: Literal["text", "base64"] = "text"
+
+
+class CheckOut(BaseModel):
+    name: str
+    status: str
+
+
+class ValidationOut(BaseModel):
+    passed: bool
+    digest: str | None
+    checks: list[CheckOut]
+
+
+class LifecycleActionOut(BaseModel):
+    """The stable result of every Phase 3 lifecycle operation."""
+
+    operation: Literal["validate", "request_approval", "activate", "disable", "revoke", "import"]
+    plugin_id: str
+    version: str
+    lifecycle: str
+    replayed: bool = False
+    created: bool | None = None  # import: False = the identical bundle was already stored
+    approval_id: str | None = None
+    artifact_sha256: str | None = None
+    validation: ValidationOut | None = None
+    running_executions: int | None = None  # revoke: executions told to stop or flagged
+
+
+def _result(
+    op: str, row: Any, *, evidence: dict[str, Any] | None = None, **extra: Any
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "operation": op,
+        "plugin_id": row.plugin_id,
+        "version": row.version,
+        "lifecycle": row.lifecycle,
+        "artifact_sha256": row.artifact_sha256,
+        "approval_id": str(row.approval_request_id) if row.approval_request_id else None,
+        **extra,
+    }
+    if evidence is not None:
+        out["validation"] = {
+            "passed": bool(evidence.get("passed")),
+            "digest": evidence.get("digest"),
+            "checks": [
+                {"name": c.get("name", ""), "status": c.get("status", "")}
+                for c in evidence.get("checks", [])
+            ],
+        }
+    return out
+
+
+async def _replay(db: DbSession, admin: Any, key: str, digest: str) -> LifecycleActionOut | None:
+    try:
+        hit = await registry.find_replay(db, actor_user_id=admin.user.id, key=key, digest=digest)
+    except registry.RegistryError as exc:
+        raise _err(exc) from exc
+    if hit is None:
+        return None
+    return LifecycleActionOut.model_validate({**hit.result, "replayed": True})
+
+
+async def _finish(
+    db: DbSession,
+    admin: Any,
+    key: str,
+    digest: str,
+    op: str,
+    result: dict[str, Any],
+) -> LifecycleActionOut:
+    await registry.remember_request(
+        db, actor_user_id=admin.user.id, key=key, digest=digest, operation=op,
+        plugin_id=result["plugin_id"], version=result["version"], result=result,
+    )  # fmt: skip
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # a concurrent request with the same key won
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "idempotency_conflict", "detail": "a request with this key is in flight"},
+        ) from exc
+    return LifecycleActionOut.model_validate(result)
+
+
+@router.post(
+    "/{plugin_id}/versions/{version}/validate",
+    response_model=LifecycleActionOut,
+    openapi_extra=ui_meta(label="Validate", kind="form", danger="approval"),
+)
+async def validate_plugin_version(
+    plugin_id: str,
+    version: str,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """Run the validation pipeline (schema, dependencies, static security scan, integrity,
+    declared tests in the sandbox) and record its evidence. Passing moves a draft to
+    `validated`. Without a sandbox runner the test check fails (never run in-process)."""
+    digest = registry.request_digest("validate", plugin_id, version, {})
+    if (hit := await _replay(db, admin, idempotency_key, digest)) is not None:
+        return hit
+    ctx = validation.ValidationContext(
+        runner=getattr(request.app.state, "sandbox_runner", None),
+        settings=getattr(request.app.state, "settings", None),
+    )
+    try:
+        row, evidence = await registry.validate(
+            db, plugin_id, version, ctx=ctx, actor=f"user:{admin.user.id}",
+            actor_user_id=admin.user.id, client=ClientInfo.from_request(request),
+        )  # fmt: skip
+    except registry.RegistryError as exc:
+        await db.rollback()
+        raise _err(exc) from exc
+    return await _finish(
+        db, admin, idempotency_key, digest, "validate",
+        _result("validate", row, evidence=evidence),
+    )  # fmt: skip
+
+
+@router.post(
+    "/{plugin_id}/versions/{version}/request-approval",
+    response_model=LifecycleActionOut,
+    openapi_extra=ui_meta(label="Request approval", kind="form", danger="approval"),
+)
+async def request_plugin_approval(
+    plugin_id: str,
+    version: str,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """File an ApprovalGate request (kind `plugin.version`) for a validated version. The
+    approval is decided on /api/v1/approvals (quorum, re-auth, drift check)."""
+    digest = registry.request_digest("request_approval", plugin_id, version, {})
+    if (hit := await _replay(db, admin, idempotency_key, digest)) is not None:
+        return hit
+    gate = ApprovalGate(request.app.state.sessionmaker, request.app.state.settings)
+    try:
+        row, _req = await registry.request_approval(
+            db, gate, plugin_id, version, requested_by=admin.user.id,
+            client=ClientInfo.from_request(request),
+        )  # fmt: skip
+    except registry.RegistryError as exc:
+        await db.rollback()
+        raise _err(exc) from exc
+    except ApprovalError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status, {"code": exc.code, "detail": exc.message}) from exc
+    return await _finish(
+        db, admin, idempotency_key, digest, "request_approval", _result("request_approval", row)
+    )
+
+
+async def _move(
+    op: Literal["activate", "disable"],
+    to: Lifecycle,
+    plugin_id: str,
+    version: str,
+    body: ReasonIn,
+    request: Request,
+    admin: Any,
+    db: DbSession,
+    key: str,
+) -> LifecycleActionOut:
+    digest = registry.request_digest(op, plugin_id, version, body.model_dump())
+    if (hit := await _replay(db, admin, key, digest)) is not None:
+        return hit
+    try:
+        row = await registry.transition(
+            db, plugin_id, version, to, actor=f"user:{admin.user.id}", reason=body.reason,
+            actor_user_id=admin.user.id, client=ClientInfo.from_request(request),
+        )  # fmt: skip
+    except registry.RegistryError as exc:
+        await db.rollback()
+        raise _err(exc) from exc
+    return await _finish(db, admin, key, digest, op, _result(op, row))
+
+
+@router.post(
+    "/{plugin_id}/versions/{version}/activate",
+    response_model=LifecycleActionOut,
+    openapi_extra=ui_meta(label="Activate", kind="form", danger="approval"),
+)
+async def activate_plugin_version(
+    plugin_id: str,
+    version: str,
+    body: ReasonIn,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """approved/disabled/deprecated -> active. An imported or generated version needs passed
+    validation evidence, an executed `plugin.version` approval bound to that evidence and
+    artifact, and its artifact re-hashing to the recorded sha256 (409 otherwise)."""
+    return await _move(
+        "activate", Lifecycle.active, plugin_id, version, body, request, admin, db,
+        idempotency_key,
+    )  # fmt: skip
+
+
+@router.post(
+    "/{plugin_id}/versions/{version}/disable",
+    response_model=LifecycleActionOut,
+    openapi_extra=ui_meta(label="Disable", kind="form", danger="approval"),
+)
+async def disable_plugin_version(
+    plugin_id: str,
+    version: str,
+    body: ReasonIn,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """active/deprecated -> disabled: new executions are refused; reversible."""
+    return await _move(
+        "disable", Lifecycle.disabled, plugin_id, version, body, request, admin, db,
+        idempotency_key,
+    )  # fmt: skip
+
+
+@router.post(
+    "/{plugin_id}/versions/{version}/revoke",
+    response_model=LifecycleActionOut,
+    openapi_extra=ui_meta(label="Revoke", kind="form", danger="approval"),
+)
+async def revoke_plugin_version(
+    plugin_id: str,
+    version: str,
+    body: RevokeIn,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """Revoke (terminal): new executions are refused with `plugin_revoked`; running ones get
+    a `plugin_revoked` trace event (security + sandbox: cancelled at the next heartbeat;
+    otherwise they finish flagged)."""
+    digest = registry.request_digest("revoke", plugin_id, version, body.model_dump())
+    if (hit := await _replay(db, admin, idempotency_key, digest)) is not None:
+        return hit
+    try:
+        row, running = await registry.revoke(
+            db, plugin_id, version, reason=body.reason, category=body.category,
+            actor=f"user:{admin.user.id}", actor_user_id=admin.user.id,
+            client=ClientInfo.from_request(request),
+        )  # fmt: skip
+    except registry.RegistryError as exc:
+        await db.rollback()
+        raise _err(exc) from exc
+    return await _finish(
+        db, admin, idempotency_key, digest, "revoke",
+        _result("revoke", row, running_executions=len(running)),
+    )  # fmt: skip
+
+
+@router.post(
+    "/imports",
+    response_model=LifecycleActionOut,
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=ui_meta(label="Import plugin bundle", kind="form", danger="approval"),
+)
+async def import_plugin_bundle(
+    body: ImportIn,
+    request: Request,
+    admin: AdminRequired,
+    db: DbSession,
+    idempotency_key: IdempotencyKey,
+) -> LifecycleActionOut:
+    """Store a sandbox bundle and register it as a `draft` version (execution_mode sandbox,
+    trust reviewed/untrusted). Nothing is imported or executed; validation and approval
+    follow. Size limits: 64 files, 256 KiB a file, 2 MiB a bundle."""
+    try:
+        files = validation.decode_files(body.files, body.encoding)
+        b = validation.build_bundle(body.manifest, files, body.lockfile)
+    except validation.BundleError as exc:
+        raise HTTPException(422, {"code": exc.code, "detail": exc.message}) from exc
+    m = b.manifest
+    digest = registry.request_digest("import", m.plugin_id, m.version, {"sha256": b.sha256})
+    if (hit := await _replay(db, admin, idempotency_key, digest)) is not None:
+        return hit
+    settings = request.app.state.settings
+    try:
+        row, created = await registry.import_bundle(
+            db, b, actor=f"user:{admin.user.id}", actor_user_id=admin.user.id,
+            client=ClientInfo.from_request(request),
+            sandbox_image=getattr(settings, "SANDBOX_IMAGE", "") or None,
+        )  # fmt: skip
+    except registry.VersionConflict as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "version_conflict", "detail": "another bundle has this id@version"},
+        ) from exc
+    except registry.RegistryError as exc:
+        await db.rollback()
+        raise _err(exc) from exc
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": "conflict", "detail": "concurrent import"}
+        ) from exc
+    return await _finish(
+        db, admin, idempotency_key, digest, "import", _result("import", row, created=created)
+    )

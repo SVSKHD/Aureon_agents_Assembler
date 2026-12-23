@@ -19,7 +19,7 @@ not modified here. Production is not touched. Each completed phase is a separate
 | Music | **Done (not deployed)** | see git log | Library, providers, analysis, recommendations, renders, worker; `docs/46-music.md`, `docs/47-aquakart-music-integration.md`. 0 tracks imported (needs an administrator) |
 | AI workspace | **Done (branch `claude/ai-workspace`, not deployed)** | see git log | Gemini/OpenAI text providers, Compare, cancel, fork, correct/extract, artifacts, transcription route; migration 0039; `docs/48-ai-workspace-api.md` |
 | Fitness | **Done (branch `claude/fitness`, not deployed)** | see git log | `/api/v1/fitness` + Fitness Agent (six gated workflows), catalogue metadata (free-exercise-db, data only), migration 0040; `docs/49-fitness.md` |
-| Places to Visit | **Done (branch `claude/places`, not deployed)** | see git log | `/api/v1/places`, `/api/v1/trips`, Trip Assistant (2 Python-only + 10 gated AI actions), Google / OSM providers, migration 0045; `docs/50-places.md` |
+| Places to Visit | **Done (branch `claude/places`, not deployed)** | see git log | `/api/v1/places`, `/api/v1/trips`, Trip Assistant (2 Python-only + 10 gated AI actions), Google / OSM providers, migration 0050; `docs/50-places.md` |
 
 ## Test results
 

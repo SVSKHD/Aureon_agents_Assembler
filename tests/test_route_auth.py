@@ -305,6 +305,14 @@ ADMIN = {
     # Phase 2 plugin registry: lifecycle changes and workflow versions (admin + CSRF, audited).
     ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/lifecycle"),
     ("POST", "/api/v1/workflows/{workflow_id}/versions"),
+    # Phase 3 plugin lifecycle and imports (admin + CSRF, audited; activation needs an
+    # executed plugin.version approval).
+    ("POST", "/api/v1/plugins/imports"),
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/validate"),
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/request-approval"),
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/activate"),
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/disable"),
+    ("POST", "/api/v1/plugins/{plugin_id}/versions/{version}/revoke"),
 }
 
 SAFE = {"GET", "HEAD", "OPTIONS"}

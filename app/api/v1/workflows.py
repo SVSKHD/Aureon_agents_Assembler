@@ -30,6 +30,7 @@ from app.schemas.plugins import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
+from app.workflows.definition import WorkflowDefinitionV2
 
 UI_MODULE = ui_module("workflows", label="Workflows", group="platform", icon="workflow", order=61)
 router = APIRouter(prefix="/v1/workflows", tags=["workflows"])
@@ -47,7 +48,9 @@ def _version_out(v: OrchWorkflowVersion, *, created: bool = False) -> WorkflowVe
         created_by=v.created_by,
         created_at=v.created_at,
         created=created,
-        definition=WorkflowDefinition.model_validate(v.definition),
+        definition=workflows.parse_definition(v.definition),
+        schema_version=v.schema_version,
+        plan_sha256=v.plan_sha256,
     )
 
 
@@ -157,14 +160,16 @@ async def get_workflow_version(
 )
 async def create_workflow_version(
     workflow_id: str,
-    body: WorkflowDefinition,
+    body: WorkflowDefinition | WorkflowDefinitionV2,
     request: Request,
     response: Response,
     admin: AdminRequired,
     db: DbSession,
 ) -> WorkflowVersionOut:
     """Publish an immutable version (201). An identical definition returns the existing
-    version (200). Every plugin must be pinned exactly and active."""
+    version (200). Every plugin must be pinned exactly and active. A body with
+    `schema_version: 2` is a graph definition (Phase 3): it is compiled, and a graph that
+    cannot run (cycle, bad ref, unbounded foreach, ...) is refused before any run exists."""
     if body.id != workflow_id:
         raise HTTPException(422, {"code": "id_mismatch", "detail": "body id must match the path"})
     settings = request.app.state.settings
@@ -211,6 +216,13 @@ async def start_workflow_run(
     # Read before any rollback below expires the ORM objects.
     owner_id = current.user.id
     scopes = scopes_for_role(current.user.role.name)
+    row = await workflows.get_version(db, workflow_id, version)
+    if row is not None and row.schema_version != 2:
+        bad = sorted(k for k, v in body.inputs.items() if not isinstance(v, dict))
+        if bad:  # v1: {step_key: {input: value}}
+            raise HTTPException(
+                422, {"code": "invalid_inputs", "detail": f"not an object: {', '.join(bad)}"[:200]}
+            )
 
     async def start() -> workflows.RunStart:
         return await workflows.start_run(

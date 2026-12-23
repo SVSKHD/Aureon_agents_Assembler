@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.ai.python_only import check_model_call_allowed
 from app.core.config import Settings
 
 LANGUAGE_CODES = {"english": "en", "telugu": "te", "hindi": "hi"}
@@ -77,6 +78,7 @@ def make_client(settings: Settings) -> httpx.AsyncClient:
 async def transcribe(
     settings: Settings, data: bytes, language: str | None, client: httpx.AsyncClient | None = None
 ) -> dict[str, Any]:
+    check_model_call_allowed("transcribe.whisper")  # a model call (SR-08)
     if not settings.WHISPER_URL:
         raise TranscriptionError(503, "transcription_not_configured", "WHISPER_URL is not set")
     kind = sniff_audio(data[:16])

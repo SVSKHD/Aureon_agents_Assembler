@@ -16,22 +16,37 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.plugins.contract import Lifecycle
 from app.plugins.workflows import WorkflowDefinition
+from app.workflows.definition import WorkflowDefinitionV2
 
 # Contract enums as Literals, so the OpenAPI schema (and the generated frontend types) carry
 # the exact value sets. tests/test_plugins_review_unit.py keeps them equal to the enums /
 # CHECK constraints they mirror.
 LifecycleLit = Literal[
-    "draft", "validated", "approved", "active", "disabled", "deprecated", "revoked"
+    "draft",
+    "validated",
+    "pending_approval",
+    "approved",
+    "active",
+    "disabled",
+    "deprecated",
+    "revoked",
 ]
-SideEffectLit = Literal["none", "artifact", "internal_write", "external_write"]
+SideEffectLit = Literal["none", "artifact", "internal_write", "external_write", "stop"]
 DeterminismLit = Literal["deterministic", "nondeterministic"]
 ExecutionModeLit = Literal["inproc", "worker", "sandbox"]
 TrustLit = Literal["builtin", "reviewed", "untrusted"]
 CreationMethodLit = Literal["builtin", "imported", "ai_generated"]
-ExecutionStatusLit = Literal["running", "succeeded", "failed", "timed_out", "refused"]
+ExecutionStatusLit = Literal["running", "succeeded", "failed", "timed_out", "refused", "cancelled"]
 RunStatusLit = Literal["queued", "running", "awaiting_approval", "succeeded", "failed", "cancelled"]
 StepStatusLit = Literal[
-    "pending", "awaiting_approval", "running", "succeeded", "failed", "skipped", "cancelled"
+    "pending",
+    "awaiting_approval",
+    "running",
+    "succeeded",
+    "failed",
+    "skipped",
+    "cancelled",
+    "uncertain",
 ]
 
 # --- plugins ----------------------------------------------------------------------------------
@@ -204,14 +219,19 @@ class WorkflowVersionOut(BaseModel):
     created_by: str
     created_at: datetime
     created: bool = False  # True only on the request that wrote it
-    definition: WorkflowDefinition
+    definition: WorkflowDefinition | WorkflowDefinitionV2
+    # Phase 3 (additive): 1 = sequential (Phase 2), 2 = graph with a compiled plan.
+    schema_version: int = 1
+    plan_sha256: str | None = None
 
 
 class RunStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Literal input overrides per step key (merged over the definition's inputs).
-    inputs: dict[str, dict[str, Any]] = Field(default_factory=dict, max_length=50)
+    # v1 (schema_version 1): literal input overrides per step key, `{step_key: {name: value}}`
+    # (merged over the definition's inputs). v2 (graph): the run inputs the definition
+    # declares, `{name: value}`, checked against their declared types.
+    inputs: dict[str, Any] = Field(default_factory=dict, max_length=64)
 
 
 class RunStartOut(BaseModel):
@@ -297,6 +317,16 @@ class ExecutionSummaryOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     duration_ms: int | None
+    # Phase 3 observability (additive; null = not recorded / not measured, never 0).
+    isolation: str | None = None  # inproc | runc_hardened | runsc
+    worker_id: str | None = None
+    sandbox_id: str | None = None
+    fence: int | None = None
+    queue_ms: int | None = None
+    cpu_ms: int | None = None
+    peak_memory_bytes: int | None = None
+    resource_source: str | None = None  # rusage | cgroup | unknown
+    policy_violation_count: int = 0
 
 
 class ExecutionDetailOut(ExecutionSummaryOut):
@@ -315,6 +345,11 @@ class ExecutionDetailOut(ExecutionSummaryOut):
     retry_eligible: bool
     resource: dict[str, Any]
     ai_usage_ids: list[int]
+    # Phase 3 (additive)
+    queued_at: datetime | None = None
+    policy_digest: str | None = None
+    policy_violations: list[Any] = Field(default_factory=list)
+    artifact_sha256: str | None = None
 
 
 class AiCallOut(BaseModel):
@@ -418,6 +453,26 @@ class AiTokenTotalsOut(BaseModel):
     unknown_token_calls: int
 
 
+class RuntimeStatsOut(BaseModel):
+    """Phase 3 execution accounting in scope (additive to /analytics). Percentiles and sums
+    cover measured rows only; the `*_unmeasured` counts say how many finished executions had
+    no measurement (never folded into 0)."""
+
+    by_isolation: dict[str, int]  # "unknown" = not recorded
+    by_resource_source: dict[str, int]  # "unknown" = not recorded or not measured
+    policy_violation_executions: int
+    isolation_refused: int
+    cancelled: int
+    timed_out: int
+    queue_p50_ms: float | None
+    queue_p95_ms: float | None
+    queue_unmeasured: int
+    cpu_ms_total: int | None
+    cpu_unmeasured: int
+    peak_memory_max_bytes: int | None
+    peak_memory_unmeasured: int
+
+
 class AnalyticsOut(BaseModel):
     scope: Literal["own", "all"]
     since: datetime | None
@@ -436,3 +491,4 @@ class AnalyticsOut(BaseModel):
     failures: list[FailureCountOut]
     duration_p50_ms: float | None
     duration_p95_ms: float | None
+    runtime: RuntimeStatsOut | None = None  # Phase 3 (additive)

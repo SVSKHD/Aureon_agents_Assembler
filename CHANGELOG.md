@@ -23,7 +23,7 @@
   dates. Runs are recorded with steps, model and tokens/cost (null when unknown), and appear in
   the Observatory as the person's own orch runs (never claimed by the worker).
 - Deterministic logic registered as 8 built-in plugins (`places.*`, `app/plugins/library/places.py`).
-- Migration **0045**: schema `places` (8 tables, composite owner keys, one saved place per
+- Migration **0050** (renumbered from 0045; follows the Phase 3 head 0049): schema `places` (8 tables, composite owner keys, one saved place per
   provider id), `ai.usage` budget check accepts `places`, grants as in 0044. Downgrade refuses
   while any places row exists. `deploy/sql/roles.sql` lists `places`: re-run it after migrating.
 - New settings: `GOOGLE_MAPS_API_KEY` (secret), `PLACES_ROUTES_ENABLED`, `PLACES_OSM_ENABLED`,

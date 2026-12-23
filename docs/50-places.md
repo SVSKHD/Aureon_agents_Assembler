@@ -14,7 +14,7 @@ are verified against a map provider and applied only when accepted.
   `app/schemas/places.py`, `app/models/places.py`, `app/places/` (`pure.py` deterministic
   logic, `links.py` short links, `providers.py` adapters, `assistant.py` the Trip Assistant),
   `app/core/safe_http.py` (SSRF-safe HTTPS, shared with Music), `app/plugins/library/places.py`
-  (the pure logic as built-in plugins), migration `alembic/versions/20261223_0045_places.py`.
+  (the pure logic as built-in plugins), migration `alembic/versions/20261224_0050_places.py`.
 
 ## Rules
 
@@ -59,7 +59,7 @@ metadata, opening hours, categories, linked workspace ids, a run's steps and sug
 Every table has `user_id → core.users ON DELETE CASCADE`. Deleting a place removes its stops,
 visits and memberships (the trips' versions move); deleting a trip removes its stops and runs
 and clears `trip_id` on visits (`ON DELETE SET NULL (trip_id)`: the owner column is never
-cleared). Migration **0045** (after 0044): schema, tables, `ai.usage.ck_usage_budget` accepts
+cleared). Migration **0050** (after 0049; renumbered from 0045 when the Phase 3 runtime took 0045-0049): schema, tables, `ai.usage.ck_usage_budget` accepts
 `places`, grants as in 0044; `deploy/sql/roles.sql` lists `places` in `dml_schemas`, so re-run
 it after migrating. **Downgrade refuses while any places row exists**; with none it drops the
 schema and restores the old budget check (`NOT VALID` while `places` usage rows exist).

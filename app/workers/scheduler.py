@@ -130,6 +130,17 @@ async def purge_agent_history(ctx: TaskContext) -> dict[str, Any]:
     }
 
 
+async def runtime_retention(ctx: TaskContext) -> dict[str, Any]:
+    """Phase 3 execution-history retention (app/services/runtime_retention.py): old
+    plugins.executions and old finished orch runs, batched and bounded, protecting anything an
+    active run or an open side-effect ledger row needs. No-op unless
+    RETENTION_CLEANUP_ENABLED."""
+    from app.services import runtime_retention as rr
+
+    result = await rr.purge_history(ctx.maker, ctx.settings)
+    return dict(result.__dict__)
+
+
 async def news_pull(ctx: TaskContext) -> dict[str, Any]:
     """Pull NEWS_FEED_URLS into astra_documents namespace forex (no-op when empty)."""
     async with ctx.maker() as db, db.begin():
@@ -564,6 +575,7 @@ async def places_cache_cleanup(ctx: TaskContext) -> dict[str, Any]:
 
 TASKS: dict[str, TaskFn] = {
     "purge_agent_history": purge_agent_history,
+    "runtime_retention": runtime_retention,
     "purge_expired_sessions": purge_expired_sessions,
     "ai_daily_report": ai_daily_report,
     "ai_weekly_review": ai_weekly_review,
@@ -607,6 +619,9 @@ DEFAULT_JOBS: list[tuple[str, str, str]] = [
     ("paper-reconcile", "paper_reconcile", "*/15 * * * *"),
 ]
 
+
+# Daily, off the hour (03:47 in SCHEDULER_TIMEZONE), after the other purges.
+RUNTIME_RETENTION_CRON = "47 3 * * *"
 
 # Jobs of removed features: paused on startup so an old row never fails every run.
 RETIRED_JOBS = ("refresh-model-inventory",)  # Ollama model inventory (Claude-only AI, docs/26)
@@ -674,6 +689,8 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
         jobs.append(("mt5-ingest-purge", "mt5_ingest_purge", settings.MT5_INGEST_PURGE_CRON))
     if settings.NEWS_FEED_URLS:
         jobs.append(("news-pull", "news_pull", settings.NEWS_PULL_CRON))
+    if settings.RETENTION_CLEANUP_ENABLED:  # Phase 3 execution history (off by default)
+        jobs.append(("runtime-retention", "runtime_retention", RUNTIME_RETENTION_CRON))
     if settings.DEVOPS_PURGE_CRON:
         jobs.append(("devops-purge", "devops_purge", settings.DEVOPS_PURGE_CRON))
     if settings.PLACES_CLEANUP_CRON:  # always: Google content must not outlive 30 days

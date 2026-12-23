@@ -164,7 +164,7 @@ async def test_openapi_names_are_unique_and_enums_are_typed(make_env: Any) -> No
     brief = comp["PluginVersionBrief"]["properties"]
     assert "active" in brief["lifecycle"]["enum"] and "inproc" in brief["execution_mode"]["enum"]
     assert set(comp["ExecutionSummaryOut"]["properties"]["status"]["enum"]) == {
-        "running", "succeeded", "failed", "timed_out", "refused"
+        "running", "succeeded", "failed", "timed_out", "refused", "cancelled"
     }  # fmt: skip
     tokens = comp["AiCallOut"]["properties"]["input_tokens"]
     assert {"type": "null"} in tokens["anyOf"]

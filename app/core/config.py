@@ -530,6 +530,47 @@ class Settings(BaseSettings):
     # purge_old_executions() keeps finished executions this long (not scheduled in Phase 2).
     PLUGINS_EXECUTION_RETENTION_DAYS: int = Field(default=180, ge=7, le=3650)
 
+    # --- Phase 3 runtime (docs/platform/PHASE_3_CONTRACTS.md) -------------------------------
+    # Graph engine (app/orchestrator/graph_store.py). Step leases replace the whole-task
+    # lease for graph tasks and are renewed by heartbeat, so a step may run up to its own
+    # timeout (<= 900 s) instead of lease - 15 s.
+    ORCH_GRAPH_MAX_STEPS: int = Field(default=64, ge=1, le=256)  # incl. foreach expansions
+    ORCH_GRAPH_MAX_PARALLEL: int = Field(default=4, ge=1, le=16)  # per run (definition may lower)
+    ORCH_FOREACH_MAX_ITEMS: int = Field(default=32, ge=1, le=128)
+    ORCH_STEP_LEASE_SECONDS: int = Field(default=60, ge=15, le=600)
+    ORCH_STEP_HEARTBEAT_SECONDS: int = Field(default=15, ge=2, le=200)
+    ORCH_RETRY_MAX_BACKOFF_SECONDS: int = Field(default=900, ge=1, le=86400)
+    # SIGTERM: running graph steps get this long to finish before they are cancelled and
+    # their leases released (app/workers/orchestrator.py).
+    ORCH_GRAPH_SHUTDOWN_GRACE_SECONDS: float = Field(default=20, ge=0, le=600)
+    # Execution-history retention (scheduled through the existing scheduler).
+    ORCH_TASK_RETENTION_DAYS: int = Field(default=365, ge=30, le=3650)
+    RETENTION_CLEANUP_ENABLED: bool = False
+    # Sandbox (app/sandbox). Disabled by default: with it off, every sandbox-mode plugin is
+    # refused (`isolation_unavailable`); nothing ever falls back to in-process execution.
+    SANDBOX_ENABLED: bool = False
+    # The orchestrator worker reaches the launcher over the internal sandbox network only.
+    SANDBOX_LAUNCHER_URL: str = ""
+    SANDBOX_LAUNCHER_TOKEN: SecretStr | None = None
+    # Launcher side only: the Docker Engine socket and the one image it may start (pin by
+    # digest in production: name@sha256:...).
+    SANDBOX_DOCKER_SOCKET: str = "/var/run/docker.sock"
+    SANDBOX_IMAGE: str = ""
+    # Container runtime the launcher uses: runsc (gVisor) or runc (hardened namespaces +
+    # seccomp + cgroups). Minimum isolation per trust level; a plugin whose minimum is not
+    # met is refused, never downgraded.
+    SANDBOX_RUNTIME: Literal["runc", "runsc"] = "runsc"
+    # Untrusted plugins need gVisor, and the setting cannot be lowered (Phase 3 deployment
+    # decision): with runsc not installed on the host every untrusted plugin is refused.
+    SANDBOX_MIN_ISOLATION_UNTRUSTED: Literal["runsc"] = "runsc"
+    SANDBOX_MIN_ISOLATION_REVIEWED: Literal["runc_hardened", "runsc"] = "runc_hardened"
+    SANDBOX_MAX_CONCURRENCY: int = Field(default=2, ge=1, le=16)
+    SANDBOX_MAX_MEMORY_MB: int = Field(default=512, ge=32, le=4096)
+    SANDBOX_MAX_CPUS: float = Field(default=1.0, gt=0, le=4)
+    SANDBOX_PIDS_LIMIT: int = Field(default=32, ge=4, le=512)
+    SANDBOX_TMPFS_MB: int = Field(default=64, ge=1, le=1024)
+    SANDBOX_MAX_OUTPUT_BYTES: int = Field(default=2_000_000, ge=1024, le=8_000_000)
+
     @property
     def orch_identity_enabled(self) -> bool:
         return bool(self.ORCH_SIGNING_KEY and self.ORCH_SIGNING_KEY.get_secret_value())

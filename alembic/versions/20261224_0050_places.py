@@ -14,8 +14,8 @@ Downgrade is refused while any places row exists (it would delete people's saved
 trips). With none, it drops the tables and the schema and puts the old budget check back
 (NOT VALID while 'places' usage rows exist, so history stays and new ones are refused).
 
-Revision ID: 0045
-Revises: 0044
+Revision ID: 0050
+Revises: 0049
 Create Date: 2026-12-23
 """
 
@@ -26,8 +26,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0045"
-down_revision: str | None = "0044"
+revision: str = "0050"
+down_revision: str | None = "0049"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

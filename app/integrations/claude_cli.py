@@ -47,6 +47,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.ai.python_only import check_model_call_allowed
 from app.core.config import Settings
 from app.core.logging import get_logger
 
@@ -389,6 +390,7 @@ class ClaudeCLI:
         availability (and gets `binary` from it) first. With a usage store (here or on the
         instance) the run is recorded in ai.usage (module docstring); a process that could
         not start (OSError) made no model call and is not recorded."""
+        check_model_call_allowed("claude_cli.run")
         argv = [binary, *self.settings.CLAUDE_CLI_ARGS]
         default = self.settings.CLAUDE_REVIEW_TIMEOUT_SECONDS
         limit = float(limit_s if limit_s is not None else default)
