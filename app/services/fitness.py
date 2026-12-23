@@ -131,8 +131,8 @@ def scheduled_out(x: FitnessScheduled) -> s.ScheduledOut:
     )  # fmt: skip
 
 
-def session_out(x: FitnessSession) -> s.SessionOut:
-    return s.SessionOut(
+def session_out(x: FitnessSession) -> s.FitnessSessionOut:
+    return s.FitnessSessionOut(
         id=x.id, client_id=x.client_id, routine_id=x.routine_id, scheduled_id=x.scheduled_id,
         name=x.name, status=x.status, started_at=x.started_at, ended_at=x.ended_at,
         paused_at=x.paused_at, paused_seconds=x.paused_seconds, notes=x.notes,
@@ -856,7 +856,7 @@ async def list_sessions(
     limit: int,
     offset: int,
     updated_since: datetime | None,
-) -> Page[s.SessionOut]:
+) -> Page[s.FitnessSessionOut]:
     where: list[Any] = [FitnessSession.user_id == user_id, FitnessSession.deleted_at.is_(None)]
     if status is not None:
         where.append(FitnessSession.status == status)
@@ -877,7 +877,9 @@ async def list_sessions(
     return await _page(db, q, cq, limit, offset, session_out)
 
 
-async def create_session(db: AsyncSession, user_id: uuid.UUID, body: s.SessionIn) -> s.SessionOut:
+async def create_session(
+    db: AsyncSession, user_id: uuid.UUID, body: s.SessionIn
+) -> s.FitnessSessionOut:
     old = await _by_client(db, FitnessSession, user_id, body.client_id)
     if old is not None:
         return session_out(old)
@@ -1030,7 +1032,7 @@ def apply_action(x: FitnessSession, action: str, now: datetime) -> None:
 
 async def patch_session(
     db: AsyncSession, user_id: uuid.UUID, sid: uuid.UUID, body: s.SessionPatch
-) -> s.SessionOut:
+) -> s.FitnessSessionOut:
     x = await _session(db, user_id, sid, lock=True)
     if x.version != body.version:
         raise _stale(x.version)
@@ -1346,7 +1348,7 @@ async def records(db: AsyncSession, user_id: uuid.UUID, ref: str | None) -> list
 
 async def stats(
     db: AsyncSession, user_id: uuid.UUID, start: date | None, end: date | None, tz_name: str
-) -> s.StatsOut:
+) -> s.FitnessStatsOut:
     tz = zone(tz_name)
     today = _now().astimezone(tz).date()
     end = end or today
@@ -1391,7 +1393,7 @@ async def stats(
         scheduled=[st.ScheduledRow(d, k, x) for d, k, x in sched], start=start, end=end, tz=tz,
         muscles_of=lambda ref: muscles_of_ref(ref, custom), last_workout_at=last,
     )  # fmt: skip
-    return s.StatsOut.model_validate(data)
+    return s.FitnessStatsOut.model_validate(data)
 
 
 # --- body metrics -------------------------------------------------------------------------------
@@ -1484,7 +1486,7 @@ async def delete_body(db: AsyncSession, user_id: uuid.UUID, bid: int) -> None:
 
 async def changes(
     db: AsyncSession, user_id: uuid.UUID, since: datetime, max_rows: int
-) -> s.ChangesOut:
+) -> s.FitnessChangesOut:
     """Everything of the caller's that changed after `since` (the finance algorithm): the
     cursor is taken before reading; when a list is cut at `max_rows`, `truncated` is set and
     the cursor steps back to just before the oldest last row of the cut lists (duplicates are
@@ -1523,7 +1525,7 @@ async def changes(
     sets = await rows(FitnessSet, FitnessSet.updated_at, FitnessSet.session_id.in_(live_sessions))
     body = await rows(FitnessBodyMetric, FitnessBodyMetric.updated_at)
     tombs = await rows(FitnessTombstone, FitnessTombstone.deleted_at)
-    return s.ChangesOut(
+    return s.FitnessChangesOut(
         cursor=min(cut) - timedelta(microseconds=1) if cut else cursor,
         truncated=bool(cut),
         exercises=[exercise_out(r) for r in exercises],

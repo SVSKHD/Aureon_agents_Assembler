@@ -292,12 +292,12 @@ async def delete_scheduled(scheduled_id: uuid.UUID, db: DbSession, current: Csrf
 # --- sessions -----------------------------------------------------------------------------------
 
 
-@router.get("/sessions", response_model=Page[s.SessionOut])
+@router.get("/sessions", response_model=Page[s.FitnessSessionOut])
 async def list_sessions(
     db: DbSession, current: Current, status_: Annotated[s.SessionStatus | None,
     Query(alias="status")] = None, from_: From = None, to: To = None, limit: Limit = 50,
     offset: Offset = 0, updated_since: UpdatedSince = None,
-) -> Page[s.SessionOut]:  # fmt: skip
+) -> Page[s.FitnessSessionOut]:  # fmt: skip
     """Newest first. `from` / `to` are UTC days of `started_at`."""
     _aware(updated_since, "updated_since")
     return await svc.list_sessions(
@@ -306,8 +306,10 @@ async def list_sessions(
     )  # fmt: skip
 
 
-@router.post("/sessions", response_model=s.SessionOut, status_code=201, responses=ERRORS)
-async def create_session(body: s.SessionIn, db: DbSession, current: CsrfProtected) -> s.SessionOut:
+@router.post("/sessions", response_model=s.FitnessSessionOut, status_code=201, responses=ERRORS)
+async def create_session(
+    body: s.SessionIn, db: DbSession, current: CsrfProtected
+) -> s.FitnessSessionOut:
     """Starts a workout. One at a time: 409 `active_session_exists` with its `session_id`."""
     return await _run(svc.create_session(db, current.user.id, body))
 
@@ -348,10 +350,10 @@ async def get_session(session_id: uuid.UUID, db: DbSession, current: Current) ->
     return await _run(svc.get_session(db, current.user.id, session_id))
 
 
-@router.patch("/sessions/{session_id}", response_model=s.SessionOut, responses=ERRORS)
+@router.patch("/sessions/{session_id}", response_model=s.FitnessSessionOut, responses=ERRORS)
 async def patch_session(
     session_id: uuid.UUID, body: s.SessionPatch, db: DbSession, current: CsrfProtected
-) -> s.SessionOut:
+) -> s.FitnessSessionOut:
     """History editing and `action`: pause, resume, complete, abandon. 409 `stale_version`,
     409 `invalid_transition`."""
     return await _run(svc.patch_session(db, current.user.id, session_id, body))
@@ -404,11 +406,11 @@ async def records(
     return s.Items(items=await svc.records(db, current.user.id, ref))
 
 
-@router.get("/stats", response_model=s.StatsOut, responses={422: {}})
+@router.get("/stats", response_model=s.FitnessStatsOut, responses={422: {}})
 async def stats(
     db: DbSession, current: Current, from_: From = None, to: To = None,
     tz: Annotated[str, Query(max_length=64)] = "UTC",
-) -> s.StatsOut:  # fmt: skip
+) -> s.FitnessStatsOut:  # fmt: skip
     """Completed workouts in `from`..`to` (local days in `tz`; default the last 4 weeks). Real
     rows only: no data gives zeros, empty lists and nulls."""
     return await _run(svc.stats(db, current.user.id, from_, to, tz))
@@ -449,10 +451,10 @@ async def delete_body(metric_id: int, db: DbSession, current: CsrfProtected) -> 
 # --- sync, export, delete-all -------------------------------------------------------------------
 
 
-@router.get("/changes", response_model=s.ChangesOut, responses={422: {}})
+@router.get("/changes", response_model=s.FitnessChangesOut, responses={422: {}})
 async def changes(
     since: datetime, db: DbSession, current: Current, settings: SettingsDep
-) -> s.ChangesOut:
+) -> s.FitnessChangesOut:
     """Everything that changed after `since`, deletes as `deleted` tombstones (kind `all`
     after a delete-all). Store `cursor` and send it next time; when `truncated`, call again
     at once."""

@@ -409,7 +409,7 @@ async def weekly_context(
         db, user_id, week_start - timedelta(days=7), week_start - timedelta(days=1), tz
     )
 
-    def brief(st: fs.StatsOut) -> dict[str, Any]:
+    def brief(st: fs.FitnessStatsOut) -> dict[str, Any]:
         return {
             "from": st.from_.isoformat(), "to": st.to.isoformat(), "workouts": st.sessions,
             "planned_workouts": st.scheduled, "planned_done": st.completed_scheduled,

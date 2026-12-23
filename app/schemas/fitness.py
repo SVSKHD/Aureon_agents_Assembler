@@ -379,7 +379,7 @@ class SessionPatch(_In):
     action: SessionAction | None = None
 
 
-class SessionOut(BaseModel):
+class FitnessSessionOut(BaseModel):
     id: uuid.UUID
     client_id: str | None
     routine_id: uuid.UUID | None
@@ -480,13 +480,13 @@ class PreviousOut(BaseModel):
     sets: list[SetOut]
 
 
-class SessionDetail(SessionOut):
+class SessionDetail(FitnessSessionOut):
     sets: list[SetOut]
     previous: list[PreviousOut]
 
 
 class ActiveOut(BaseModel):
-    session: SessionOut
+    session: FitnessSessionOut
     sets: list[SetOut]
     state: dict[str, Any] | None
     state_version: int
@@ -536,7 +536,7 @@ class MuscleOut(BaseModel):
     volume_kg: float
 
 
-class StatsOut(BaseModel):
+class FitnessStatsOut(BaseModel):
     from_: date = Field(serialization_alias="from")
     to: date
     sessions: int
@@ -599,7 +599,7 @@ class TombstoneOut(BaseModel):
     deleted_at: datetime
 
 
-class ChangesOut(BaseModel):
+class FitnessChangesOut(BaseModel):
     cursor: datetime
     truncated: bool
     exercises: list[ExerciseOut]
@@ -607,7 +607,7 @@ class ChangesOut(BaseModel):
     routines: list[RoutineOut]
     programs: list[ProgramOut]
     schedule: list[ScheduledOut]
-    sessions: list[SessionOut]
+    sessions: list[FitnessSessionOut]
     sets: list[SetOut]
     body: list[BodyOut]
     deleted: list[TombstoneOut]

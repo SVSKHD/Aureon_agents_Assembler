@@ -79,21 +79,21 @@ class WorkflowPatch(BaseModel):
     voice_interpret: bool | None = None
 
 
-class BudgetOut(BaseModel):
+class FitnessAiBudgetOut(BaseModel):
     spent_usd: float
     limit_usd: float
 
 
-class PreferencesOut(BaseModel):
+class FitnessAiPreferencesOut(BaseModel):
     enabled_globally: bool
     consent_external_ai: bool
     consented_at: datetime | None
     workflows: WorkflowSwitches
-    budget: BudgetOut
+    budget: FitnessAiBudgetOut
     model: str | None
 
 
-class PreferencesIn(BaseModel):
+class FitnessAiPreferencesIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     consent_external_ai: bool | None = None
@@ -102,19 +102,19 @@ class PreferencesIn(BaseModel):
 
 async def _prefs_out(
     db: DbSession, row: FitnessAiPreferences, settings: Settings
-) -> PreferencesOut:
+) -> FitnessAiPreferencesOut:
     spent = await db.scalar(
         select(func.coalesce(func.sum(Usage.cost_usd), 0)).where(
             Usage.budget == "fitness", Usage.at >= month_start()
         )
     )
     flags = {w: bool((row.workflows or {}).get(w)) for w in agent.WORKFLOWS}
-    return PreferencesOut(
+    return FitnessAiPreferencesOut(
         enabled_globally=settings.FITNESS_AI_ENABLED,
         consent_external_ai=bool(row.consent_external_ai),
         consented_at=row.consented_at,
         workflows=WorkflowSwitches(**flags),
-        budget=BudgetOut(
+        budget=FitnessAiBudgetOut(
             spent_usd=float(Decimal(spent or 0)),
             limit_usd=float(settings.AI_AGENT_BUDGETS_USD.get("fitness", Decimal(0))),
         ),
@@ -122,17 +122,19 @@ async def _prefs_out(
     )
 
 
-@router.get("/preferences", response_model=PreferencesOut)
-async def get_preferences(db: DbSession, current: Current, settings: SettingsDep) -> PreferencesOut:
+@router.get("/preferences", response_model=FitnessAiPreferencesOut)
+async def get_preferences(
+    db: DbSession, current: Current, settings: SettingsDep
+) -> FitnessAiPreferencesOut:
     """Whether the agent is on for everyone, your consent and switches (all off until you turn
     them on), and this month's Fitness Agent spend against its cap (all users together)."""
     return await _prefs_out(db, await svc.ai_preferences(db, current.user.id), settings)
 
 
-@router.put("/preferences", response_model=PreferencesOut, responses={422: {}})
+@router.put("/preferences", response_model=FitnessAiPreferencesOut, responses={422: {}})
 async def put_preferences(
-    body: PreferencesIn, db: DbSession, current: CsrfProtected, settings: SettingsDep
-) -> PreferencesOut:
+    body: FitnessAiPreferencesIn, db: DbSession, current: CsrfProtected, settings: SettingsDep
+) -> FitnessAiPreferencesOut:
     """Sets consent and/or workflow switches (only the ones sent). Withdrawing consent stops
     every workflow at once; the switches are kept for when you consent again."""
     switches = body.workflows.model_dump(exclude_none=True) if body.workflows else None
@@ -478,25 +480,29 @@ async def progression(
     return await _invoke(request, db, current.user.id, settings, "progression", prepare)
 
 
-class VoiceIn(_In):
+class VoiceInterpretIn(_In):
     transcript: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
                                                  max_length=500)]  # fmt: skip
     session_id: uuid.UUID | None = None
 
 
-class VoiceResult(BaseModel):
+class VoiceInterpretResult(BaseModel):
     intent: str
     args: dict[str, Any]
 
 
-class VoiceOut(BaseModel):
-    result: VoiceResult
+class VoiceInterpretOut(BaseModel):
+    result: VoiceInterpretResult
     invocation: InvocationBrief
 
 
-@router.post("/voice_interpret", response_model=VoiceOut, responses=AI_ERRORS)
+@router.post("/voice_interpret", response_model=VoiceInterpretOut, responses=AI_ERRORS)
 async def voice_interpret(
-    body: VoiceIn, request: Request, db: DbSession, current: CsrfProtected, settings: SettingsDep
+    body: VoiceInterpretIn,
+    request: Request,
+    db: DbSession,
+    current: CsrfProtected,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
     """One of the fixed voice intents (or `unknown`) for a command the app could not parse.
     The app applies it; nothing is written here."""
