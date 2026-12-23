@@ -1,4 +1,4 @@
-"""Places to Visit and trips, schema `places` (docs/50-places.md, migration 0045).
+"""Places to Visit and trips, schema `places` (docs/50-places.md, migration 0050).
 
 Every row belongs to one user (`user_id` → core.users ON DELETE CASCADE); the API scopes every
 query by it and answers 404 for another account's row, admins included. Rows that point at
