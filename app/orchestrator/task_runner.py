@@ -32,6 +32,7 @@ from app.orchestrator.graph_store import GraphClaim, GraphOutcome
 from app.orchestrator.scopes import scopes_for_role
 from app.orchestrator.task_store import Claim, Outcome
 from app.plugins import context as trace
+from app.plugins import exec_trace
 from app.plugins.contract import ErrorClass, ExecutionRequest, ExecutionResult, PermissionContext
 from app.plugins.redact import bounded_preview
 
@@ -168,8 +169,38 @@ def _finished_detail(row: PluginExecution, claim: Claim, cap: int) -> dict[str, 
         "artifact_refs": list(row.artifact_refs or [])[:20],
         "ai_calls": row.ai_calls,
         "python_only": row.python_only,
+        # Phase 3 accounting (workstream F): measured values only.
+        **exec_trace.accounting(row),
     }
     return bounded_preview(detail, cap)
+
+
+async def _derived_events(
+    db: AsyncSession,
+    task_id: uuid.UUID,
+    actor: str,
+    step_id: uuid.UUID,
+    step: Any,
+    row: PluginExecution,
+    events: list[tuple[str, dict[str, Any]]],
+    correlation_id: uuid.UUID | None,
+) -> None:
+    """Section 7 events implied by the execution row (sandbox_started / sandbox_finished /
+    isolation_refused / policy_violation), in the executor's transaction (workstream F)."""
+    for event, detail in events:
+        await task_store.record_event(
+            db,
+            task_id,
+            actor,
+            event,
+            step_id=step_id,
+            detail={"step": step, "execution_id": str(row.id), **detail},
+            correlation_id=correlation_id,
+            execution_id=row.id,
+            plugin_id=row.plugin_id,
+            plugin_version=row.plugin_version,
+            status=row.status,
+        )
 
 
 async def _resolve_step_refs(
@@ -272,6 +303,10 @@ async def run_plugin_step(
             plugin_version=row.plugin_version,
             status="running",
         )
+        await _derived_events(
+            db, claim.task_id, actor, claim.step_id, claim.ordinal, row,
+            exec_trace.started_events(row), claim.correlation_id,
+        )  # fmt: skip
 
     async def finished(db: AsyncSession, row: PluginExecution) -> None:
         nonlocal finished_written
@@ -289,6 +324,10 @@ async def run_plugin_step(
             status=row.status,
             duration_ms=row.duration_ms,
         )
+        await _derived_events(
+            db, claim.task_id, actor, claim.step_id, claim.ordinal, row,
+            exec_trace.finished_events(row), claim.correlation_id,
+        )  # fmt: skip
         finished_written = True
 
     request = ExecutionRequest(
@@ -578,6 +617,10 @@ async def _run_graph_step(
             plugin_version=row.plugin_version,
             status="running",
         )
+        await _derived_events(
+            db, claim.task_id, actor, claim.step_id, claim.step_key, row,
+            exec_trace.started_events(row), claim.correlation_id,
+        )  # fmt: skip
 
     async def finished(db: AsyncSession, row: PluginExecution) -> None:
         nonlocal finished_written
@@ -598,6 +641,10 @@ async def _run_graph_step(
             status=row.status,
             duration_ms=row.duration_ms,
         )
+        await _derived_events(
+            db, claim.task_id, actor, claim.step_id, claim.step_key, row,
+            exec_trace.finished_events(row), claim.correlation_id,
+        )  # fmt: skip
         finished_written = True
 
     request = ExecutionRequest(
