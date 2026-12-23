@@ -52,6 +52,7 @@ branch protection requires an up-to-date branch, and its CI then fails on the du
 | Backend unit | CI `test`, head `ecf9b1b` | 2636 passed, 0 failed, 95 skipped |
 | Backend DB, PostgreSQL 17 | CI `db-test` (new on every PR), head `ecf9b1b` | **755 passed, 0 failed**, 28 skipped |
 | Backend unit | local | 2639 passed, 0 failed, 92 skipped, **0 xfail** |
+| Backend DB, PostgreSQL 17 | local, throwaway PG17 | 755 passed, 0 failed, 28 skipped. An earlier `-x` run stopped on one `TRUNCATE` deadlock in the test fixture (`test_approval_engine_db`). It did not recur in the full local run or in CI. |
 | Sandbox, real containers | local, `SANDBOX_TEST_DOCKER=1` | 186 passed, no container left behind |
 | Lint, closure `--check` / `--check-distributions`, OpenAPI export | CI and local | clean; the export is identical to the Astra copy |
 | Frontend | CI `build` (vue-tsc, vitest, vite, Docker image) | passed; vitest 436/436 |
