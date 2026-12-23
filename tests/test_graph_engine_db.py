@@ -446,6 +446,75 @@ async def test_pause_and_resume(gctx: GCtx) -> None:
     ]
 
 
+async def _cancelled_while_paused(gctx: GCtx, wf: str) -> OrchTask:
+    await publish(
+        gctx,
+        definition(
+            wf,
+            [step("a", ADD, inputs={"x": 1}), step("b", ADD, depends_on=["a"], inputs={"x": 1})],
+        ),
+    )
+    task = await start(gctx, wf)
+    async with gctx.maker() as db:
+        await graph_store.pause_run(db, task.id, actor="user:x")
+        await graph_store.cancel_run(db, task.id, actor="user:x")
+        await db.commit()
+    done = await drain(gctx, task.id)
+    assert done.status == "cancelled" and done.paused
+    return done
+
+
+async def test_retry_of_a_paused_then_cancelled_run_runs_by_default(gctx: GCtx) -> None:
+    """F-1: the pause flag is not inherited by a retry; the retried run runs at once."""
+    done = await _cancelled_while_paused(gctx, "t.f1.default")
+    async with gctx.maker() as db:
+        t = await graph_store.retry_run(db, done.id, actor="user:x")
+        assert t.status == "queued" and t.paused is False
+        await db.commit()
+    again = await drain(gctx, done.id)  # no Resume needed
+    assert again.status == "succeeded" and again.paused is False
+    ev = (await events(gctx, done.id, "run_retry_requested"))[0].detail
+    assert ev["paused"] is False and ev["was_paused"] is True
+    assert not await events(gctx, done.id, "run_resumed")
+
+
+async def test_retry_can_ask_to_stay_paused(gctx: GCtx) -> None:
+    """F-1: paused=True re-queues the run paused; it waits for an explicit Resume."""
+    from app.workers.orchestrator import run_once
+
+    done = await _cancelled_while_paused(gctx, "t.f1.paused")
+    async with gctx.maker() as db:
+        await graph_store.retry_run(db, done.id, actor="user:x", paused=True)
+        await db.commit()
+    for _ in range(3):
+        await run_once(gctx.maker, gctx.settings, worker_id="w1", freefall=None)
+    async with gctx.maker() as db:
+        held = await db.get(OrchTask, done.id, populate_existing=True)
+        assert held is not None and held.status == "queued" and held.paused is True
+    assert {s.status for s in (await steps_by_key(gctx, done.id)).values()} == {"pending"}
+    ev = (await events(gctx, done.id, "run_retry_requested"))[0].detail
+    assert ev["paused"] is True and ev["was_paused"] is True
+    async with gctx.maker() as db:
+        await graph_store.resume_run(db, done.id, actor="user:x")
+        await db.commit()
+    assert (await drain(gctx, done.id)).status == "succeeded"
+
+
+async def test_retry_of_an_unpaused_run_can_start_paused(gctx: GCtx) -> None:
+    """F-1: the requested state wins in both directions."""
+    await publish(gctx, definition("t.f1.fail", [step("f", "test.graph.flaky",
+                  inputs={"key": uuid.uuid4().hex, "fail_times": 1})]))  # fmt: skip
+    task = await start(gctx, "t.f1.fail")
+    failed = await drain(gctx, task.id)
+    assert failed.status == "failed" and not failed.paused
+    async with gctx.maker() as db:
+        t = await graph_store.retry_run(db, failed.id, actor="user:x", paused=True)
+        assert t.paused is True
+        await db.commit()
+    ev = (await events(gctx, failed.id, "run_retry_requested"))[0].detail
+    assert ev["paused"] is True and ev["was_paused"] is False
+
+
 async def test_partial_retry_keeps_succeeded_outputs(gctx: GCtx) -> None:
     key = uuid.uuid4().hex
     d = definition(

@@ -433,6 +433,46 @@ async def test_graph_controls_idempotency_csrf_and_conflicts(
         assert (await _ctl(env, "a", rid, "retry")).status_code == 409
 
 
+async def test_retry_sets_the_pause_state_explicitly(make_env: Any, registered: None) -> None:
+    """F-1 through the API: a run paused then cancelled is retried unpaused by default;
+    `paused: true` keeps it paused until Resume; the field is part of the idempotency digest."""
+    async with make_env() as env:
+        await _sync(env)
+        await _publish(env, DIAMOND)
+        rid = await _start(env, "rt.diamond")
+        assert (await _ctl(env, "a", rid, "pause")).json()["paused"] is True
+        c = await _ctl(env, "a", rid, "cancel")
+        assert c.json()["status"] == "cancelled" and c.json()["paused"] is True
+
+        held = await _ctl(env, "a", rid, "retry", {"paused": True}, key="retry-f1-key-1")
+        assert held.status_code == 200, held.text
+        assert held.json()["status"] == "queued" and held.json()["paused"] is True
+        await _drain(env, rid, until=("queued",), passes=2)
+        async with env.maker() as db:
+            moved = await db.scalar(
+                select(func.count())
+                .select_from(OrchStep)
+                .where(OrchStep.task_id == uuid.UUID(rid), OrchStep.status != "pending")
+            )
+        assert moved == 0  # stays paused
+        clash = await _ctl(env, "a", rid, "retry", {"paused": False}, key="retry-f1-key-1")
+        assert clash.status_code == 409
+        assert clash.json()["detail"]["code"] == "idempotency_conflict"
+        assert (await _ctl(env, "a", rid, "resume")).json()["paused"] is False
+        assert (await _drain(env, rid)).status == "succeeded"
+
+        rid2 = await _start(env, "rt.diamond")
+        await _ctl(env, "a", rid2, "pause")
+        await _ctl(env, "a", rid2, "cancel")
+        run = await _ctl(env, "a", rid2, "retry")
+        assert run.json()["status"] == "queued" and run.json()["paused"] is False
+        assert (await _drain(env, rid2)).status == "succeeded"  # no Resume needed
+        ev = (await _events(env, rid2, "run_retry_requested"))[0].detail
+        assert ev["paused"] is False and ev["was_paused"] is True
+        bad = await _ctl(env, "a", rid2, "retry", {"paused": "maybe"})
+        assert bad.status_code == 422
+
+
 async def _events(env: Any, rid: str, name: str | None = None) -> list[OrchEvent]:
     async with env.maker() as db:
         stmt = select(OrchEvent).where(OrchEvent.task_id == uuid.UUID(rid)).order_by(OrchEvent.id)

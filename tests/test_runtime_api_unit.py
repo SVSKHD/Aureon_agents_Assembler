@@ -78,7 +78,7 @@ def test_events_page_and_graph_fields() -> None:
 
 def test_request_bodies() -> None:
     assert _json_fields(rt.RuntimeControlIn) == {"reason"}
-    assert _json_fields(rt.RuntimeRetryIn) == {"step_keys"}
+    assert _json_fields(rt.RuntimeRetryIn) == {"step_keys", "paused"}
     assert _json_fields(rt.RuntimeReconcileIn) == {"decision", "note"}
     decision = rt.RuntimeReconcileIn.model_json_schema()["properties"]["decision"]
     assert set(decision["enum"]) == {"done", "not_done"}
