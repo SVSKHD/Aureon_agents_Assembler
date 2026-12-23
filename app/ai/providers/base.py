@@ -43,6 +43,7 @@ from app.ai.gateway import (
     Timeout,
 )
 from app.ai.pricing import NotPriced, TokenUsage, cost_usd, worst_case_usd
+from app.ai.python_only import check_model_call_allowed
 from app.ai.redact import Redactor
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -266,6 +267,7 @@ class HttpTextProvider:
     ) -> TextResult:
         """One streamed answer. `messages` are plain text turns: {"role": "user" |
         "assistant", "content": str}."""
+        check_model_call_allowed("http_provider.stream")
         if self._http is None:
             raise ProviderNotConfigured(self.not_configured_reason)
         s = self.settings

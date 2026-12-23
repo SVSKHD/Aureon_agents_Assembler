@@ -7,13 +7,22 @@ actions.py. Each spec copies the action's input model, idempotency, approval fla
 
 Side effects: the contract requires approval for every write classification, so only actions
 with `approval_required=True` are declared `external_write`. `freefall.task.cancel` is a stop
-action that is deliberately approval-free (stopping is always allowed, docs/45); it is declared
-`side_effect=none` and tagged `approval_exempt_stop` so the gap stays visible
-(PHASE_3_HANDOVER: a "stop" side-effect class)."""
+action that is deliberately approval-free (stopping is always allowed, docs/45).
+
+* 1.0.0 (Phase 2, immutable): declared `side_effect=none` and tagged `approval_exempt_stop`
+  so the gap stayed visible. It is a draft description and never executes.
+* 1.1.0 (Phase 3, P2-D5): `side_effect=stop`. Not read-only: the policy
+  (app/runtime/policy.py) requires an authorized, scoped target: the Freefall task must have
+  been submitted for the same owner and, inside a workflow run, by that run
+  (`authorize_stop_target`); otherwise `stop_target_out_of_scope`. Idempotent (stopping a
+  stopped task is a no-op) but never retried blindly (the policy marks it not
+  retry-eligible: a retry re-checks the target first). Approval-free, as before. The
+  Freefall wrapper itself (the action, its input and its scopes) is unchanged."""
 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Any
 
 from pydantic import Field
@@ -78,5 +87,25 @@ def _spec(a: ActionSpec) -> PluginSpec:
     )
 
 
+STOP_VERSION = "1.1.0"
+STOP_ACTIONS = ("freefall.task.cancel",)
+
+
+def _stop_spec(a: ActionSpec) -> PluginSpec:
+    """The Phase 3 version of a stop action: same wrapper, `side_effect=stop`."""
+    base = _spec(a)
+    return replace(
+        base,
+        version=STOP_VERSION,
+        side_effect=SideEffect.stop,
+        description=(
+            base.description + " Side effect class: stop (scoped to tasks the same owner, "
+            "and the same run, submitted)."
+        )[:2000],
+        tags=frozenset({*(base.tags - {"approval_exempt_stop"}), "stop"}),
+    )
+
+
 def plugins() -> list[PluginSpec]:
-    return [_spec(ACTIONS[name]) for name in sorted(ACTIONS)]
+    specs = [_spec(ACTIONS[name]) for name in sorted(ACTIONS)]
+    return specs + [_stop_spec(ACTIONS[name]) for name in STOP_ACTIONS]

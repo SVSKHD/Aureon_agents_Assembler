@@ -39,6 +39,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
+import inspect
 import json
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -52,6 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.budget import BudgetExceeded, PgUsageStore, Settlement, UsageStore
 from app.ai.pricing import NotPriced, TokenUsage, cost_usd, worst_case_usd
+from app.ai.python_only import check_model_call_allowed
 from app.ai.redact import Redactor
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -167,6 +170,48 @@ def sdk_message_endpoints() -> list[tuple[Any, str]]:
 
     return [(AsyncMessages, "create"), (AsyncMessages, "stream"),
             (Messages, "create"), (Messages, "stream")]  # fmt: skip
+
+
+_PYTHON_ONLY_GUARD = "__aureon_python_only_guard__"
+
+
+def _guard_sdk_endpoint(owner: Any, attr: str) -> None:
+    """Wrap one SDK message endpoint so its first statement is the Python-only check
+    (PHASE_3_CONTRACTS.md section 5). Async `create` stays a coroutine function; the rest
+    (sync `create`, both `stream`s, which return a context manager) refuse at call time.
+    Idempotent: an endpoint is wrapped once."""
+    original = owner.__dict__[attr]
+    if getattr(original, _PYTHON_ONLY_GUARD, False):
+        return
+    label = f"anthropic.{owner.__name__}.{attr}"
+    if inspect.iscoroutinefunction(original):
+
+        @functools.wraps(original)
+        async def guarded_async(*args: Any, **kwargs: Any) -> Any:
+            check_model_call_allowed(label)
+            return await original(*args, **kwargs)
+
+        setattr(guarded_async, _PYTHON_ONLY_GUARD, True)
+        setattr(owner, attr, guarded_async)
+        return
+
+    @functools.wraps(original)
+    def guarded(*args: Any, **kwargs: Any) -> Any:
+        check_model_call_allowed(label)
+        return original(*args, **kwargs)
+
+    setattr(guarded, _PYTHON_ONLY_GUARD, True)
+    setattr(owner, attr, guarded)
+
+
+def install_python_only_guards() -> None:
+    """Guard every SDK message endpoint (runs when this module is imported, before any
+    client exists; the SDK is imported nowhere else)."""
+    for owner, attr in sdk_message_endpoints():
+        _guard_sdk_endpoint(owner, attr)
+
+
+install_python_only_guards()
 
 
 def _usage(msg: Message) -> TokenUsage:
@@ -286,6 +331,7 @@ class ClaudeGateway:
         message that is never sent again: the automatic breakpoint would land after that unique
         text, so each request would pay the cache-write premium on input no later request reads.
         The system prompt keeps its own breakpoint either way."""
+        check_model_call_allowed("claude_gateway.call")
         if self._client is None:
             raise NotConfigured("Claude is not set up: ANTHROPIC_API_KEY is not set")
         s = self.settings
