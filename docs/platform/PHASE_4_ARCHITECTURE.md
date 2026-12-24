@@ -72,17 +72,19 @@ frontend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/astra-phase4`
 ### 1.4 Database (migration 0051)
 
 Schema `builder` (app/models/builder.py): `requirements`, `workflow_proposals`,
-`plugin_proposals`, `ai_calls`, `requirement_mappings`.
+`plugin_proposals`, `ai_calls`, `requirement_mappings`, `write_requests` (the Idempotency-Key
+of every builder write: same key + same body = replay of the stored result; another body = 409).
 
 - Ownership: `owner_user_id` on every row except `requirement_mappings` (which maps to published,
   global workflow versions).
 - Immutability: trigger `builder.forbid_proposal_content_change` refuses content changes to
-  proposals; generated files, manifest, bundle and provenance can be set once (NULL → value).
-  Edits create a new revision row.
-- Grants (roles.sql pattern): app role `SELECT, INSERT` on requirements, ai_calls,
-  requirement_mappings (append-only); `SELECT, INSERT, UPDATE` on proposals; read-only role
-  `SELECT`.
-- Rollback: a downgrade with rows moves the five tables and the trigger function into
+  proposals; generated files, manifest, bundle, provenance and the static report can be set
+  once (NULL → value). Edits and regenerations create a new revision row.
+- Grants (migration 0051 and `deploy/sql/roles.sql` §4c, `builder` in the DML schemas): app
+  role `SELECT, INSERT` on requirements, ai_calls, requirement_mappings, write_requests
+  (append-only); `SELECT, INSERT, UPDATE` on proposals; never DELETE or TRUNCATE (a user's rows go
+  with the user through `ON DELETE CASCADE`); read-only role `SELECT`.
+- Rollback: a downgrade with rows moves the six tables and the trigger function into
   `aureon_rollback_kept` as `builder_*`; the next upgrade moves them back unchanged.
 
 ### 1.5 API (`/api/v1/builder`, UI module `builder`)
@@ -143,39 +145,57 @@ contracts (settings, contracts.py, models, 0051)
 A, D, E and F only need the contracts. B and C call F through its interface
 (`app/builder/ai.py`) and are tested with a fake gateway.
 
-## 2. Interfaces (what each workstream exports)
+## 2. Interfaces (as built)
 
 See `app/builder/contracts.py` for every data shape. Function contracts:
 
-### A. `app/builder/resolver.py`
-- `normalize(text: str) -> str`; `requirement_key(text: str, params: dict) -> str` (sha256).
-- `async def resolve(db, *, text: str, params: dict, ai_mode: AiMode, user_id, ai_block: AiBlock | None, settings) -> Resolution`.
-  Deterministic: requirement mappings → known patterns → catalogue workflows → capability needs
-  via `discovery` → gaps → ambiguity → `AiDecision`. Never calls a model.
+### A. `app/builder/resolver.py` (+ `vocabulary.py`)
+- `normalize(text)`, `requirement_key(text, params)` (sha256 of the normalised text with values
+  replaced by typed placeholders + param names/types; variations of one requirement share a key).
+- `async resolve(db, *, text, params, ai_mode, user_id, ai_block, settings) -> Resolution`.
+  Mappings → known patterns (a workflow is proposed only if its pins cover every need) →
+  catalogue suggestions (≤ 0.5, never decide) → needs via `discovery.rank` → gaps (a draft that
+  declares the capability blocks regeneration) → params (structured win; text spans recorded) →
+  ambiguity → outcome and `AiDecision`. Never calls a model.
 
 ### B. `app/builder/composer.py`, `designer.py`
-- `compose(resolution: Resolution, *, plugins: Mapping[str, PluginInfo-like], params: dict) -> dict | None` (v2 definition, deterministic).
-- `async def validate_definition(db, definition: dict, *, settings) -> CompileReport` (never raises for bad input).
-- `async def design(db, ai: BuilderAi, *, requirement, resolution, settings) -> DesignResult(definition, report, attempts, context_sha256)`.
+- `compose_plan(resolution, *, params, plugins, title, description) -> ComposeResult`
+  (definition or exact missing parameters / problems); `compose(...) -> dict | None`.
+- `async validate_definition(db, definition, *, settings, generated_namespace, builder_policy)
+  -> CompileReport` (never raises; builder policy: python_only, max_ai_calls 0, bounded budget,
+  no write side effects, no network; generated drafts are `blocked_steps`).
+- `proposal_status(report)`, `apply_edit(base, patch)`, `load_plugin_facts(db)`.
+- `async design(db, ai, *, user_id, ai_mode, requirement_id, correlation_id, resolution, plugins,
+  settings, builder, requirement_text, params) -> DesignResult` (reuses an identical earlier
+  valid design with 0 calls; at most `BUILDER_AI_MAX_ATTEMPTS` calls with compiler feedback).
 
 ### C. `app/builder/generator.py`
-- `spec_for_gap(gap: CapabilityGap, resolution: Resolution, *, namespace: str) -> CapabilitySpec`.
-- `async def generate(db, ai: BuilderAi, *, proposal, settings) -> PluginPackage` (raises `GenerationFailed(code)`).
-- `build_package(spec: CapabilitySpec, files: dict[str, str], provenance: Provenance) -> PluginPackage` (pure; server-built manifest).
+- `spec_for_gap(gap, *, namespace, requirement_text, searched, composition_considered,
+  reserved_ids) -> CapabilitySpec` (refuses `generation_not_allowed`, `plugin_id_reserved`).
+- `async generate(db, ai, *, user_id, ai_mode, requirement_id, plugin_proposal_id,
+  correlation_id, spec, settings, now) -> PluginPackage` (`GenerationRefused` / `GenerationFailed`).
+- `build_package(spec, files, provenance)` (server-built manifest; only plugin.py,
+  tests/test_plugin.py, README.md accepted), `package_bundle`, `spec_sha256`.
 
 ### D. `app/builder/static_validation.py`
-- `validate_package(package: PluginPackage, spec: CapabilitySpec, *, settings) -> StaticReport` (pure, never raises, never executes).
+- `validate_package(package, spec, *, settings, builtin_ids, bundle_bytes, stored_manifest,
+  workflow_check) -> StaticReport` (pure, never raises, never executes; `executable_tests` is
+  always `blocked`; `workflow_compile` never passes); `verify_report`, `report_matches`.
 
 ### E. `app/builder/lifecycle.py`
-- `register_builder_approvals()` (idempotent; `builder.workflow` ExecutorSpec).
-- `async def submit_workflow(db, gate, proposal, *, requested_by, client) -> ApprovalRequest`.
-- `plugin_stage(proposal_row, version_row | None, *, sandbox_available: bool) -> PluginStage`.
-- `async def register_plugin_draft(db, proposal, *, actor, actor_user_id, client, settings)`.
+- `register_builder_approvals()` (`builder.workflow` ExecutorSpec on the existing gate);
+  `submit_workflow(db, gate, proposal, *, requested_by, client, settings, builder)`;
+  `plugin_stage(row, version_row, *, sandbox_available)` (derived, never trusted);
+  `register_plugin_draft(db, proposal, *, actor, actor_user_id, client, settings, is_admin,
+  verify_report)`; `sandbox_status(app_state, settings)`.
 
 ### F. `app/builder/ai.py`
-- `class BuilderAi` (built from the app's gateway): `block(db, *, user_id, ai_mode) -> AiBlock | None`;
-  `async call_json(db, *, user_id, purpose, reason, model_cls, system, prompt, requirement_id, workflow_proposal_id=None, plugin_proposal_id=None, correlation_id) -> AiJson(value, call_id, usage_id, ...)`.
-  Raises `BuilderAiRefused(block_or_code)`. Writes a `builder.ai_calls` row for every attempt
-  and refusal.
-- `async def usage_for_requirement(db, requirement_id) -> dict` (creation cost) and execution cost
-  via `ai_usage_for(run_id=)`.
+- `BuilderAi(gateway, *, settings, core_settings, paused)`, `BuilderAi.from_app_state(state)`:
+  `block()` (order: request off → builder AI disabled → `claude` paused → not configured →
+  budget → daily limit), `call_json(...)`, `record_block(...)` (a needed call that was not made).
+- `usage_for_requirement(db, requirement_id, *, correlation_id)`, `execution_usage(db, run_ids)`.
+
+### Integration: `app/builder/service.py`, `app/api/v1/builder.py`
+Ownership (404), idempotency (`builder.write_requests`), AI only for `mode=ai` designs and
+generation and only when the resolution says AI is needed (`ai_not_needed` otherwise), static
+validation re-run on the stored bytes before registration, creation vs execution usage.
