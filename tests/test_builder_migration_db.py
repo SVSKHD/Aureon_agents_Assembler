@@ -73,6 +73,13 @@ INSERT INTO builder.write_requests (owner_user_id, idempotency_key, action, requ
   'requirement', '{R}');
 """
 
+EXTERNAL_FK_COUNT = (
+    "SELECT count(*) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
+    "JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_class r ON r.oid = c.confrelid "
+    "JOIN pg_namespace rn ON rn.oid = r.relnamespace "
+    "WHERE c.contype = 'f' AND n.nspname = 'builder' AND rn.nspname <> n.nspname"
+)
+
 DIGEST = " || ".join(
     f"coalesce((SELECT md5(string_agg(t::text, '|' ORDER BY t::text)) FROM {{s}}.{{p}}{t} t), '-')"
     for t in TABLES
@@ -114,6 +121,8 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     bad = _psql(pg, "UPDATE builder.ai_calls SET workflow_proposal_id = NULL", check=False)
     assert bad.returncode != 0 and "immutable" in bad.stderr
     before = _digest(pg, "builder")
+    fks_before = _q(pg, EXTERNAL_FK_COUNT)
+    assert int(fks_before) == 7  # 5 owners -> core.users, mapping -> orch.workflows, usage -> ai
 
     # Content is immutable; status may change; published ids are set once.
     bad = _psql(pg, f"UPDATE builder.workflow_proposals SET definition = '{{}}' WHERE id = '{WP}'",
@@ -146,15 +155,18 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
                   "WHERE description LIKE '%[phase4:0051]'") == "0"  # fmt: skip
     assert "builder" not in _q(pg, "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                                    "WHERE conname = 'ck_usage_budget'")  # fmt: skip
-    # The mapping still pins the workflow version (RESTRICT): it cannot be deleted under it.
-    gone = _psql(pg, "DELETE FROM orch.workflows WHERE id = 'builder.p4'", check=False)
-    assert gone.returncode != 0
+    # Kept tables pin nothing outside the keep (Phase 3 convention), so a further downgrade
+    # can still drop orch/core/ai tables; the keys leaving `builder` are recorded instead.
+    assert _q(pg, f"SELECT count(*) FROM {KEEP}.builder_external_fks") == fks_before
+    assert _q(pg, EXTERNAL_FK_COUNT.replace("'builder'", f"'{KEEP}'")) == "0"
 
     # 2. Re-upgrade restores the same rows, triggers included, and removes the keep schema.
     up = _alembic(scratch, "upgrade", "0051")
     assert up.returncode == 0, up.stderr[-3000:]
     assert _digest(pg, "builder") == before
     assert _q(pg, f"SELECT count(*) FROM pg_namespace WHERE nspname = '{KEEP}'") == "0"
+    assert _q(pg, EXTERNAL_FK_COUNT) == fks_before  # re-added ...
+    assert _q(pg, EXTERNAL_FK_COUNT + " AND NOT c.convalidated") == "0"  # ... and validated
     bad = _psql(pg, f"UPDATE builder.workflow_proposals SET definition = '{{}}' WHERE id = '{WP}'",
                 check=False)  # fmt: skip
     assert bad.returncode != 0 and "immutable" in bad.stderr

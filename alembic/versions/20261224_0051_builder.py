@@ -366,6 +366,51 @@ def _scalar(sql: str) -> object:
     return op.get_bind().scalar(sa.text(sql))
 
 
+# A kept table must not pin anything a further downgrade drops (orch.workflows, core.users,
+# ai.usage): the foreign keys that leave `builder` are recorded and dropped on keep, and
+# re-added on restore. Keys between builder tables travel with the tables.
+FK_KEEP = "builder_external_fks"
+_EXTERNAL_FKS = """
+SELECT t.relname AS tbl, c.conname AS name, pg_get_constraintdef(c.oid) AS def
+FROM pg_constraint c
+JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+JOIN pg_class r ON r.oid = c.confrelid JOIN pg_namespace rn ON rn.oid = r.relnamespace
+WHERE c.contype = 'f' AND n.nspname = 'builder' AND rn.nspname <> 'builder'
+ORDER BY 1, 2
+"""
+
+
+def _keep_external_fks() -> None:
+    bind = op.get_bind()
+    rows = bind.execute(sa.text(_EXTERNAL_FKS)).all()
+    op.execute(f"CREATE TABLE {KEEP}.{FK_KEEP} (tbl text NOT NULL, name text NOT NULL, "
+               "def text NOT NULL)")  # fmt: skip
+    for tbl, name, definition in rows:
+        bind.execute(
+            sa.text(f"INSERT INTO {KEEP}.{FK_KEEP} VALUES (:t, :n, :d)"),  # noqa: S608 (fixed names)
+            {"t": tbl, "n": name, "d": definition},
+        )
+        op.execute(f'ALTER TABLE builder."{tbl}" DROP CONSTRAINT "{name}"')
+
+
+def _restore_external_fks() -> None:
+    """Re-add the recorded keys. A key whose referenced rows are gone (e.g. after a downgrade
+    to base) is added NOT VALID: it holds for new rows, and the gap is logged."""
+    bind = op.get_bind()
+    if not _scalar(f"SELECT to_regclass('{KEEP}.{FK_KEEP}') IS NOT NULL"):
+        return
+    rows = bind.execute(sa.text(f"SELECT tbl, name, def FROM {KEEP}.{FK_KEEP}")).all()  # noqa: S608 (fixed names)
+    for tbl, name, definition in rows:
+        op.execute(f'ALTER TABLE builder."{tbl}" ADD CONSTRAINT "{name}" {definition} NOT VALID')
+        try:
+            with bind.begin_nested():
+                bind.execute(sa.text(f'ALTER TABLE builder."{tbl}" VALIDATE CONSTRAINT "{name}"'))
+        except sa.exc.DBAPIError:
+            LOG.warning("rollback keep: %s.%s restored NOT VALID (referenced rows are gone)",
+                        tbl, name)  # fmt: skip
+    op.execute(f"DROP TABLE {KEEP}.{FK_KEEP}")
+
+
 def _kept(table: str) -> bool:
     return bool(_scalar(f"SELECT to_regclass('{KEEP}.builder_{table}') IS NOT NULL"))
 
@@ -375,12 +420,14 @@ def upgrade() -> None:
     op.execute(f"ALTER TABLE ai.usage ADD CONSTRAINT {CK} CHECK ({NEW_BUDGETS})")
     op.execute("CREATE SCHEMA IF NOT EXISTS builder")
     if all(_kept(t) for t in TABLES):
-        # A downgrade kept builder data: move it back unchanged. Triggers, indexes, FKs and
-        # grants travel with the tables; the trigger function was kept with them.
+        # A downgrade kept builder data: move it back unchanged. Triggers, indexes, internal
+        # FKs and grants travel with the tables; the trigger function was kept with them; the
+        # FKs leaving `builder` were recorded on keep and are re-added here.
         op.execute(f"ALTER FUNCTION {KEEP}.forbid_proposal_content_change() SET SCHEMA builder")
         for t in TABLES:
             op.execute(f"ALTER TABLE {KEEP}.builder_{t} SET SCHEMA builder")
             op.execute(f"ALTER TABLE builder.builder_{t} RENAME TO {t}")
+        _restore_external_fks()
         left = _scalar(
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'aureon_rollback_kept'"
@@ -427,6 +474,7 @@ def downgrade() -> None:
             )
         op.execute(f"CREATE SCHEMA IF NOT EXISTS {KEEP}")
         op.execute(f"REVOKE ALL ON SCHEMA {KEEP} FROM PUBLIC")
+        _keep_external_fks()
         for t in TABLES:
             op.execute(f"ALTER TABLE builder.{t} RENAME TO builder_{t}")
             op.execute(f"ALTER TABLE builder.builder_{t} SET SCHEMA {KEEP}")
