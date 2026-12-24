@@ -274,6 +274,10 @@ async def test_invalid_output_is_recorded(settings: Settings, text: str, code: s
     assert len(fake.calls) == 1 and err.value.problems
     (row,) = db.rows
     assert (row.result, row.error_code, row.usage_id) == ("invalid_output", code, 1)
+    # The spent tokens travel with the exception, as recorded on the row.
+    assert (err.value.input_tokens, err.value.output_tokens, err.value.cost_usd) == (
+        row.input_tokens, row.output_tokens, row.cost_usd)  # fmt: skip
+    assert err.value.input_tokens is not None
     assert err.value.call_id == row.id and err.value.usage_id == 1
     assert row.input_tokens == 100 and row.cost_known is True
     if code == "schema_invalid":

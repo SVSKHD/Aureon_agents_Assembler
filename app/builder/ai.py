@@ -311,7 +311,14 @@ class BuilderAi:
         if problems:
             code = "invalid_json" if data is None else "schema_invalid"
             row = await self._record(db, sent, result="invalid_output", error_code=code, **figures)
-            raise BuilderAiInvalidOutput(problems, call_id=row.id, usage_id=res.usage_id)
+            raise BuilderAiInvalidOutput(
+                problems,
+                call_id=row.id,
+                usage_id=res.usage_id,
+                input_tokens=figures["input_tokens"],
+                output_tokens=figures["output_tokens"],
+                cost_usd=figures["cost_usd"],
+            )
 
         row = await self._record(db, sent, result="ok", **figures)
         return AiJson(

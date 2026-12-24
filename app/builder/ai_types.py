@@ -37,11 +37,24 @@ class BuilderAiInvalidOutput(Exception):
     """The model answered, but not with a valid object of the requested shape. The call was
     made and recorded (tokens spent); the caller may retry with `problems` as feedback."""
 
-    def __init__(self, problems: list[str], *, call_id: int | None, usage_id: int | None) -> None:
+    def __init__(
+        self,
+        problems: list[str],
+        *,
+        call_id: int | None,
+        usage_id: int | None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        cost_usd: float | None = None,
+    ) -> None:
         super().__init__("; ".join(problems)[:500] or "invalid model output")
         self.problems = problems
         self.call_id = call_id
         self.usage_id = usage_id
+        # The tokens the failed attempt spent (None = unknown), so totals stay complete.
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+        self.cost_usd = cost_usd
 
 
 @dataclass(frozen=True)

@@ -219,7 +219,7 @@ class ExampleCase(_Strict):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     input: dict[str, Any]
     config: dict[str, Any] = Field(default_factory=dict)
-    expect: dict[str, Any] | None = None  # subset of the output
+    expect: dict[str, Any] | None = None  # the exact output (sandbox tests compare ==)
     expect_error: str | None = None  # error code for a negative case
 
 

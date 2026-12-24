@@ -671,9 +671,9 @@ async def generate(
                 call_ids.append(exc.call_id)
             if exc.usage_id is not None:
                 usage_ids.append(exc.usage_id)
-            in_tokens.append(None)
-            out_tokens.append(None)
-            costs.append(None)
+            in_tokens.append(exc.input_tokens)
+            out_tokens.append(exc.output_tokens)
+            costs.append(exc.cost_usd)
             feedback = [f"output: {p}" for p in exc.problems] or ["output: not the JSON object"]
             continue
         call_ids.append(reply.call_id)
