@@ -265,14 +265,18 @@ def spec_for_gap(
     searched: list[str],
     composition_considered: str,
     reserved_ids: Collection[str] = (),
+    builtin_ids: Collection[str] | None = None,
 ) -> CapabilitySpec:
     """The CapabilitySpec of a missing capability. Deterministic: the same arguments give
     the same spec (and the same spec_sha256). No AI.
 
-    `reserved_ids` are the installed plugin ids (built-in catalogue and registry); the
-    generated id must not be one of them and the namespace must not be one of their first
-    segments. Raises GenerationRefused('generation_not_allowed') for a gap that forbids
-    generation (e.g. trade execution) and GenerationFailed('spec_invalid') for bad input."""
+    `reserved_ids` are the installed plugin ids (built-in catalogue and registry): the
+    generated id must not be one of them. `builtin_ids` (default: `reserved_ids`) are the
+    built-in ids: the namespace must not be one of their first segments. Registered drafts
+    live in the generated namespace themselves, so they reserve only their own id (a
+    registered `gen.x` must not block `gen.y`). Raises
+    GenerationRefused('generation_not_allowed') for a gap that forbids generation (e.g. trade
+    execution) and GenerationFailed('spec_invalid') for bad input."""
     domain = gap.capability.split(".")[0]
     if not gap.generation_allowed or domain in FORBIDDEN_DOMAINS:
         raise GenerationRefused(
@@ -286,7 +290,8 @@ def spec_for_gap(
     if not PLUGIN_ID_RE.match(plugin_id):
         raise GenerationFailed("spec_invalid", details=["generated plugin id is not valid"])
     reserved = set(reserved_ids)
-    if plugin_id in reserved or namespace in {r.split(".")[0] for r in reserved}:
+    builtins = reserved if builtin_ids is None else set(builtin_ids)
+    if plugin_id in reserved or namespace in {r.split(".")[0] for r in builtins}:
         raise GenerationRefused(
             "plugin_id_reserved", details=[f"{plugin_id} collides with an installed plugin"]
         )

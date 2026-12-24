@@ -283,11 +283,28 @@ def _py_files(package: PluginPackage) -> list[tuple[str, str]]:
     return sorted((p, s) for p, s in package.files.items() if p.endswith(".py"))
 
 
+# PEP 263: a coding cookie in the first two lines changes how the stored bytes are decoded
+# (`# -*- coding: utf-7 -*-` turns a "comment" into code). Only UTF-8 is accepted.
+_CODING_COOKIE = re.compile(rb"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")
+
+
+def _foreign_coding(source: str) -> str | None:
+    """The declared encoding of a file whose cookie is not UTF-8, else None."""
+    for line in source.encode().splitlines()[:2]:
+        m = _CODING_COOKIE.match(line)
+        if m:
+            enc = m.group(1).decode("ascii", "replace").lower().replace("_", "-")
+            return None if enc in ("utf-8", "utf8") else enc
+    return None
+
+
 def _parse(path: str, source: str) -> ast.Module | None:
-    if len(source.encode()) > validation.MAX_FILE_BYTES:
+    """Parse the stored bytes (what an interpreter would compile), never the str alone."""
+    raw = source.encode()
+    if len(raw) > validation.MAX_FILE_BYTES or _foreign_coding(source) is not None:
         return None
     try:
-        return ast.parse(source, filename=path, feature_version=(3, 12))
+        return ast.parse(raw, filename=path, feature_version=(3, 12))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
@@ -452,8 +469,12 @@ def _is_const_expr(node: ast.AST, depth: int = 0) -> bool:
         return all(_is_const_expr(v, depth + 1) for v in node.values)
     if isinstance(node, ast.Subscript):  # type aliases: dict[str, int]
         return _is_const_expr(node.value, depth + 1) and _is_const_expr(node.slice, depth + 1)
-    if isinstance(node, ast.Lambda):  # defining runs nothing; the body is walked separately
-        return True
+    if isinstance(node, ast.Lambda):  # the body runs later (walked separately); defaults now
+        a = node.args
+        return all(
+            _is_const_expr(d, depth + 1)
+            for d in [*a.defaults, *(k for k in a.kw_defaults if k is not None)]
+        )
     if isinstance(node, ast.Call):
         name = _dotted(node.func)
         return (
@@ -464,7 +485,7 @@ def _is_const_expr(node: ast.AST, depth: int = 0) -> bool:
     return False
 
 
-def _decorator_ok(node: ast.expr) -> bool:
+def _decorator_ok(node: ast.expr, props: frozenset[str] = frozenset()) -> bool:
     if isinstance(node, ast.Call):
         return _dotted(node.func) in _DECORATORS and all(
             _is_const_expr(a) for a in [*node.args, *(k.value for k in node.keywords)]
@@ -472,8 +493,13 @@ def _decorator_ok(node: ast.expr) -> bool:
     name = _dotted(node)
     if name in _DECORATORS:
         return True
-    # @x.setter / @x.getter / @x.deleter on a property
-    return isinstance(node, ast.Attribute) and node.attr in ("setter", "getter", "deleter")
+    # @x.setter / @x.getter / @x.deleter on a property defined earlier in the same class
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr in ("setter", "getter", "deleter")
+        and isinstance(node.value, ast.Name)
+        and node.value.id in props
+    )
 
 
 def _is_main_guard(node: ast.If) -> bool:
@@ -491,14 +517,17 @@ def _is_main_guard(node: ast.If) -> bool:
 
 
 def _check_defs(
-    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, c: _Collector, path: str
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    c: _Collector,
+    path: str,
+    props: frozenset[str] = frozenset(),
 ) -> None:
     for d in node.decorator_list:
-        if not _decorator_ok(d):
+        if not _decorator_ok(d, props):
             c.add("decorator_not_allowed", "decorators run at import time", path, d.lineno)
     if isinstance(node, ast.ClassDef):
         for b in node.bases:
-            if _dotted(b) is None and not isinstance(b, ast.Subscript):
+            if _dotted(b) is None and not (isinstance(b, ast.Subscript) and _is_const_expr(b)):
                 c.add("computed_base_class", "base classes are names", path, node.lineno)
         for k in node.keywords:
             c.add(
@@ -524,6 +553,7 @@ def _check_defs(
 
 def _check_body(body: list[ast.stmt], c: _Collector, path: str, *, in_class: bool) -> None:
     """Module / class bodies: no statement that runs code at import time."""
+    props: set[str] = set()  # @property names so far (a later @name.setter is allowed)
     for i, stmt in enumerate(body):
         line = stmt.lineno
         if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
@@ -534,7 +564,9 @@ def _check_body(body: list[ast.stmt], c: _Collector, path: str, *, in_class: boo
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             if in_class and stmt.name in _DENIED_DUNDER_DEFS:
                 c.add("dunder_def", f"defining {stmt.name} is not allowed", path, line)
-            _check_defs(stmt, c, path)
+            _check_defs(stmt, c, path, frozenset(props) if in_class else frozenset())
+            if in_class and any(_dotted(d) == "property" for d in stmt.decorator_list):
+                props.add(stmt.name)
             continue
         if isinstance(stmt, ast.Assign):
             if all(isinstance(t, (ast.Name, ast.Tuple)) for t in stmt.targets) and _is_const_expr(
@@ -577,6 +609,13 @@ def _scan_policy(path: str, tree: ast.Module, c: _Collector) -> None:
                 c.add("reflection", f"attribute {attr}", path, node.lineno)
             if attr in _TRADING_NAMES:
                 c.add("trading_call", f"attribute {attr}", path, node.lineno)
+            if attr in ("format", "format_map") and not (
+                isinstance(base, ast.Constant) and isinstance(base.value, str)
+            ):  # str.format aliased or on a computed template reads attributes by name
+                c.add("computed_format", f"{attr} outside a literal template", path, node.lineno)
+        elif isinstance(node, ast.Match):
+            # Class patterns read attributes by keyword (case object(__globals__=g)).
+            c.add("match_statement", "match statements are not allowed", path, node.lineno)
         elif isinstance(node, ast.Name):
             ident = node.id
             if ident.startswith("__") and ident.endswith("__"):
@@ -602,11 +641,13 @@ def _scan_policy(path: str, tree: ast.Module, c: _Collector) -> None:
                     c.add(
                         "computed_attribute_name", "hasattr with a computed name", path, node.lineno
                     )
-            if isinstance(fn, ast.Attribute) and fn.attr == "format":
+            if isinstance(fn, ast.Attribute) and fn.attr in ("format", "format_map"):
                 tmpl = fn.value
-                if not (isinstance(tmpl, ast.Constant) and isinstance(tmpl.value, str)):
-                    c.add("computed_format", "str.format on a computed template", path, node.lineno)
-                elif _FORMAT_FIELD_ATTR.search(tmpl.value):
+                if (
+                    isinstance(tmpl, ast.Constant)
+                    and isinstance(tmpl.value, str)
+                    and (_FORMAT_FIELD_ATTR.search(tmpl.value))
+                ):
                     c.add(
                         "format_attribute", "format field with attribute/index", path, node.lineno
                     )
@@ -675,6 +716,10 @@ def _check_ast_policy(package: PluginPackage) -> StaticCheck:
     local = _local_modules(package)
     base_findings = 0
     for path, source in _py_files(package):
+        enc = _foreign_coding(source)
+        if enc is not None:
+            c.add("coding_cookie", f"source encoding {_short(enc, 30)}: only UTF-8", path, 1)
+            continue
         tree = _parse(path, source)
         if tree is None:
             c.add("unparsed", "file could not be parsed (see syntax)", path)

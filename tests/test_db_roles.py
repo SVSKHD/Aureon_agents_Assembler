@@ -411,6 +411,11 @@ async def test_app_role_builder_grants(cluster: Cluster, app_engine: AsyncEngine
         assert priv(app, t, "UPDATE") == "f", t
     for t in ("workflow_proposals", "plugin_proposals"):
         assert priv(app, t, "UPDATE") == "t", t
+    col = _psql(cluster.admin, "SELECT has_column_privilege("
+                f"'{app}', 'builder.ai_calls', 'workflow_proposal_id', 'UPDATE')")  # fmt: skip
+    other = _psql(cluster.admin, "SELECT has_column_privilege("
+                  f"'{app}', 'builder.ai_calls', 'reason', 'UPDATE')")  # fmt: skip
+    assert (col, other) == ("t", "f")  # one linkable column, guarded by ai_calls_link_once
     for sql in ("DELETE FROM builder.requirements", "UPDATE builder.ai_calls SET reason = 'x'"):
         msg = await _denied(app_engine, sql)
         assert "permission denied" in msg, (sql, msg)

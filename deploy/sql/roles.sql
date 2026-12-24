@@ -266,6 +266,9 @@ BEGIN
   IF to_regclass('builder.requirements') IS NOT NULL THEN
     EXECUTE format('REVOKE UPDATE ON builder.requirements, builder.ai_calls, '
                    'builder.requirement_mappings, builder.write_requests FROM %I', app);
+    -- The one writable column: a call is linked to the proposal it produced, once
+    -- (trigger builder.ai_calls_link_once refuses any other change).
+    EXECUTE format('GRANT UPDATE (workflow_proposal_id) ON builder.ai_calls TO %I', app);
   END IF;
 END
 $$;

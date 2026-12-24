@@ -245,6 +245,16 @@ CREATE TABLE builder.write_requests (
 CREATE OR REPLACE FUNCTION builder.forbid_proposal_content_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_TABLE_NAME = 'ai_calls' THEN
+    -- Append-only, except that a call is linked once to the proposal it produced.
+    IF OLD.workflow_proposal_id IS NOT NULL
+       OR (to_jsonb(NEW) - 'workflow_proposal_id') IS DISTINCT FROM
+          (to_jsonb(OLD) - 'workflow_proposal_id') THEN
+      RAISE EXCEPTION 'AI call record % is immutable', OLD.id
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_TABLE_NAME = 'workflow_proposals' THEN
     IF NEW.requirement_id IS DISTINCT FROM OLD.requirement_id
        OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
@@ -295,6 +305,8 @@ CREATE TRIGGER workflow_proposals_immutable BEFORE UPDATE ON builder.workflow_pr
   FOR EACH ROW EXECUTE FUNCTION builder.forbid_proposal_content_change();
 CREATE TRIGGER plugin_proposals_immutable BEFORE UPDATE ON builder.plugin_proposals
   FOR EACH ROW EXECUTE FUNCTION builder.forbid_proposal_content_change();
+CREATE TRIGGER ai_calls_link_once BEFORE UPDATE ON builder.ai_calls
+  FOR EACH ROW EXECUTE FUNCTION builder.forbid_proposal_content_change();
 """
 
 # Grants follow roles.sql (as migrations 0042/0050 do): roles that can write
@@ -314,6 +326,9 @@ BEGIN
     IF has_table_privilege(r.rolname, 'trading.trading_signals', 'INSERT') THEN
       EXECUTE format('GRANT SELECT, INSERT ON builder.requirements, builder.ai_calls, '
                      'builder.requirement_mappings, builder.write_requests TO %I', r.rolname);
+      -- One column only, NULL -> proposal id once (trigger ai_calls_link_once).
+      EXECUTE format('GRANT UPDATE (workflow_proposal_id) ON builder.ai_calls TO %I',
+                     r.rolname);
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON builder.workflow_proposals, '
                      'builder.plugin_proposals TO %I', r.rolname);
       EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA builder TO %I',

@@ -6,12 +6,14 @@ zero ai.usage rows: the resolver is deterministic and never reaches a model path
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.ai.attribution import forbid_model_calls
@@ -79,6 +81,7 @@ async def _resolve(
     *,
     ai_mode: AiMode = AiMode.allowed,
     ai_block: AiBlock | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> Resolution:
     with forbid_model_calls() as guard:
         async with sm() as db:
@@ -87,7 +90,7 @@ async def _resolve(
                 text=text,
                 params=params or {},
                 ai_mode=ai_mode,
-                user_id=None,
+                user_id=user_id,
                 ai_block=ai_block,
                 settings=BSET,
             )
@@ -250,15 +253,43 @@ async def test_trade_execution_is_refused_not_generated(maker) -> None:
         assert [g.key for g in r.gaps if not g.generation_allowed] == [key]
 
 
+async def _owned_proposal(db: AsyncSession, key: str) -> tuple[uuid.UUID, uuid.UUID]:
+    """(user id, proposal id): a user, a requirement and a proposal of theirs."""
+    uid, rid, pid = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await db.execute(sql(
+        "INSERT INTO core.users (id, email, password_hash, role_id) VALUES "
+        "(:u, :e, 'x', (SELECT min(id) FROM core.roles))"
+    ), {"u": uid, "e": f"{uid.hex[:12]}@example.invalid"})  # fmt: skip
+    await db.execute(sql(
+        "INSERT INTO builder.requirements (id, owner_user_id, idempotency_key, request_digest, "
+        "text, ai_mode, requirement_key, outcome, resolution, correlation_id) VALUES (:r, :u, "
+        "'k', repeat('d', 64), 'x', 'off', :k, 'compose', '{}', gen_random_uuid())"
+    ), {"r": rid, "u": uid, "k": key})  # fmt: skip
+    await db.execute(sql(
+        "INSERT INTO builder.workflow_proposals (id, requirement_id, owner_user_id, revision, "
+        "origin, definition, definition_sha256, compile, status) VALUES (:p, :r, :u, 1, "
+        "'compose', '{}', repeat('a', 64), '{}', 'published')"
+    ), {"p": pid, "r": rid, "u": uid})  # fmt: skip
+    return uid, pid
+
+
 async def test_mapping_beats_patterns(maker) -> None:
     key = resolver.requirement_key(DEMO_A, {"products_csv": PRODUCTS_CSV})
     async with maker() as db, db.begin():
+        owner, pid = await _owned_proposal(db, key)
+        other, _ = await _owned_proposal(db, "0" * 64)
         db.add(
             BuilderRequirementMapping(
-                requirement_key=key, workflow_id="demo.products_compare", workflow_version=1
+                requirement_key=key, workflow_id="demo.products_compare", workflow_version=1,
+                source_proposal_id=pid,
             )
-        )
-    res = await _resolve(maker, DEMO_A, {"products_csv": "other content, same key"})
+        )  # fmt: skip
+    # A mapping is its owner's: another user (or no user) resolves by pattern as before.
+    for who in (other, None):
+        r = await _resolve(maker, DEMO_A, {"products_csv": "x"}, user_id=who)
+        assert all(w.via != "mapping" for w in r.workflows), who
+    res = await _resolve(maker, DEMO_A, {"products_csv": "other content, same key"},
+                         user_id=owner)  # fmt: skip
     assert res.requirement_key == key
     top = res.workflows[0]
     assert (top.workflow_id, top.version, top.via, top.score) == (

@@ -770,3 +770,36 @@ def test_never_raises_on_garbage():
 def test_annotation_side_effect():
     body = "def f(x: print('hi')) -> None:\n    return None\n"
     assert_fails(run(with_plugin(body)), "ast_policy", "annotation_side_effect")
+
+
+# --------------------------------------------------------------------------- audit fixes (H)
+
+
+def _codes(report: StaticReport) -> set[str]:
+    return {p.code for c in report.checks for p in c.problems}
+
+
+def test_positive_controls_after_the_audit_hardening() -> None:
+    """The stricter rules (property setters, subscript bases, lambda defaults, literal
+    templates, UTF-8 cookie) still accept ordinary code."""
+    body = PLUGIN_PY + (
+        "\n\nclass Box(dict[str, int]):\n"
+        "    @property\n    def size(self) -> int:\n        return len(self)\n\n"
+        "    @size.setter\n    def size(self, value: int) -> None:\n        pass\n\n\n"
+        "SQUARE = lambda x, n=2: x * n\n"
+    )
+    report = run(make_package(plugin_py="# -*- coding: utf-8 -*-\n" + body))
+    assert report.passed, _codes(report)
+
+
+def test_audit_refusals_name_their_rule() -> None:
+    cases = {
+        "# coding: latin-1\n" + PLUGIN_PY: "coding_cookie",
+        PLUGIN_PY
+        + "\n\ndef f(o):\n    match o:\n        case _:\n            return 1\n": "match_statement",
+        PLUGIN_PY + "\n\nF = str.format\n": "computed_format",
+        PLUGIN_PY + "\n\ndef f(o):\n    return '{0.x}'.format_map(o)\n": "format_attribute",
+    }
+    for body, code in cases.items():
+        report = run(make_package(plugin_py=body))
+        assert not report.passed and code in _codes(report), (code, _codes(report))

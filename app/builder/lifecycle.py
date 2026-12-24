@@ -111,12 +111,10 @@ def slugify(text: str, *, max_len: int) -> str:
     return slug
 
 
-def publish_workflow_id(namespace: str, requirement_text: str, proposal_id: uuid.UUID) -> str:
-    """`<namespace>.<slug>_<6 hex of the proposal id>`, at most 100 characters, valid for
-    WORKFLOW_ID_RE."""
-    suffix = f"_{proposal_id.hex[:6]}"
-    room = WORKFLOW_ID_MAX - len(namespace) - 1 - len(suffix)
-    wid = f"{namespace}.{slugify(requirement_text, max_len=room)}{suffix}"
+def publish_workflow_id(namespace: str, proposal_id: uuid.UUID) -> str:
+    """`<namespace>.wf_<12 hex of the proposal id>`: neutral, so the shared workflow catalogue
+    never carries the requester's text in an id. Valid for WORKFLOW_ID_RE."""
+    wid = f"{namespace}.wf_{proposal_id.hex[:12]}"
     if len(wid) > WORKFLOW_ID_MAX or not WORKFLOW_ID_RE.match(wid):  # pragma: no cover
         raise LifecycleError(500, "workflow_id_invalid", "could not derive a workflow id")
     return wid
@@ -505,7 +503,7 @@ async def submit_workflow(
     )
     if newer is not None:
         raise LifecycleError(409, "newer_revision_pending", "a later revision is awaiting approval")
-    wid = publish_workflow_id(builder.BUILDER_WORKFLOW_NAMESPACE, requirement.text, proposal.id)
+    wid = publish_workflow_id(builder.BUILDER_WORKFLOW_NAMESPACE, proposal.id)
     try:
         defn, artifacts = await _publish_definition(db, proposal, wid, settings)
     except _NotPublishable as exc:
@@ -539,11 +537,13 @@ async def submit_workflow(
 
     plan = artifacts["plan"]
     side = sorted(set(artifacts["side_effects"].values()))
-    perms = artifacts["permissions"]
+    perms = json.loads(artifacts["permissions"])  # canonical JSON text of a sorted list
     summary = (
         f"Publish builder workflow {wid} (revision {proposal.revision}, {len(defn.steps)} "
         f"steps, {len(plan['pins'])} plugins; side effects: {', '.join(side) or 'none'}; "
-        f"permissions: {', '.join(perms) or 'none'}) for: {requirement.text[:160]}"
+        f"permissions: {', '.join(perms) or 'none'}; published to the shared workflow "
+        f"catalogue, reused at zero tokens for its owner's matching requirements) for: "
+        f"{requirement.text[:160]}"
     )
     req = await gate.request(
         KIND_WORKFLOW,

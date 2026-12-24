@@ -13,7 +13,8 @@ vocabulary are listed as `unmatched_terms` (informative only).
 Resolution order:
 
 1. `builder.requirement_mappings` by `requirement_key` -> published workflow versions
-   (`via="mapping"`, score 1.0). A mapping wins over every pattern.
+   (`via="mapping"`, score 1.0). A mapping wins over every pattern. Mappings are the
+   user's own: one counts only for the owner of the proposal it was published from.
 2. `KNOWN_PATTERNS` over the normalised text -> the pattern's workflows that exist in
    `orch.workflow_versions` (latest usable version: a v2 version needs its compiled plan). A
    pattern's workflow is proposed only when its pinned plugins (plus the pattern's `covers`)
@@ -44,7 +45,8 @@ Placeholders: `_str_` (quoted value), `_val_` (the value of k=v; the key name st
 (currency code), `_interval_` (hourly/daily/weekly or 4h-style intervals), `_num_` (any other
 number). Structured parameters contribute their NAMES and JSON types only. So variations of
 one requirement that differ only in values ("top 5 in a.csv to EUR" / "top 10 in b.csv to GBP",
-or different CSV contents) share one key, and a mapping made for one is reused by all of them.
+or different CSV contents) share one key, and a mapping made for one is reused by all of them
+(for the same user).
 Words that change meaning (capability words, flags such as "non-stop") stay in the key.
 """
 
@@ -78,7 +80,7 @@ from app.builder.contracts import (
     Resolution,
     WorkflowMatch,
 )
-from app.models.builder import BuilderRequirementMapping
+from app.models.builder import BuilderRequirementMapping, BuilderWorkflowProposal
 from app.models.orch import OrchWorkflow, OrchWorkflowVersion
 from app.models.plugins import PluginVersion
 from app.plugins import discovery
@@ -657,7 +659,14 @@ async def _latest_usable(
     return out
 
 
-async def _mapped(db: AsyncSession, key: str) -> list[tuple[OrchWorkflowVersion, OrchWorkflow]]:
+async def _mapped(
+    db: AsyncSession, key: str, user_id: uuid.UUID | None
+) -> list[tuple[OrchWorkflowVersion, OrchWorkflow]]:
+    """The user's own mappings only: a mapping counts for the owner of the proposal it was
+    published from (another user's approved requirement is not their default answer, and a
+    mapping whose proposal is gone counts for nobody)."""
+    if user_id is None:
+        return []
     rows = (
         await db.execute(
             select(OrchWorkflowVersion, OrchWorkflow)
@@ -667,7 +676,12 @@ async def _mapped(db: AsyncSession, key: str) -> list[tuple[OrchWorkflowVersion,
                 & (BuilderRequirementMapping.workflow_version == OrchWorkflowVersion.version),
             )
             .join(OrchWorkflow, OrchWorkflow.id == OrchWorkflowVersion.workflow_id)
+            .join(
+                BuilderWorkflowProposal,
+                BuilderWorkflowProposal.id == BuilderRequirementMapping.source_proposal_id,
+            )
             .where(BuilderRequirementMapping.requirement_key == key)
+            .where(BuilderWorkflowProposal.owner_user_id == user_id)
             .order_by(BuilderRequirementMapping.id.desc())
         )
     ).all()
@@ -943,7 +957,7 @@ async def resolve(
 
     # 1. mappings
     workflows: list[WorkflowMatch] = []
-    mapped = await _mapped(db, key)
+    mapped = await _mapped(db, key, user_id)
     for ver, wf in mapped:
         workflows.append(
             _workflow_match(

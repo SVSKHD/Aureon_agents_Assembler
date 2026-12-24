@@ -107,6 +107,12 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     bad = _psql(pg, "UPDATE builder.plugin_proposals SET static_report = '{\"passed\": true}' "
                     f"WHERE id = '{PP}'", check=False)  # fmt: skip
     assert bad.returncode != 0 and "immutable" in bad.stderr
+    # An AI call record is append-only except one link, NULL -> proposal, set once.
+    bad = _psql(pg, "UPDATE builder.ai_calls SET reason = 'x'", check=False)
+    assert bad.returncode != 0 and "immutable" in bad.stderr
+    _psql(pg, f"UPDATE builder.ai_calls SET workflow_proposal_id = '{WP}'")
+    bad = _psql(pg, "UPDATE builder.ai_calls SET workflow_proposal_id = NULL", check=False)
+    assert bad.returncode != 0 and "immutable" in bad.stderr
     before = _digest(pg, "builder")
 
     # Content is immutable; status may change; published ids are set once.

@@ -504,8 +504,12 @@ async def _compose(
     existing: list[BuilderWorkflowProposal],
 ) -> BuilderWorkflowProposal:
     facts = await composer.load_plugin_facts(ctx.db)
-    plan = composer.compose_plan(res, params=params, plugins=facts, title=req.text[:120],
-                                 description=req.text[:600])  # fmt: skip
+    # Neutral title and description: a published workflow is visible in the shared catalogue,
+    # so the requester's text is not copied into it (the user may still edit the title).
+    plan = composer.compose_plan(
+        res, params=params, plugins=facts, title="Agent Builder workflow",
+        description="Composed deterministically by the Agent Builder from approved plugins.",
+    )  # fmt: skip
     if plan.definition is None:
         raise BuilderError(
             422, "cannot_compose",
@@ -645,8 +649,12 @@ async def approval_status(ctx: Ctx, request_id: uuid.UUID | None) -> str | None:
 # --------------------------------------------------------------------------- plugin proposals
 
 
+def builtin_ids() -> frozenset[str]:
+    return frozenset(s.plugin_id for s in load_builtin_catalogue())
+
+
 async def reserved_ids(ctx: Ctx) -> frozenset[str]:
-    ids = {s.plugin_id for s in load_builtin_catalogue()}
+    ids = set(builtin_ids())
     ids |= set((await ctx.db.execute(select(PluginVersion.plugin_id).distinct())).scalars())
     return frozenset(ids)
 
@@ -676,7 +684,7 @@ async def create_spec(
                 "available capabilities considered first: " + ", ".join(available)
                 if available else "no available capability composes into it"
             ),
-            reserved_ids=await reserved_ids(ctx),
+            reserved_ids=await reserved_ids(ctx), builtin_ids=builtin_ids(),
         )  # fmt: skip
         if overrides:
             spec = CapabilitySpec.model_validate({**spec.model_dump(mode="json"), **overrides})

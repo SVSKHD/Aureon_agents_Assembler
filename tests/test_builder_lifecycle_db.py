@@ -217,8 +217,7 @@ async def test_submit_approve_publish(ctx: Ctx) -> None:
     assert req.target == f"proposal:{pid}"
     assert req.requested_by == ctx.users["user"].id
     wid = req.payload["workflow_id_to_publish"]
-    assert wid.startswith("builder.compare_my_products_by_price_per_category_")
-    assert wid.endswith(pid.hex[:6]) and len(wid) <= 100
+    assert wid == f"builder.wf_{pid.hex[:12]}"  # neutral: no requirement text
     assert set(req.payload) >= {
         "proposal_id", "requirement_id", "owner_user_id", "definition_sha256", "plan_sha256",
         "workflow_id_to_publish",
@@ -453,7 +452,7 @@ async def test_forged_request_row_refused(ctx: Ctx) -> None:
     """A request inserted directly (never filed through the gate), with artifact rows that
     even match the recomputed artifacts: the executor still refuses."""
     pid = await make_proposal(ctx, ctx.users["user"])
-    wid = lifecycle.publish_workflow_id("builder", REQ_TEXT, pid)
+    wid = lifecycle.publish_workflow_id("builder", pid)
     rid = uuid.uuid4()
     async with ctx.maker() as db, db.begin():
         p = await db.get(BuilderWorkflowProposal, pid)
@@ -544,7 +543,7 @@ async def test_supersede_pending_revision(ctx: Ctx) -> None:
     assert done.status == "executed"
     p2row = await ctx.proposal(p2)
     assert p2row.status == "published"
-    assert p2row.published_workflow_id == lifecycle.publish_workflow_id("builder", REQ_TEXT, p2)
+    assert p2row.published_workflow_id == lifecycle.publish_workflow_id("builder", p2)
     # An older revision cannot be filed while a newer one is pending.
     p3 = await make_proposal(ctx, owner, rid, revision=3)
     p4 = await make_proposal(ctx, owner, rid, revision=4)
@@ -555,13 +554,11 @@ async def test_supersede_pending_revision(ctx: Ctx) -> None:
 
 
 def test_workflow_id_derivation() -> None:
+    """Neutral: the id never carries the requirement text (it is in the shared catalogue)."""
     pid = uuid.UUID("abcdef01-2345-6789-abcd-ef0123456789")
-    assert lifecycle.publish_workflow_id("builder", "Hello, World!", pid) == (
-        "builder.hello_world_abcdef"
-    )
-    assert lifecycle.publish_workflow_id("builder", "123 ### ", pid) == "builder.workflow_abcdef"
-    long = lifecycle.publish_workflow_id("builder", "word " * 100, pid)
-    assert len(long) <= 100 and lifecycle.WORKFLOW_ID_RE.match(long)
+    wid = lifecycle.publish_workflow_id("builder", pid)
+    assert wid == "builder.wf_abcdef012345"
+    assert len(wid) <= 100 and lifecycle.WORKFLOW_ID_RE.match(wid)
 
 
 # --- generated plugins ------------------------------------------------------------------------
