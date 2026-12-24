@@ -8,7 +8,7 @@ auto-deploy poller checks every minute; log `/mnt/spasta-data/logs/deploy.log`).
 
 | Component | Change | Default after deploy |
 |---|---|---|
-| Migration **0051** | schema `builder` (6 tables, 1 trigger function, 2 triggers), `ai.usage` budget CHECK + `builder`, 2 approval policies (`builder.workflow`, `plugin.version`: second person, re-auth, risk high; inserted only when absent) | — |
+| Migration **0051** | schema `builder` (6 tables, 1 trigger function, 3 triggers), `ai.usage` budget CHECK + `builder`, 1 approval policy (`builder.workflow`: second person, re-auth, risk high; inserted only when absent). **A second approver account is needed**: the requester cannot approve their own builder workflow. | — |
 | API | `/api/v1/builder/*` (14 routes), UI module `builder` | `BUILDER_ENABLED=false` → every route but `/status` answers 503 `builder_disabled` |
 | AI | builder budget `builder` | `BUILDER_AI_ENABLED=false`, `BUILDER_AI_BUDGET_USD=0` → no model call possible |
 | Roles | `deploy/sql/roles.sql`: `builder` in the DML schemas + §4c (no DELETE; append-only tables) | must be re-applied after the migration |

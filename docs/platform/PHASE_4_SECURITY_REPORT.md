@@ -90,7 +90,7 @@ gets past the Phase 3 scan for bundles that do not come from the builder.
 | Fallback to runc, Docker or in-process | None | The builder has no execution path at all; `sandbox_validation_pending` is terminal |
 | Activation of generated plugins | Impossible in Phase 4 | Registration creates a `draft`. Activation needs sandbox evidence (`sandbox_validation_passed`), which cannot be produced. |
 | The existing eight draft plugins | Untouched | — |
-| Approvals | Phase 3 `ApprovalGate` only: no parallel system. Policies need a different approver with fresh re-authentication. | Migration 0051 policies (`allow_self_approval=false`, `require_reauth=true`) |
+| Approvals | Phase 3 `ApprovalGate` only: no parallel system. `builder.workflow` needs a different approver with fresh re-authentication. `plugin.version` is unchanged from Phase 3 (the `*` fallback allows self-approval with re-auth); approval alone cannot activate a draft. | Migration 0051 policy (`allow_self_approval=false`, `require_reauth=true`); the registry refuses activation from `draft` |
 
 ## 6. Security verdict
 

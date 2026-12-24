@@ -94,8 +94,10 @@ PHASE_4_SECURITY_REPORT.md).
 | `rejected`, `superseded`, `disabled`, `deprecated`, `revoked` | existing registry moves / new revisions |
 
 The stage shown is **derived** (`lifecycle.plugin_stage`) from the proposal and the registry row,
-never trusted from the stored column. `plugin.version` approvals require a second person
-(`allow_self_approval=false`, re-auth, migration 0051 policy).
+never trusted from the stored column. `plugin.version` approvals follow the policy Phase 3
+already resolves (the `*` fallback: re-auth, self-approval allowed). 0051 does not change it, so
+Phase 3 imports behave as before. Before any activation of generated plugins, the owner should add
+a stricter `plugin.version` (or `gen.*`-target) policy that requires a second person.
 
 Workflow proposals use the new `builder.workflow` approval kind on the existing `ApprovalGate`:
 the request binds the exact definition (with the publish id), the plan sha, plugin pins with
@@ -115,5 +117,5 @@ and reason, `blocked_reasons`, and every AI call (purpose, reason, model, tokens
 1. gVisor (`runsc`) installed and approved by the owner; the sandbox runner configured.
 2. `sandbox/requirements.lock` and the sandbox image built from it.
 3. Executable sandbox tests of a generated draft passing with recorded evidence.
-4. A second-person `plugin.version` approval bound to that evidence.
+4. A second-person `plugin.version` approval bound to that evidence (needs a stricter policy than today's `*` fallback; an owner decision).
 Until then: **no-go** for generated Python execution and for generated plugin activation.

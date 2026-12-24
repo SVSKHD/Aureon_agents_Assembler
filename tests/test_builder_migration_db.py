@@ -130,7 +130,7 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     rows = _q(pg, "SELECT kind_pattern, required_approvals, allow_self_approval, require_reauth "
                   "FROM audit.approval_policies WHERE description LIKE '%[phase4:0051]' "
                   "ORDER BY kind_pattern")  # fmt: skip
-    assert rows.splitlines() == ["builder.workflow|1|f|t", "plugin.version|1|f|t"]
+    assert rows.splitlines() == ["builder.workflow|1|f|t"]  # plugin.version untouched
 
     # Budget CHECK accepts 'builder' only at 0051.
     assert "builder" in _q(pg, "SELECT pg_get_constraintdef(oid) FROM pg_constraint "

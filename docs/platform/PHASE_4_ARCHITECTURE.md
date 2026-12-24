@@ -47,7 +47,7 @@ frontend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/astra-phase4`
 |---|---|---|
 | `ai.usage` budget CHECK | adds `builder` | additive; downgrade keeps rows (NOT VALID) |
 | `app/ai/budget.py` `_agent_cap` | `builder` → `BUILDER_AI_BUDGET_USD` (like `places`) | budget.py is not in any plugin closure |
-| `audit.approval_policies` | `builder.workflow`, `plugin.version`: self-approval **off**, re-auth, risk high | stricter only; inserted only if absent |
+| `audit.approval_policies` | `builder.workflow`: self-approval **off**, re-auth, risk high (`plugin.version` is left as Phase 3 resolves it) | new kind only; inserted only if absent |
 | `app/plugins/validation.py` | none: generated-code rules live in `app/builder/static_validation.py` and call the existing scanners | no shared-module edit |
 | Astra header More menu, `/builder` command, `?view=builder` | a `builder` dialog (no new tab) | same as the Phase 3 runtime |
 

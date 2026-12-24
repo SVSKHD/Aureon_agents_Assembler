@@ -203,11 +203,12 @@ async def test_kind_registered_and_policy_seeded(ctx: Ctx) -> None:
     lifecycle.register_builder_approvals()  # idempotent
     assert REGISTRY.get(lifecycle.KIND_WORKFLOW) is not None
     async with ctx.maker() as db:
-        for kind in (lifecycle.KIND_WORKFLOW, registry.APPROVAL_KIND):
-            pol = await load_policy(db, kind)
-            assert pol.kind_pattern == kind
-            assert pol.allow_self_approval is False and pol.require_reauth is True
-            assert pol.risk_level == "high"
+        pol = await load_policy(db, lifecycle.KIND_WORKFLOW)
+        assert pol.kind_pattern == lifecycle.KIND_WORKFLOW
+        assert pol.allow_self_approval is False and pol.require_reauth is True
+        assert pol.risk_level == "high"
+        # plugin.version is left as Phase 3 resolves it (the `*` fallback here).
+        assert (await load_policy(db, registry.APPROVAL_KIND)).kind_pattern == "*"
 
 
 async def test_submit_approve_publish(ctx: Ctx) -> None:
@@ -725,10 +726,10 @@ async def test_register_plugin_draft_and_stages(ctx: Ctx) -> None:
         await db.rollback()
 
 
-async def test_plugin_version_approval_self_and_draft(ctx: Ctx) -> None:
-    """A plugin.version request filed by hand on the draft: the requester cannot approve it,
-    and another admin's approval cannot approve a draft either (the executor's lifecycle move
-    is illegal), so it ends `failed` and the version stays a draft."""
+async def test_plugin_version_approval_cannot_activate_a_draft(ctx: Ctx) -> None:
+    """A plugin.version request filed by hand on the draft. 0051 leaves the plugin.version
+    policy as Phase 3 has it, so the approval itself may go through; the executor's lifecycle
+    move from `draft` is illegal, so it ends `failed` and the version stays a draft."""
     ppid = await make_plugin_proposal(ctx, ctx.users["user"])
     row = await register(ctx, ppid)
     async with ctx.maker() as db, db.begin():
@@ -741,9 +742,6 @@ async def test_plugin_version_approval_self_and_draft(ctx: Ctx) -> None:
             None, artifacts=await registry._approval_artifacts(db, v),
             requested_by=ctx.users["admin_a"].id, client=CLIENT, db=db,
         )  # fmt: skip
-    with pytest.raises(ApprovalError) as exc:
-        await approve(ctx, req.id, "admin_a")
-    assert exc.value.status == 403 and exc.value.code == "self_approval_not_allowed"
     done = await approve(ctx, req.id, "admin_b")
     assert done.status == "failed"
     async with ctx.maker() as db:

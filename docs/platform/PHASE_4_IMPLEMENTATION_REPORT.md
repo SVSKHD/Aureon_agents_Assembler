@@ -93,10 +93,13 @@ migration and roles).
      plugins use the existing `plugin.version` lifecycle.
    * Approval binds the definition/plan sha, pins, permissions and side effects (workflows), or the
      bundle checksum and static evidence (plugins). Drift invalidates it.
-   * Migration 0051 adds policies for `builder.workflow` and `plugin.version`: one approver, not the
-     requester, with fresh re-authentication. Before 0051, `plugin.version` fell back to the `*`
-     policy. The insert is `ON CONFLICT DO NOTHING`, and a downgrade removes only the rows
-     marked `[phase4:0051]`.
+   * Migration 0051 adds a policy for `builder.workflow` only: one approver, not the requester,
+     with fresh re-authentication. The insert is `ON CONFLICT DO NOTHING`, and a downgrade
+     removes only the rows marked `[phase4:0051]`.
+   * `plugin.version` is left as Phase 3 resolves it (the `*` fallback: re-auth, self-approval
+     allowed). A first draft of 0051 also added a strict `plugin.version` row. The full
+     regression caught that this changes Phase 3 imports (`test_lifecycle_api_db`), so it was
+     removed. A stricter policy for generated plugins is an owner decision before activation.
 5. **AI through the existing gateway only.**
    * `BuilderAi` wraps `ClaudeGateway` under its own `builder` budget and `ai_purpose`.
    * Gate order: request off → builder AI disabled → paused → not configured → budget → daily
@@ -162,7 +165,7 @@ Migration **0051** (`down_revision` 0050):
   * `requirement_mappings`;
   * `write_requests`.
 * **Budget.** The `ai.usage` budget check is widened with `builder`.
-* **Policies.** Two approval policies (§2.4).
+* **Policies.** One approval policy, `builder.workflow` (§2.4).
 * **Grants** (migration and `roles.sql` §4c):
   * app role: SELECT and INSERT everywhere, UPDATE on proposals only (a trigger guards content),
     plus `UPDATE (workflow_proposal_id)` on `ai_calls`;
@@ -213,7 +216,7 @@ This matrix is the basis for the Phase 5 Agent Observatory.
 | 9 | Static validation | ✔ `static_validation.validate_package` (12 checks covering the 13 required areas; stored bytes) | — | — | n/a | Read the report | — | Report (set once) | 0 |
 | 10 | Register as a draft | ✔ re-validation, `lifecycle.register_plugin_draft` | — | — | n/a | Admin action | Admin only | Registry draft (inactive) | 0 |
 | 11 | Sandbox validation | **Blocked**: gVisor not installed | — | — | n/a | Shown as `sandbox_validation_pending` | — | — | — |
-| 12 | Approve and activate a generated plugin | **Blocked** (needs row 11) | — | — | n/a | — | `plugin.version` (another person, re-auth) | Would become an active capability | — |
+| 12 | Approve and activate a generated plugin | **Blocked** (needs row 11) | — | — | n/a | — | `plugin.version` (today the `*` fallback; a stricter policy is an owner decision before activation) | Would become an active capability | — |
 | 13 | Run any builder workflow | ✔ Phase 3 runtime, Python-only plugins | — | — | n/a | Start, cancel, retry | Already approved | — | **0** (`execution_usage`) |
 | 14 | Usage accounting | ✔ `ai_calls` + `ai.usage`, creation vs execution | — | — | n/a | AI use pane | — | — | 0 |
 
@@ -276,7 +279,7 @@ SECURITY_REPORT. The hard restrictions are unchanged:
 
 ## 11. Go/no-go
 
-See §12 of TEST_REPORT for the evidence, and ACCEPTANCE_MATRIX.
+Evidence: TEST_REPORT and ACCEPTANCE_MATRIX.
 
 | Decision | Recommendation |
 |---|---|

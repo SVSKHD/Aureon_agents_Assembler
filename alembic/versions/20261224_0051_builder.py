@@ -41,9 +41,10 @@ NEW_BUDGETS = (
 TABLES = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
           "requirement_mappings", "write_requests")  # fmt: skip
 POLICY_MARK = "phase4:0051"
+# Only the new kind. `plugin.version` keeps the policy it resolves to today (Phase 3 behaviour is
+# unchanged); a stricter policy for generated plugins is an owner decision before activation.
 POLICIES = (
     ("builder.workflow", "Publish a builder workflow proposal as an immutable workflow version"),
-    ("plugin.version", "Approve an imported or generated plugin version"),
 )
 
 DDL = """
