@@ -27,6 +27,7 @@ class FakeBuilderAi:
         self.replies = list(replies or [])
         self.blocked = blocked
         self.calls: list[dict[str, Any]] = []
+        self.blocks: list[dict[str, Any]] = []
 
     async def block(self, db: Any, *, user_id: Any, ai_mode: AiMode) -> AiBlock | None:
         if ai_mode == AiMode.off:
@@ -61,3 +62,7 @@ class FakeBuilderAi:
             cost_usd=Decimal("0.001"),
             duration_ms=5,
         )
+
+    async def record_block(self, db: Any, **kw: Any) -> int:
+        self.blocks.append(kw)
+        return next(_ids)

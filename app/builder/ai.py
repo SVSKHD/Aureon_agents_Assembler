@@ -337,6 +337,45 @@ class BuilderAi:
 
     # --- rows -----------------------------------------------------------------------------
 
+    async def record_block(
+        self,
+        db: Any,
+        *,
+        user_id: uuid.UUID,
+        purpose: BuilderPurpose,
+        reason: str,
+        block: AiBlock,
+        requirement_id: uuid.UUID | None,
+        workflow_proposal_id: uuid.UUID | None = None,
+        plugin_proposal_id: uuid.UUID | None = None,
+        correlation_id: uuid.UUID | None = None,
+    ) -> int:
+        """A needed call that was not made (the caller checked `block()` before building a
+        prompt): one `blocked` row, attempt 0, no provider, no tokens."""
+        if purpose not in AI_PURPOSES:
+            raise ValueError(f"unknown builder AI purpose {purpose!r}")
+        if correlation_id is None and requirement_id is not None:
+            req = await db.get(BuilderRequirement, requirement_id)
+            correlation_id = req.correlation_id if req is not None else None
+        row = await self._record(
+            db,
+            {
+                "owner_user_id": user_id,
+                "requirement_id": requirement_id,
+                "workflow_proposal_id": workflow_proposal_id,
+                "plugin_proposal_id": plugin_proposal_id,
+                "purpose": purpose,
+                "reason": (reason or purpose)[:500],
+                "attempt": 0,
+                "retry_count": None,
+                "correlation_id": correlation_id,
+                "cost_known": False,
+            },
+            result="blocked",
+            error_code=AiBlock(block).value,
+        )
+        return int(row.id)
+
     @staticmethod
     async def _record(db: Any, fields: dict[str, Any], **more: Any) -> BuilderAiCall:
         values = {**fields, **more}

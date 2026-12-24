@@ -198,7 +198,16 @@ def _io_schema(hint: Mapping[str, Any]) -> dict[str, Any]:
         return table_io_schema()
     if len(canonical_json(hint).encode()) > _MAX_HINT_BYTES:
         raise GenerationFailed("spec_invalid", details=["schema hint too large"])
-    closed = _close(dict(hint))
+    hint = dict(hint)
+    props = hint.get("properties")
+    if isinstance(props, dict) and isinstance(props.get("table"), dict):
+        t = props["table"]
+        if t.get("type") == "object" and not t.get("properties"):
+            # A bare `table` object is the library Table (the resolver's convention, and
+            # this module's default): never an object that admits no keys.
+            props = {**props, "table": json.loads(json.dumps(TABLE_SCHEMA))}
+            hint["properties"] = props
+    closed = _close(hint)
     if closed.get("type") != "object" or not closed.get("properties"):
         raise GenerationFailed("spec_invalid", details=["schema hints must be objects"])
     closed["additionalProperties"] = False  # the top level is always closed

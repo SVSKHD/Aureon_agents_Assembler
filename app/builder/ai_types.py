@@ -45,7 +45,7 @@ class BuilderAiInvalidOutput(Exception):
         usage_id: int | None,
         input_tokens: int | None = None,
         output_tokens: int | None = None,
-        cost_usd: float | None = None,
+        cost_usd: Decimal | None = None,
     ) -> None:
         super().__init__("; ".join(problems)[:500] or "invalid model output")
         self.problems = problems
@@ -100,4 +100,21 @@ class BuilderAiLike(Protocol):
         Raises BuilderAiRefused (nothing sent, or refused by the gateway) or
         BuilderAiInvalidOutput (sent and recorded, output unusable). Every attempt and every
         refusal writes a builder.ai_calls row in the caller's transaction (`db`)."""
+        ...
+
+    async def record_block(
+        self,
+        db: Any,
+        *,
+        user_id: uuid.UUID,
+        purpose: BuilderPurpose,
+        reason: str,
+        block: AiBlock,
+        requirement_id: uuid.UUID | None,
+        workflow_proposal_id: uuid.UUID | None = None,
+        plugin_proposal_id: uuid.UUID | None = None,
+        correlation_id: uuid.UUID | None = None,
+    ) -> int:
+        """Record a model call that was needed but not made (`result=blocked`, no tokens) when
+        a caller checked `block()` itself before building a prompt. Returns the row id."""
         ...

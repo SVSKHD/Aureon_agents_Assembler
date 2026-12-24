@@ -210,7 +210,11 @@ _EXTRA_BANNED_NAMES = frozenset(
 )
 _DUNDER_IN_STRING = re.compile(r"__[A-Za-z][A-Za-z0-9_]*__")
 _FORMAT_FIELD_ATTR = re.compile(r"\{[^{}]*[.\[][^{}]*\}")
-_TRADING_NAMES = frozenset({"place_order", "order_send", "submit_order", "modify_order"})
+# Broker / order calls: the generic names plus the Aureon execution boundary of the import
+# denylist (app/plugins/validation.py BANNED_ATTRS, the one place that spells them).
+_TRADING_NAMES = frozenset({"place_order", "submit_order", "modify_order"}) | frozenset(
+    n for n in validation.BANNED_ATTRS if n.startswith(("order_", "positions_", "TRADE_"))
+)
 
 # --- secrets --------------------------------------------------------------------------------
 
