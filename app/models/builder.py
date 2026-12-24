@@ -279,3 +279,28 @@ class BuilderRequirementMapping(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+
+
+class BuilderWriteRequest(Base):
+    """The Idempotency-Key of a builder write: a replay with the same body returns the stored
+    result; another body under the same key is refused (409)."""
+
+    __tablename__ = "write_requests"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "idempotency_key", name="uq_write_requests_owner_key"),
+        CheckConstraint("char_length(request_digest) = 64", name="request_digest_length"),
+        {"schema": S},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("core.users.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    result_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    result_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )

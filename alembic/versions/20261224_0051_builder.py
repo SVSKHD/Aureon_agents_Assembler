@@ -3,7 +3,8 @@
 Revision ID: 0051
 Revises: 0050
 
-- builder.requirements, workflow_proposals, plugin_proposals, ai_calls, requirement_mappings
+- builder.requirements, workflow_proposals, plugin_proposals, ai_calls, requirement_mappings,
+  write_requests (the Idempotency-Key of every builder write)
   (app/models/builder.py). Proposal content is immutable (triggers); revisions are new rows.
 - ai.usage budget CHECK gains 'builder'.
 - audit.approval_policies: `builder.workflow` and `plugin.version` require an approver other
@@ -38,7 +39,7 @@ NEW_BUDGETS = (
 )
 # Parents first (create order); reversed for drop.
 TABLES = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
-          "requirement_mappings")  # fmt: skip
+          "requirement_mappings", "write_requests")  # fmt: skip
 POLICY_MARK = "phase4:0051"
 POLICIES = (
     ("builder.workflow", "Publish a builder workflow proposal as an immutable workflow version"),
@@ -224,6 +225,22 @@ CREATE TABLE builder.requirement_mappings (
 CREATE INDEX ix_builder_requirement_mappings_key
   ON builder.requirement_mappings (requirement_key);
 
+CREATE TABLE builder.write_requests (
+  id bigint GENERATED ALWAYS AS IDENTITY,
+  owner_user_id uuid NOT NULL,
+  idempotency_key varchar(128) NOT NULL,
+  action varchar(40) NOT NULL,
+  request_digest varchar(64) NOT NULL,
+  result_kind varchar(32) NOT NULL,
+  result_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT pk_write_requests PRIMARY KEY (id),
+  CONSTRAINT fk_write_requests_owner_user_id_users FOREIGN KEY (owner_user_id)
+    REFERENCES core.users (id) ON DELETE CASCADE,
+  CONSTRAINT uq_write_requests_owner_key UNIQUE (owner_user_id, idempotency_key),
+  CONSTRAINT ck_write_requests_request_digest_length CHECK (char_length(request_digest) = 64)
+);
+
 -- Proposal content is immutable; revisions are new rows. Status columns stay writable.
 CREATE OR REPLACE FUNCTION builder.forbid_proposal_content_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -294,7 +311,7 @@ BEGIN
     EXECUTE format('GRANT USAGE ON SCHEMA builder TO %I', r.rolname);
     IF has_table_privilege(r.rolname, 'trading.trading_signals', 'INSERT') THEN
       EXECUTE format('GRANT SELECT, INSERT ON builder.requirements, builder.ai_calls, '
-                     'builder.requirement_mappings TO %I', r.rolname);
+                     'builder.requirement_mappings, builder.write_requests TO %I', r.rolname);
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON builder.workflow_proposals, '
                      'builder.plugin_proposals TO %I', r.rolname);
       EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA builder TO %I',

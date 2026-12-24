@@ -265,7 +265,7 @@ BEGIN
     mig, app);
   IF to_regclass('builder.requirements') IS NOT NULL THEN
     EXECUTE format('REVOKE UPDATE ON builder.requirements, builder.ai_calls, '
-                   'builder.requirement_mappings FROM %I', app);
+                   'builder.requirement_mappings, builder.write_requests FROM %I', app);
   END IF;
 END
 $$;

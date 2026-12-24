@@ -401,13 +401,13 @@ async def test_app_role_builder_grants(cluster: Cluster, app_engine: AsyncEngine
                      f"SELECT has_table_privilege('{role}', 'builder.{table}', '{p}')")  # fmt: skip
 
     tables = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
-              "requirement_mappings")  # fmt: skip
+              "requirement_mappings", "write_requests")  # fmt: skip
     for t in tables:
         assert priv(app, t, "SELECT") == priv(app, t, "INSERT") == "t", t
         assert priv(app, t, "DELETE") == priv(app, t, "TRUNCATE") == "f", t
         assert priv(ro, t, "SELECT") == "t", t
         assert priv(ro, t, "INSERT") == priv(ro, t, "UPDATE") == "f", t
-    for t in ("requirements", "ai_calls", "requirement_mappings"):
+    for t in ("requirements", "ai_calls", "requirement_mappings", "write_requests"):
         assert priv(app, t, "UPDATE") == "f", t
     for t in ("workflow_proposals", "plugin_proposals"):
         assert priv(app, t, "UPDATE") == "t", t

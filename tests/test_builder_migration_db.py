@@ -24,7 +24,7 @@ R = "00000000-0000-4000-8000-0000000051b1"
 WP = "00000000-0000-4000-8000-0000000051c1"
 PP = "00000000-0000-4000-8000-0000000051d1"
 TABLES = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
-          "requirement_mappings")  # fmt: skip
+          "requirement_mappings", "write_requests")  # fmt: skip
 
 
 def _psql(url: str, sql: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -68,6 +68,9 @@ INSERT INTO builder.ai_calls (owner_user_id, requirement_id, purpose, reason, re
   'request_ai_off');
 INSERT INTO builder.requirement_mappings (requirement_key, workflow_id, workflow_version,
   source_proposal_id) VALUES (repeat('k', 64), 'builder.p4', 1, '{WP}');
+INSERT INTO builder.write_requests (owner_user_id, idempotency_key, action, request_digest,
+  result_kind, result_id) VALUES ('{U}', 'k1', 'create_requirement', repeat('d', 64),
+  'requirement', '{R}');
 """
 
 DIGEST = " || ".join(
@@ -153,7 +156,7 @@ def test_0051_on_an_empty_database_drops_cleanly(scratch: str) -> None:
                   f"'{KEEP}')") == "0"  # fmt: skip
     assert _alembic(scratch, "upgrade", "0051").returncode == 0
     assert _q(pg, "SELECT count(*) FROM information_schema.tables "
-                  "WHERE table_schema = 'builder'") == "5"  # fmt: skip
+                  "WHERE table_schema = 'builder'") == "6"  # fmt: skip
 
 
 # Grants with production-style roles: tests/test_db_roles.py::test_app_role_builder_grants.

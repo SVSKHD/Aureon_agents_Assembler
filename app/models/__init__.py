@@ -21,6 +21,7 @@ from app.models.builder import (
     BuilderRequirement,
     BuilderRequirementMapping,
     BuilderWorkflowProposal,
+    BuilderWriteRequest,
 )
 from app.models.devops import (
     Deployment,
@@ -88,6 +89,7 @@ __all__ = [
     "BuilderRequirement",
     "BuilderRequirementMapping",
     "BuilderWorkflowProposal",
+    "BuilderWriteRequest",
     "Conversation",
     "Deployment",
     "DeploymentStage",
