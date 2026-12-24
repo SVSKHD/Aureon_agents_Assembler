@@ -279,6 +279,8 @@ BEGIN
        OR (OLD.bundle IS NOT NULL AND NEW.bundle IS DISTINCT FROM OLD.bundle)
        OR (OLD.bundle_sha256 IS NOT NULL AND NEW.bundle_sha256 IS DISTINCT FROM OLD.bundle_sha256)
        OR (OLD.provenance IS NOT NULL AND NEW.provenance IS DISTINCT FROM OLD.provenance)
+       OR (OLD.static_report IS NOT NULL
+           AND NEW.static_report IS DISTINCT FROM OLD.static_report)
        OR (OLD.registry_plugin_id IS NOT NULL
            AND (NEW.registry_plugin_id IS DISTINCT FROM OLD.registry_plugin_id
                 OR NEW.registry_version IS DISTINCT FROM OLD.registry_version)) THEN

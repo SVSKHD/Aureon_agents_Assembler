@@ -101,6 +101,12 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     up = _alembic(scratch, "upgrade", "0051")
     assert up.returncode == 0, up.stderr[-3000:]
     _psql(pg, SEED)
+    # A static report is set once: a stored verdict cannot be swapped for another.
+    _psql(pg, f"UPDATE builder.plugin_proposals SET static_report = '{{\"passed\": false}}' "
+              f"WHERE id = '{PP}'")  # fmt: skip
+    bad = _psql(pg, "UPDATE builder.plugin_proposals SET static_report = '{\"passed\": true}' "
+                    f"WHERE id = '{PP}'", check=False)  # fmt: skip
+    assert bad.returncode != 0 and "immutable" in bad.stderr
     before = _digest(pg, "builder")
 
     # Content is immutable; status may change; published ids are set once.

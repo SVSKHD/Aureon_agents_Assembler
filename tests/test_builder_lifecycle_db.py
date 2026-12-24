@@ -779,21 +779,24 @@ async def test_register_refuses_unverified_or_unsafe(ctx: Ctx) -> None:
     with pytest.raises(lifecycle.LifecycleError) as exc:
         await register(ctx, failed)
     assert exc.value.code == "not_static_passed"
-    # A report whose digest does not verify.
+    # A stored report cannot be swapped afterwards (set once, migration 0051 trigger).
     ppid = await make_plugin_proposal(ctx, ctx.users["user"])
-    async with ctx.maker() as db, db.begin():
-        p = await db.get(BuilderPluginProposal, ppid)
-        assert p is not None
-        p.static_report = {**p.static_report, "digest": "0" * 64}
+    with pytest.raises(DBAPIError, match="immutable"):
+        async with ctx.maker() as db, db.begin():
+            p = await db.get(BuilderPluginProposal, ppid)
+            assert p is not None
+            p.static_report = {**p.static_report, "digest": "0" * 64}
+    # A report whose digest does not verify (forged at insert time).
+    files = {"plugin.py": PLUGIN_SRC}
+    sha = validation.build_bundle(gen_manifest(), files, "").sha256
+    ppid = await make_plugin_proposal(
+        ctx, ctx.users["user"], report={**report_for(sha), "digest": "0" * 64}
+    )
     with pytest.raises(lifecycle.LifecycleError) as exc:
         await register(ctx, ppid)
     assert exc.value.code == "static_report_invalid"
     # A report for another bundle.
-    ppid = await make_plugin_proposal(ctx, ctx.users["user"])
-    async with ctx.maker() as db, db.begin():
-        p = await db.get(BuilderPluginProposal, ppid)
-        assert p is not None
-        p.static_report = report_for("1" * 64)
+    ppid = await make_plugin_proposal(ctx, ctx.users["user"], report=report_for("1" * 64))
     with pytest.raises(lifecycle.LifecycleError) as exc:
         await register(ctx, ppid)
     assert exc.value.code == "bundle_mismatch"
