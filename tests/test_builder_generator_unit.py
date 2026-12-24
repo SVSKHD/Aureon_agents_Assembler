@@ -479,3 +479,48 @@ def test_generator_source_never_executes_code():
         if isinstance(node, ast.Import | ast.ImportFrom):
             names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
             assert not any(n.split(".")[0] in ("importlib", "runpy", "subprocess") for n in names)
+
+
+def test_prompt_rules_match_static_validation() -> None:
+    """The generator never invites what static validation refuses (C/D seam)."""
+    from app.builder.static_validation import ALLOWED_MODULES
+
+    assert set(gen.ALLOWED_IMPORTS) <= set(ALLOWED_MODULES)
+
+
+def test_a_well_formed_generated_package_passes_static_validation() -> None:
+    """A package built by the generator from a well-behaved reply passes every static check
+    that runs; workflow_compile and the executable tests stay blocked (no sandbox)."""
+    from app.builder.static_validation import validate_package, verify_report
+
+    tests_py = (
+        TESTS_PY
+        + """
+
+def test_security_missing_key():
+    try:
+        run({}, {})
+    except PluginError as exc:
+        assert exc.code == "invalid_input"
+    else:
+        raise AssertionError("expected PluginError")
+
+
+def test_negative_wrong_type():
+    try:
+        run({"table": 3, "y": 1}, {})
+    except PluginError as exc:
+        assert exc.code == "invalid_input"
+    else:
+        raise AssertionError("expected PluginError")
+"""
+    )
+    s = spec()
+    pkg = gen.build_package(
+        s, {**FILES, "tests/test_plugin.py": tests_py}, provenance(s), settings=settings()
+    )
+    report = validate_package(pkg, s, settings=settings())
+    failed = {c.name: [p.code for p in c.problems] for c in report.checks if c.status == "fail"}
+    assert failed == {} and report.passed and verify_report(report)
+    assert report.executable_tests == "blocked"
+    assert {c.name: c.status for c in report.checks}["workflow_compile"] == "blocked"

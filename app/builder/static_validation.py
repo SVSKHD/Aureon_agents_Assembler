@@ -94,6 +94,7 @@ CAP_MAX_INPUT_BYTES = 5_000_000
 # module free of the compiler's import graph).
 MAX_SCHEMA_DEPTH = 32
 MAX_SCHEMA_NODES = 10_000
+MAX_MAP_PROPERTIES = 1000  # a typed map (rows keyed by column) is bounded
 
 # --- import policy --------------------------------------------------------------------------
 
@@ -823,8 +824,23 @@ def _schema_walk(schema: Any, c: _Collector, label: str) -> None:
             once("schema_remote_ref", "only local $ref")
         t = node.get("type")
         is_object = t == "object" or (isinstance(t, list) and "object" in t) or "properties" in node
-        if is_object and node.get("additionalProperties") is not False:
-            once("schema_not_closed", "every object has additionalProperties: false")
+        extra = node.get("additionalProperties")
+        # Closed: additionalProperties false. A typed map (additionalProperties is a schema,
+        # e.g. table rows keyed by column name) is accepted only with a maxProperties bound
+        # and no declared properties; `true` or an absent value is open and refused.
+        typed_map = (
+            isinstance(extra, dict)
+            and not node.get("properties")
+            and isinstance(node.get("maxProperties"), int)
+            and not isinstance(node.get("maxProperties"), bool)
+            and node["maxProperties"] <= MAX_MAP_PROPERTIES
+        )
+        if is_object and extra is not False and not typed_map:
+            once(
+                "schema_not_closed",
+                "every object has additionalProperties: false (or is a typed map with "
+                f"maxProperties <= {MAX_MAP_PROPERTIES})",
+            )
         for key, v in node.items():
             if key in ("enum", "const", "default", "examples"):
                 continue  # data, not sub-schemas

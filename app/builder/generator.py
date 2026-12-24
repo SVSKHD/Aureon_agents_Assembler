@@ -108,7 +108,7 @@ _CATEGORY_BY_DOMAIN = {
 # enforces the real AST policy).
 ALLOWED_IMPORTS = (
     "collections", "dataclasses", "datetime", "decimal", "enum", "fractions", "functools",
-    "itertools", "json", "math", "operator", "re", "statistics", "string", "typing",
+    "itertools", "json", "math", "re", "statistics", "string", "typing",
     "unicodedata",
 )  # fmt: skip
 _MAX_HINT_BYTES = 16_000
@@ -142,6 +142,7 @@ TABLE_SCHEMA: dict[str, Any] = {
             "maxItems": 200_000,
             "items": {
                 "type": "object",
+                "maxProperties": 500,
                 "additionalProperties": {
                     "type": ["string", "integer", "number", "boolean", "null"],
                     "maxLength": 10_000,
@@ -386,7 +387,9 @@ The plugin contract (plugin.py):
 - Standard library only, and only these modules: {", ".join(ALLOWED_IMPORTS)}.
 - Forbidden: files and paths (open, pathlib, io), network, subprocesses, threads, os, sys,
   importlib, __import__, eval, exec, compile, getattr, setattr, globals, locals, vars,
-  dunder attributes other than __init__ and __name__, pickle, marshal, ctypes, environment
+  operator, hasattr, type() with three arguments, metaclasses, decorators other than
+  @dataclass/@staticmethod/@classmethod, private attributes (`obj._x`) other than on self/cls,
+  dunder attributes other than __init__ and __post_init__, pickle, marshal, ctypes, environment
   variables, secrets or credentials, printing or logging input data, module-level side effects.
   Importing plugin.py must do nothing but define functions, classes and constants.
 - Bound every loop by the input size; no recursion on unbounded input.
@@ -397,6 +400,9 @@ The tests (tests/test_plugin.py):
 - Include unit tests for every positive example, negative tests for every negative example,
   and security tests: an unexpected key, a missing required key, a wrong type, an oversized
   input (raises {ERROR_CLASS}, never hangs), and that the output has no undeclared keys.
+- At least three test functions; name negative tests test_negative_* or test_invalid_*, and
+  security tests test_security_* (the names are checked). Import only plugin and the modules
+  allowed above (or unittest).
 
 README.md: what the plugin does, its input and output, its error codes. No links.
 

@@ -529,6 +529,43 @@ def test_nested_schema_not_closed():
     assert_fails(run(make_package(spec=spec), spec), "schemas", "schema_not_closed")
 
 
+def _with_map(value: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {"text": {"type": "string"}, "meta": value},
+        "required": ["text"],
+        "additionalProperties": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"type": "object", "additionalProperties": {"type": "string"}},  # unbounded map
+        {"type": "object", "maxProperties": 10**6, "additionalProperties": {"type": "string"}},
+        {"type": "object", "maxProperties": 5, "additionalProperties": True},
+        {
+            "type": "object",
+            "maxProperties": 5,
+            "properties": {"a": {"type": "string"}},
+            "additionalProperties": {"type": "string"},
+        },
+    ],
+)
+def test_open_or_unbounded_maps_are_refused(meta):
+    spec = _spec_with(input_schema=_with_map(meta))
+    assert_fails(run(make_package(spec=spec), spec), "schemas", "schema_not_closed")
+
+
+def test_a_bounded_typed_map_is_accepted():
+    """Table rows are maps keyed by column name: a typed, bounded map is not 'open'."""
+    meta = {"type": "object", "maxProperties": 50, "additionalProperties": {"type": "string"}}
+    spec = _spec_with(input_schema=_with_map(meta))
+    report = run(make_package(spec=spec), spec)
+    schemas = next(c for c in report.checks if c.name == "schemas")
+    assert "schema_not_closed" not in [p.code for p in schemas.problems]
+
+
 def test_re2_incompatible_pattern():
     schema = {
         "type": "object",
