@@ -172,8 +172,11 @@ Migration **0051** (`down_revision` 0050):
   * no DELETE or TRUNCATE (a user's rows go by `ON DELETE CASCADE`);
   * read-only role: SELECT.
 * **Rollback keep.** A downgrade with data moves the tables and their trigger function into
-  `aureon_rollback_kept`; the next upgrade restores them byte for byte (md5-tested). A downgrade
-  with no data drops cleanly. This is the Phase 3 rollback protection, kept.
+  `aureon_rollback_kept`; the next upgrade restores them byte for byte (md5-tested). The 7
+  foreign keys that leave `builder` are recorded and dropped on keep and re-added on restore:
+  kept data pins nothing, so a further downgrade (down to base) still works. The full
+  regression caught a first version that kept the keys. A downgrade with no data drops
+  cleanly. This is the Phase 3 rollback protection, kept.
 * **Checksums.** No deployed plugin checksum or closure is rewritten: `closure --check` passes
   and the catalogue lock is unchanged.
 

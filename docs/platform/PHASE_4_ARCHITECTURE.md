@@ -88,7 +88,9 @@ of every builder write: same key + same body = replay of the stored result; anot
   `ai_calls_link_once` lets go NULL → proposal once); `SELECT, INSERT, UPDATE` on proposals; never DELETE or TRUNCATE (a user's rows go
   with the user through `ON DELETE CASCADE`); read-only role `SELECT`.
 - Rollback: a downgrade with rows moves the six tables and the trigger function into
-  `aureon_rollback_kept` as `builder_*`; the next upgrade moves them back unchanged.
+  `aureon_rollback_kept` as `builder_*`. The keys that leave `builder` are recorded and
+  dropped, so kept data pins nothing outside the keep (Phase 3 convention). The next upgrade
+  moves the tables back unchanged and re-adds the keys.
 
 ### 1.5 API (`/api/v1/builder`, UI module `builder`)
 

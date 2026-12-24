@@ -85,9 +85,15 @@ for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^aureon-.*:
   Phase 3 runbook does, or revert the merge commit on `main` (the poller redeploys).
 - Database: `alembic downgrade 0050` (as the migrator). With builder rows it moves the six tables
   and the trigger function into `aureon_rollback_kept` (as `builder_*`, PUBLIC revoked) instead
-  of dropping them, removes only the two policies it inserted, and keeps the budget CHECK `NOT
-  VALID` while builder `ai.usage` rows exist. Re-upgrading to 0051 restores the same rows
-  (md5-identical in `tests/test_builder_migration_db.py`).
+  of dropping them, removes only the policy it inserted (`builder.workflow`), and keeps the
+  budget CHECK `NOT VALID` while builder `ai.usage` rows exist.
+  * The 7 foreign keys that leave `builder` (to `core.users`, `orch.workflows` and `ai.usage`)
+    are recorded in `aureon_rollback_kept.builder_external_fks` and dropped. So kept data pins
+    nothing, and a further downgrade still works.
+  * Re-upgrading to 0051 restores the same rows (md5-identical in
+    `tests/test_builder_migration_db.py`) and re-adds those keys, validated.
+  * If referenced rows were deleted in between, a key comes back `NOT VALID` (it holds for new
+    rows) and the upgrade logs a warning.
 - Do not delete production images, volumes, backups or rollback artifacts.
 
 ## 6. Not part of this deployment
