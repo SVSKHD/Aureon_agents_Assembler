@@ -48,7 +48,7 @@ Companion documents (all in `docs/platform/`):
 | `49a2b4b` | Docs: the rollback keep and its external foreign keys. **Code head; the final full regression ran here.** |
 | (this commit) | Docs: test report, acceptance matrix |
 
-Size: 44 files, +16.9k lines (app 20 files +9.95k; tests 17 files +5.88k; the rest docs,
+Size: 49 files, +17.6k lines (app 20 files +9.95k; tests 17 files +5.89k; the rest docs,
 migration and roles).
 
 ### Frontend `feat/phase4-agent-builder`
