@@ -163,7 +163,7 @@ DECLARE
   -- `audit` is handled separately below (append-only by default).
   dml_schemas text[] := ARRAY['core', 'ai', 'agents', 'trading', 'dhan', 'mt5', 'github', 'devops',
                               'aureon', 'spasta', 'orch', 'music', 'plugins', 'fitness',
-                              'places'];
+                              'places', 'builder'];
 BEGIN
   FOREACH s IN ARRAY dml_schemas || ARRAY['audit'] LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s);
@@ -241,6 +241,31 @@ BEGIN
     mig, app);
   IF to_regclass('plugins.executions') IS NOT NULL THEN
     EXECUTE format('GRANT DELETE ON plugins.executions TO %I', app);
+  END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------
+-- 4c. builder (Phase 4): the app never deletes builder rows (a user's rows go with the user
+--     through ON DELETE CASCADE, which runs as the table owner). Requirements, AI call records
+--     and requirement mappings are append-only; proposals may change status only (a trigger
+--     refuses content changes). Same grants as migration 0051.
+-- ---------------------------------------------------------------------------------------
+DO $$
+DECLARE
+  app text := current_setting('aureon.app_role');
+  mig text := current_setting('aureon.migrator_role');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'builder') THEN
+    RETURN;
+  END IF;
+  EXECUTE format('REVOKE DELETE ON ALL TABLES IN SCHEMA builder FROM %I', app);
+  EXECUTE format(
+    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA builder REVOKE DELETE ON TABLES FROM %I',
+    mig, app);
+  IF to_regclass('builder.requirements') IS NOT NULL THEN
+    EXECUTE format('REVOKE UPDATE ON builder.requirements, builder.ai_calls, '
+                   'builder.requirement_mappings FROM %I', app);
   END IF;
 END
 $$;
