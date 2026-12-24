@@ -31,7 +31,10 @@ explicit user choice (`ai_mode=allowed`) plus every AI gate can turn that into a
 1. **Requirement mappings** (`builder.requirement_mappings`, written when a builder workflow is
    published): a hit scores 1.0 and wins over every pattern. This is how an AI-designed workflow
    is reused afterwards at zero tokens (tested over HTTP: the second identical requirement
-   resolves `via=mapping` and `mode=ai` is refused with `ai_not_needed`).
+   resolves `via=mapping` and `mode=ai` is refused with `ai_not_needed`). A mapping counts only
+   for the owner of the proposal it was published from (security review F6): another user's
+   approved requirement is never their default answer, and a mapping whose proposal is gone
+   counts for nobody.
 2. **Known patterns** (4): product comparison, flight comparison, trading research, daily
    candles, each pointing to existing demo workflows. A workflow is proposed only if its pinned
    plugins cover every need in the text, so Demo B (Excel and a chart) composes instead of wrongly

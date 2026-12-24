@@ -75,14 +75,17 @@ Schema `builder` (app/models/builder.py): `requirements`, `workflow_proposals`,
 `plugin_proposals`, `ai_calls`, `requirement_mappings`, `write_requests` (the Idempotency-Key
 of every builder write: same key + same body = replay of the stored result; another body = 409).
 
-- Ownership: `owner_user_id` on every row except `requirement_mappings` (which maps to published,
-  global workflow versions).
+- Ownership: `owner_user_id` on every row except `requirement_mappings`, which is scoped through
+  its `source_proposal_id` (the resolver joins the proposal and uses only the caller's own
+  mappings). Published workflows are shared catalogue rows with neutral ids
+  (`builder.wf_<12 hex of the proposal id>`) and a neutral composed title.
 - Immutability: trigger `builder.forbid_proposal_content_change` refuses content changes to
   proposals; generated files, manifest, bundle, provenance and the static report can be set
   once (NULL → value). Edits and regenerations create a new revision row.
 - Grants (migration 0051 and `deploy/sql/roles.sql` §4c, `builder` in the DML schemas): app
   role `SELECT, INSERT` on requirements, ai_calls, requirement_mappings, write_requests
-  (append-only); `SELECT, INSERT, UPDATE` on proposals; never DELETE or TRUNCATE (a user's rows go
+  (append-only; the one exception is `UPDATE (workflow_proposal_id)` on ai_calls, which trigger
+  `ai_calls_link_once` lets go NULL → proposal once); `SELECT, INSERT, UPDATE` on proposals; never DELETE or TRUNCATE (a user's rows go
   with the user through `ON DELETE CASCADE`); read-only role `SELECT`.
 - Rollback: a downgrade with rows moves the six tables and the trigger function into
   `aureon_rollback_kept` as `builder_*`; the next upgrade moves them back unchanged.
