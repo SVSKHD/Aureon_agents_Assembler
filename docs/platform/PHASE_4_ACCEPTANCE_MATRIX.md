@@ -21,13 +21,13 @@ Evidence marks: **L** = local test (pass); **M** = with a mock AI provider; **S*
 | 8 | AI usage is fully attributable | ✅ (mock) | L+M: `builder.ai_calls` per attempt (blocked, invalid, ok) with provider, models, purpose, ids, reason, tokens, cost or unknown, duration, attempt; linked to proposals (the F1 fix works under the app role); creation vs execution kept apart | ✅ | n/a |
 | 9 | Duplicate capability generation is prevented | ✅ | L: the spec sha returns the existing spec; F4 fixed (a registered draft no longer blocks others); duplicate designs reused at 0 tokens; requirement mappings (owner-scoped) | ✅ | n/a |
 | 10 | Astra provides a functional builder workspace | ✅ (no new tab) | L: 538 frontend tests (`node:22`), `vue-tsc`, build; live real-API browser check on desktop and mobile; keyboard tabs. Gaps: no screen-reader pass; the deep-link Escape quirk is shared with runtime. | ✅ after the frontend merge (dev02) with the backend | n/a |
-| 11 | Existing Phase 1–3 functionality remains operational | ACCEPT-11 | L: full backend regression (TEST_REPORT §2); OpenAPI change additive; `closure --check` passes; frozen `app/aureon` untouched; budgets unchanged except the new `builder` budget (default $0) | ACCEPT-11-DEP | n/a |
+| 11 | Existing Phase 1–3 functionality remains operational | ✅ | L: full backend regression at `49a2b4b`: **3,863 passed, 0 failed, 120 environmental skips** (TEST_REPORT §2). Two Phase 4 regressions found by the suite (a `plugin.version` policy change; a rollback-keep FK) were fixed. Frontend 538/538; OpenAPI change additive; `closure --check` passes; frozen `app/aureon` untouched; budgets unchanged except the new `builder` budget (default $0) | ✅ (subject to the production runbook validation) | n/a |
 | 12 | Untrusted execution remains disabled until approved isolation is validated | ✅ | S: no execution path in `app/builder`; the sandbox launcher and untrusted execution stay disabled (Phase 3 settings unchanged); gVisor not installed (not attempted) | ✅ | ❌ by design until B-1/B-2 |
 
 ## Summary
 
 | Level | Verdict |
 |---|---|
-| **Implementation complete** | SUMMARY-IMPL |
+| **Implementation complete** | **Yes.** All 12 criteria are met locally. Criterion 3 rests on a mock provider (the real provider is unverified) and criterion 10 has documented UI gaps (no screen-reader pass; editor gaps). |
 | **Deployment-ready** | **Conditionally, as a dark launch** (flags off, AI off, budget $0), after the owner's approval, a full-dump backup, migration 0051 plus a `roles.sql` re-apply, and the runbook validation steps (production approval flow, cross-user 404s). Not ready for real AI. |
 | **Generated-plugin activation-ready** | **No.** It needs gVisor installed and validated (B-1, B-2), executable tests of generated packages in the sandbox, a production approval-flow validation (B-8), and the Phase 3 `scan_source` cookie gap closed (H-3). |

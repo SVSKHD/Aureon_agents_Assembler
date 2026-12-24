@@ -42,6 +42,11 @@ Companion documents (all in `docs/platform/`):
 | `684448f` | Merge workstream H, independent security review tests (`p4/audit` `8cdd4c9`) |
 | `b0e220a` | Fixes for security findings F1–F6 |
 | `3f53699` | Docs: mapping scope, neutral ids, the `ai_calls` link column |
+| `19e99ba`, `e137153` | Docs: security report, implementation report, Phase 5 handover |
+| `246be00` | 0051 leaves the `plugin.version` policy as Phase 3 has it (a regression found by the full suite) |
+| `654b883` | The 0051 rollback keep pins nothing outside the keep (a regression found by the full suite) |
+| `49a2b4b` | Docs: the rollback keep and its external foreign keys. **Code head; the final full regression ran here.** |
+| (this commit) | Docs: test report, acceptance matrix |
 
 Size: 44 files, +16.9k lines (app 20 files +9.95k; tests 17 files +5.88k; the rest docs,
 migration and roles).
