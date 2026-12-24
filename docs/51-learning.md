@@ -15,5 +15,13 @@ status and plan: `app/docs/learning/TRACKING.md`.
 - Every row is the user's own (404 across accounts); writes are idempotent by `client_id`;
   export and delete-all are audited with counts only. Downgrade of 0051 refuses while rows exist.
 - Tests: `tests/test_learning_unit.py`, `tests/test_learning_db.py` (`make test-db`).
-- Not yet: the mentor (AI gateway, budget `learning`, `ai_invocations` rows), server-side code
-  execution through the sandbox launcher (never in the API process).
+- The mentor: `app/api/v1/learning_ai.py` (`POST /api/v1/learning/mentor`, SSE; `GET /ai/status`,
+  `GET /ai/invocations`), prompt `app/learning/mentor.py` (pure). Through the Claude gateway as
+  agent `learning:mentor`, budget `learning`. Gates before any call: exam mode (409), server switch,
+  the person's AI switch (403), admin pause of agent `learning` or `claude`, configured, model, rate
+  limit. Closing the stream cancels the call. Each call is an `ai_invocations` row (no content).
+- Settings (`app/learning/settings.py`, kept out of core config because of the plugin closure):
+  `LEARNING_AI_ENABLED` (false), `LEARNING_AI_BUDGET_USD` (0 = refused), `LEARNING_AI_MODEL` (empty =
+  the fast model), `LEARNING_AI_REQUESTS_PER_MINUTE` (12), `LEARNING_MENTOR_MAX_TOKENS` (900).
+- Tests: also `tests/test_learning_ai_db.py` (scripted fake Claude, no network).
+- Not yet: server-side code execution through the sandbox launcher (never in the API process).

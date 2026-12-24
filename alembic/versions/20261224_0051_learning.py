@@ -96,6 +96,9 @@ def upgrade() -> None:
         sa.Column("cost_usd", sa.Numeric(precision=10, scale=6), nullable=True),
         sa.Column("duration_ms", sa.Integer(), nullable=True),
         sa.Column("outcome", sa.String(length=16), nullable=False),
+        sa.Column("error", sa.String(length=40), nullable=True),
+        sa.Column("mode", sa.String(length=8), nullable=True),
+        sa.Column("usage_id", sa.BigInteger(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

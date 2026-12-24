@@ -188,3 +188,70 @@ def test_ease_is_bounded():
     for _ in range(10):
         c = srs.review(c, "easy", DAY)
     assert c.ease == srs.EASE_MAX
+
+
+# --- the mentor's prompt (app/learning/mentor.py) -------------------------------------------
+
+from app.learning import mentor as mt  # noqa: E402
+
+
+def test_exam_mode_never_builds_a_prompt():
+    import pytest
+
+    with pytest.raises(ValueError):
+        mt.system_prompt("exam", "en", mt.Context(), mt.Known())
+
+
+def test_practice_mode_forbids_full_solutions_and_carries_the_hint_level():
+    p = mt.system_prompt("practice", "en", mt.Context(), mt.Known(), hint_level=7)
+    assert "Never write the full solution" in p and "Hint level requested: 3." in p
+
+
+def test_telugu_keeps_code_in_english_and_learner_facts_are_measured():
+    k = mt.Known(
+        level="practising", skills={"recall": 0.8, "debugging": None}, mistakes=["fix bug fail"]
+    )
+    p = mt.system_prompt("mentor", "te", mt.Context(code="x"), k)
+    assert "Telugu" in p and "Keep code" in p
+    assert "Level on this concept: practising." in p and "recall 80%" in p and "debugging" not in p
+    assert "Recent mistakes on this concept: fix bug fail." in p
+    assert "[[line:N]]" in p and "[[part:" not in p
+
+
+def test_workspace_numbers_code_and_history_alternates():
+    ctx = mt.Context(
+        concept="javascript.arrays.map",
+        code="a\nb",
+        language="javascript",
+        selected_lines="2",
+        test_failures=["t1"],
+        parts=["stack"],
+    )
+    msgs = mt.messages(
+        [
+            mt.Turn("assistant", "hi"),
+            mt.Turn("user", "q1"),
+            mt.Turn("user", "q1b"),
+            mt.Turn("assistant", "a1"),
+        ],
+        "why?",
+        ctx,
+    )
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    assert msgs[0]["content"] == "q1\n\nq1b"
+    last = msgs[-1]["content"]
+    assert (
+        "<workspace>" in last
+        and "  1 a\n  2 b" in last
+        and "Selected lines: 2" in last
+        and "- t1" in last
+    )
+    assert last.endswith("why?")
+    assert mt.messages([], "plain", mt.Context()) == [{"role": "user", "content": "plain"}]
+
+
+def test_markers():
+    assert mt.markers("see [[lines:3-5]] and [[part:call-stack]] [[bad:x]]") == [
+        ("lines", "3-5"),
+        ("part", "call-stack"),
+    ]

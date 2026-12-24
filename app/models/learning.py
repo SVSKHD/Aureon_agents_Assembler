@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -205,4 +206,7 @@ class LearningAiInvocation(Base):
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     outcome: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(String(40))
+    mode: Mapped[str | None] = mapped_column(String(8))
+    usage_id: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = _ts()
