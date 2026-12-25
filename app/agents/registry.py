@@ -49,6 +49,9 @@ FITNESS = AgentSpec("fitness", "Fitness agent", "llm")
 # The Trip Assistant of Places to Visit (docs/50-places.md): heartbeat from the API process; an
 # admin pause stops every model call (503 ai_unavailable). Python-only actions keep working.
 PLACES = AgentSpec("places", "Trip Assistant", "llm")
+# The Learning mentor (docs/51-learning.md): heartbeat from the API process; an admin pause
+# stops every mentor call (503 ai_paused). Scores and schedules never use it.
+LEARNING = AgentSpec("learning", "Learning mentor", "llm")
 
 
 def effective_state(agent: Agent, stale_after: float, now: datetime | None = None) -> str:

@@ -96,6 +96,10 @@ def _agent_cap(settings: Settings, budget: str) -> Decimal:
         from app.places.settings import places_settings
 
         return places_settings().PLACES_AI_BUDGET_USD
+    if budget == "learning":
+        from app.learning.settings import learning_settings
+
+        return learning_settings().LEARNING_AI_BUDGET_USD
     if budget == "builder":
         from app.builder.settings import builder_settings
 

@@ -10,7 +10,7 @@ what is still blocked, and the open items Phase 4 carries forward.
 | Backend branch | `feat/phase4-agent-builder` (see IMPLEMENTATION_REPORT §1 for commits); **not merged** |
 | Frontend branch | `feat/phase4-agent-builder` (`2f677d0`, `bdc8818`, `f000054`); **not merged** |
 | Production | `main` `c9c6beb`, `dev02` `5135878`, migration head **0050**. Phase 4 is not deployed. |
-| Migration ready | 0051 (`builder` schema). Needs a re-apply of `roles.sql` after it runs. |
+| Migration ready | 0052 (`builder` schema). Needs a re-apply of `roles.sql` after it runs. |
 | Flags | `BUILDER_ENABLED=false` and `BUILDER_AI_ENABLED=false` by default; builder budget $0 |
 | Real AI calls in Phase 4 | 0 |
 | Generated code executed | Never |
@@ -46,7 +46,7 @@ what is still blocked, and the open items Phase 4 carries forward.
 | B-4 | **coding-worker → Redis** (`private-ai` network only) | `app_settings_report_failed` every 5 minutes | Network attach (owner) |
 | B-5 | **TD-07 server CI gate** | Needs sudo | Owner |
 | B-6 | **Retention windows** | `RETENTION_CLEANUP_ENABLED` stays off until `PLUGINS_EXECUTION_RETENTION_DAYS` / `ORCH_TASK_RETENTION_DAYS` are confirmed. The builder tables have no retention yet. | Owner decision; then add builder retention |
-| B-7 | **Backups leave out new schemas** | `scripts/ops/lib.sh` `OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta)`: the scheduled `backup.sh` leaves out `orch`, `plugins`, `places` and (after 0051) `builder`. Verified on `c9c6beb`. Pre-deploy backups have been full dumps. | Add the schemas (a reviewed change to `lib.sh`); until then take full dumps before every deploy |
+| B-7 | **Backups leave out new schemas** | `scripts/ops/lib.sh` `OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta)`: the scheduled `backup.sh` leaves out `orch`, `plugins`, `places` and (after 0052) `builder`. Verified on `c9c6beb`. Pre-deploy backups have been full dumps. | Add the schemas (a reviewed change to `lib.sh`); until then take full dumps before every deploy |
 | B-8 | **Production approval-flow validation** | The `builder.workflow` approvals are tested locally only (another person, password re-entered). Production needs a **second approver account**: the requester cannot approve. Before generated-plugin activation, decide a stricter `plugin.version` policy (today the `*` fallback allows self-approval). | First enabled step of the dark launch (runbook) |
 | B-9 | **Cross-user artifact retrieval** over the production API | Ownership is tested locally over HTTP (404s, H), not in production | Runbook validation step |
 | B-10 | **Keyboard and screen-reader pass** (runtime F-3, now also the builder) | Keyboard checked locally (tabs: arrows, Home, End; Tab into the panel; Ctrl+Enter submits; Escape closes when opened from the menu). No screen-reader pass done. | Phase 6 (as decided for F-3), or earlier if the owner wants it |

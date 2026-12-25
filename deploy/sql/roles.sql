@@ -163,7 +163,7 @@ DECLARE
   -- `audit` is handled separately below (append-only by default).
   dml_schemas text[] := ARRAY['core', 'ai', 'agents', 'trading', 'dhan', 'mt5', 'github', 'devops',
                               'aureon', 'spasta', 'orch', 'music', 'plugins', 'fitness',
-                              'places', 'builder'];
+                              'places', 'learning', 'builder'];
 BEGIN
   FOREACH s IN ARRAY dml_schemas || ARRAY['audit'] LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s);
@@ -249,7 +249,7 @@ $$;
 -- 4c. builder (Phase 4): the app never deletes builder rows (a user's rows go with the user
 --     through ON DELETE CASCADE, which runs as the table owner). Requirements, AI call records
 --     and requirement mappings are append-only; proposals may change status only (a trigger
---     refuses content changes). Same grants as migration 0051.
+--     refuses content changes). Same grants as migration 0052.
 -- ---------------------------------------------------------------------------------------
 DO $$
 DECLARE

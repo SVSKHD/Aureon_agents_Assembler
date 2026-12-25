@@ -52,6 +52,12 @@ from app.models.github import (
     GitHubWorkflowRun,
 )
 from app.models.imaging import GeneratedAsset, ImageJob
+from app.models.learning import (
+    LearningAiInvocation,
+    LearningCard,
+    LearningEvidence,
+    LearningPreferences,
+)
 from app.models.model_calls import ModelCall
 from app.models.music import (
     MusicApiKey,
@@ -113,6 +119,10 @@ __all__ = [
     "GitHubWorkflowRun",
     "ImageJob",
     "Incident",
+    "LearningAiInvocation",
+    "LearningCard",
+    "LearningEvidence",
+    "LearningPreferences",
     "Message",
     "ModelCall",
     "ModelInventory",

@@ -1,4 +1,4 @@
-# Phase 4: Deployment runbook (NOT executed)
+# Phase 4: Deployment runbook
 
 Nothing in this runbook has been run against production. Phase 4 deployment needs the owner's
 separate, explicit approval (merging into `main` / `dev02` *is* a production deploy: the
@@ -8,7 +8,7 @@ auto-deploy poller checks every minute; log `/mnt/spasta-data/logs/deploy.log`).
 
 | Component | Change | Default after deploy |
 |---|---|---|
-| Migration **0051** | schema `builder` (6 tables, 1 trigger function, 3 triggers), `ai.usage` budget CHECK + `builder`, 1 approval policy (`builder.workflow`: second person, re-auth, risk high; inserted only when absent). **A second approver account is needed**: the requester cannot approve their own builder workflow. | — |
+| Migration **0052** | schema `builder` (6 tables, 1 trigger function, 3 triggers), `ai.usage` budget CHECK + `builder`, 1 approval policy (`builder.workflow`: second person, re-auth, risk high; inserted only when absent). **A second approver account is needed**: the requester cannot approve their own builder workflow. | — |
 | API | `/api/v1/builder/*` (14 routes), UI module `builder` | `BUILDER_ENABLED=false` → every route but `/status` answers 503 `builder_disabled` |
 | AI | builder budget `builder` | `BUILDER_AI_ENABLED=false`, `BUILDER_AI_BUDGET_USD=0` → no model call possible |
 | Roles | `deploy/sql/roles.sql`: `builder` in the DML schemas + §4c (no DELETE; append-only tables) | must be re-applied after the migration |
@@ -26,7 +26,7 @@ and no model can be called.
 3. `python -m app.plugins.closure --check` exit 0 on the release head.
 4. Production health OK (`curl -fsS http://127.0.0.1:8000/api/health`) and no unfinished graph
    run that a rollback would need to wait for.
-5. Places/Phase 3 rollback protections unchanged (0051 does not touch earlier migrations).
+5. Places/Phase 3 rollback protections unchanged (0052 does not touch earlier migrations; it follows Learning Studio 0051).
 
 ## 2. Backups (before merging)
 
@@ -52,7 +52,7 @@ for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^aureon-.*:
 
 ## 3. Stages
 
-1. Merge the backend PR into `main` (owner). The poller deploys: `migrate` (0051) runs before the
+1. Merge the backend PR into `main` (owner). The poller deploys: `migrate` (0052) runs before the
    API starts. Watch `deploy.log` for `backend OK <sha>`.
 2. Re-apply roles: `scripts/ops/apply-db-roles.sh` (no passwords = keep them). Verify:
    `has_table_privilege('aureon_app','builder.requirements','DELETE')` is false and
@@ -83,14 +83,14 @@ for i in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^aureon-.*:
 
 - Code: re-tag `:rollback-phase4` images to `:latest` and restart the stack the same way the
   Phase 3 runbook does, or revert the merge commit on `main` (the poller redeploys).
-- Database: `alembic downgrade 0050` (as the migrator). With builder rows it moves the six tables
+- Database: `alembic downgrade 0051` (as the migrator; 0051 is Learning Studio, which stays). With builder rows it moves the six tables
   and the trigger function into `aureon_rollback_kept` (as `builder_*`, PUBLIC revoked) instead
   of dropping them, removes only the policy it inserted (`builder.workflow`), and keeps the
   budget CHECK `NOT VALID` while builder `ai.usage` rows exist.
   * The 7 foreign keys that leave `builder` (to `core.users`, `orch.workflows` and `ai.usage`)
     are recorded in `aureon_rollback_kept.builder_external_fks` and dropped. So kept data pins
     nothing, and a further downgrade still works.
-  * Re-upgrading to 0051 restores the same rows (md5-identical in
+  * Re-upgrading to 0052 restores the same rows (md5-identical in
     `tests/test_builder_migration_db.py`) and re-adds those keys, validated.
   * If referenced rows were deleted in between, a key comes back `NOT VALID` (it holds for new
     rows) and the upgrade logs a warning.

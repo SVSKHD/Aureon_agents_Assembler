@@ -1,6 +1,6 @@
 """Workstream H (adversarial audit): the builder under the production database roles.
 
-deploy/sql/roles.sql and migration 0051 give the app role SELECT, INSERT only on
+deploy/sql/roles.sql and migration 0052 give the app role SELECT, INSERT only on
 builder.ai_calls (no UPDATE). `service._design` links the design's ai_calls rows to the
 proposal they produced with an UPDATE (`call.workflow_proposal_id = row.id`). This test runs
 the real app as the app role (tests/test_db_roles.py cluster) with the real BuilderAi and

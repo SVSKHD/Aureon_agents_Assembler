@@ -1,15 +1,17 @@
 """Phase 4 Dynamic Agent Builder: schema `builder`, budget `builder`, approval policies.
 
-Revision ID: 0051
-Revises: 0050
+Revision ID: 0052
+Revises: 0051 (Learning Studio)
 
 - builder.requirements, workflow_proposals, plugin_proposals, ai_calls, requirement_mappings,
   write_requests (the Idempotency-Key of every builder write)
   (app/models/builder.py). Proposal content is immutable (triggers); revisions are new rows.
 - ai.usage budget CHECK gains 'builder'.
-- audit.approval_policies: `builder.workflow` and `plugin.version` require an approver other
-  than the requester (allow_self_approval=false), re-auth, risk high. Inserted only when no
-  policy for that kind exists; downgrade removes only the rows this revision inserted.
+- audit.approval_policies: `builder.workflow` requires an approver other than the requester
+  (allow_self_approval=false), re-auth, risk high. Inserted only when no policy for that kind
+  exists; downgrade removes only the row this revision inserted. `plugin.version` keeps its
+  Phase 3 policy.
+- Renumbered from 0051 to 0052 when Learning Studio took 0051 on main (never deployed as 0051).
 
 Rollback keeps data (Phase 3 F-2 pattern): a downgrade with builder rows moves the tables into
 the private schema `aureon_rollback_kept` (as builder_<table>), and the next upgrade moves them
@@ -24,8 +26,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0051"
-down_revision: str | None = "0050"
+revision: str = "0052"
+down_revision: str | None = "0051"
 branch_labels = None
 depends_on = None
 
@@ -33,14 +35,17 @@ LOG = logging.getLogger("alembic.runtime.migration")
 S = "builder"
 KEEP = "aureon_rollback_kept"
 CK = "ck_usage_budget"
-OLD_BUDGETS = "budget IN ('investments','business','chat','reserve','kratos','fitness','places')"
+OLD_BUDGETS = (
+    "budget IN ('investments','business','chat','reserve','kratos','fitness','places','learning')"
+)
 NEW_BUDGETS = (
-    "budget IN ('investments','business','chat','reserve','kratos','fitness','places','builder')"
+    "budget IN ('investments','business','chat','reserve','kratos','fitness','places','learning',"
+    "'builder')"
 )
 # Parents first (create order); reversed for drop.
 TABLES = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
           "requirement_mappings", "write_requests")  # fmt: skip
-POLICY_MARK = "phase4:0051"
+POLICY_MARK = "phase4:0052"
 # Only the new kind. `plugin.version` keeps the policy it resolves to today (Phase 3 behaviour is
 # unchanged); a stricter policy for generated plugins is an owner decision before activation.
 POLICIES = (

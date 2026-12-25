@@ -55,7 +55,7 @@ sentinel and raise `SystemExit` on import: no sentinel appears and `sys.modules`
   usage ids, tokens, cost or unknown, attempts, time). Paths, sizes, lines, NUL bytes and
   surrogates are checked. The bundle is built with `validation.build_bundle` and must round-trip
   byte for byte.
-- Generated content is set once (0051 trigger); a retry is a new revision of the same spec.
+- Generated content is set once (0052 trigger); a retry is a new revision of the same spec.
 
 ## 3. Static validation (deterministic, never executes)
 
@@ -95,7 +95,7 @@ PHASE_4_SECURITY_REPORT.md).
 
 The stage shown is **derived** (`lifecycle.plugin_stage`) from the proposal and the registry row,
 never trusted from the stored column. `plugin.version` approvals follow the policy Phase 3
-already resolves (the `*` fallback: re-auth, self-approval allowed). 0051 does not change it, so
+already resolves (the `*` fallback: re-auth, self-approval allowed). 0052 does not change it, so
 Phase 3 imports behave as before. Before any activation of generated plugins, the owner should add
 a stricter `plugin.version` (or `gen.*`-target) policy that requires a second person.
 

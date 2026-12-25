@@ -16,7 +16,7 @@ worker, and executable testing and activation stay blocked until approved gVisor
 | Migration head | 0049 | **0050** (`places`) |
 | Plugins | 45 active, 9 draft | **53 active** (45 + 8 `places.*` built-ins), 9 draft. `closure --check` exit 0. All 45 released lock entries byte-identical to 29113ef; 8 added. |
 
-So the Places checksum conflict was resolved before merge, and Phase 4 starts at migration 0051.
+So the Places checksum conflict was resolved before merge, and Phase 4 started at migration 0051; it was renumbered 0052 when Learning Studio (PR #95) took 0051 on `main` first.
 Development branches: backend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/aureon-phase4`),
 frontend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/astra-phase4`).
 
@@ -57,7 +57,7 @@ frontend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/astra-phase4`
 |---|---|---|
 | `app/builder/settings.py` | shared | `BUILDER_ENABLED`, `BUILDER_AI_ENABLED`, budget, limits (own settings module: `app/core/config.py` is in a plugin closure) |
 | `app/builder/contracts.py` | shared | all cross-workstream shapes (Resolution, CompileReport, CapabilitySpec, PluginPackage, StaticReport, stages) |
-| `app/models/builder.py` + migration **0051** | shared | schema `builder` |
+| `app/models/builder.py` + migration **0052** | shared | schema `builder` |
 | `app/builder/vocabulary.py` | A | requirement vocabulary: phrases → capability tags, known patterns → workflows, known gaps |
 | `app/builder/resolver.py` | A | deterministic resolution (no AI, ever) |
 | `app/builder/composer.py` | B | deterministic recipes → v2 definitions; `validate_definition` (dry-run compile + blocked steps); user edits |
@@ -69,7 +69,7 @@ frontend `feat/phase4-agent-builder` (worktree `/home/svskhd8/work/astra-phase4`
 | `app/builder/service.py`, `app/api/v1/builder.py`, `app/schemas/builder.py` | integration | ownership-scoped API |
 | Astra `src/features/builder/*`, `src/services/builder.ts` | G | Agent Builder workspace |
 
-### 1.4 Database (migration 0051)
+### 1.4 Database (migration 0052)
 
 Schema `builder` (app/models/builder.py): `requirements`, `workflow_proposals`,
 `plugin_proposals`, `ai_calls`, `requirement_mappings`, `write_requests` (the Idempotency-Key
@@ -82,7 +82,7 @@ of every builder write: same key + same body = replay of the stored result; anot
 - Immutability: trigger `builder.forbid_proposal_content_change` refuses content changes to
   proposals; generated files, manifest, bundle, provenance and the static report can be set
   once (NULL → value). Edits and regenerations create a new revision row.
-- Grants (migration 0051 and `deploy/sql/roles.sql` §4c, `builder` in the DML schemas): app
+- Grants (migration 0052 and `deploy/sql/roles.sql` §4c, `builder` in the DML schemas): app
   role `SELECT, INSERT` on requirements, ai_calls, requirement_mappings, write_requests
   (append-only; the one exception is `UPDATE (workflow_proposal_id)` on ai_calls, which trigger
   `ai_calls_link_once` lets go NULL → proposal once); `SELECT, INSERT, UPDATE` on proposals; never DELETE or TRUNCATE (a user's rows go
@@ -140,7 +140,7 @@ Runs use the existing execution API.
 ### 1.7 Workstream dependencies
 
 ```
-contracts (settings, contracts.py, models, 0051)
+contracts (settings, contracts.py, models, 0052)
   ├─ A resolver ───────┐
   ├─ F ai ─────────────┼─ B composer/designer ─┐
   ├─ D static ── C generator ──────────────────┼─ integration (service, API, OpenAPI) ─ G Astra

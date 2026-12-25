@@ -1,6 +1,6 @@
-"""Migration 0051 (Phase 4 builder schema): rollback keeps builder data, re-upgrade restores it,
+"""Migration 0052 (Phase 4 builder schema): rollback keeps builder data, re-upgrade restores it,
 proposal content stays immutable, the new approval policies need a second person, and the
-budget CHECK accepts 'builder' only while 0051 is applied. Runs on a scratch database of the
+budget CHECK accepts 'builder' only while 0052 is applied. Runs on a scratch database of the
 test cluster."""
 
 from __future__ import annotations
@@ -103,9 +103,9 @@ def scratch() -> str:
         _psql(f"{server}/postgres", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
-def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -> None:
+def test_0052_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -> None:
     pg = scratch.replace("+asyncpg", "")
-    up = _alembic(scratch, "upgrade", "0051")
+    up = _alembic(scratch, "upgrade", "0052")
     assert up.returncode == 0, up.stderr[-3000:]
     _psql(pg, SEED)
     # A static report is set once: a stored verdict cannot be swapped for another.
@@ -137,22 +137,22 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
 
     # The two Phase 4 policies require a different approver with fresh re-authentication.
     rows = _q(pg, "SELECT kind_pattern, required_approvals, allow_self_approval, require_reauth "
-                  "FROM audit.approval_policies WHERE description LIKE '%[phase4:0051]' "
+                  "FROM audit.approval_policies WHERE description LIKE '%[phase4:0052]' "
                   "ORDER BY kind_pattern")  # fmt: skip
     assert rows.splitlines() == ["builder.workflow|1|f|t"]  # plugin.version untouched
 
-    # Budget CHECK accepts 'builder' only at 0051.
+    # Budget CHECK accepts 'builder' only at 0052.
     assert "builder" in _q(pg, "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                                "WHERE conname = 'ck_usage_budget'")  # fmt: skip
 
     # 1. Downgrade keeps every builder row in the private keep schema.
-    down = _alembic(scratch, "downgrade", "0050")
+    down = _alembic(scratch, "downgrade", "0051")
     assert down.returncode == 0, down.stderr[-3000:]
     assert _q(pg, "SELECT count(*) FROM pg_namespace WHERE nspname = 'builder'") == "0"
     assert _digest(pg, KEEP, "builder_") == before
     assert _q(pg, f"SELECT has_schema_privilege('public', '{KEEP}', 'USAGE')") == "f"
     assert _q(pg, "SELECT count(*) FROM audit.approval_policies "
-                  "WHERE description LIKE '%[phase4:0051]'") == "0"  # fmt: skip
+                  "WHERE description LIKE '%[phase4:0052]'") == "0"  # fmt: skip
     assert "builder" not in _q(pg, "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                                    "WHERE conname = 'ck_usage_budget'")  # fmt: skip
     # Kept tables pin nothing outside the keep (Phase 3 convention), so a further downgrade
@@ -161,7 +161,7 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     assert _q(pg, EXTERNAL_FK_COUNT.replace("'builder'", f"'{KEEP}'")) == "0"
 
     # 2. Re-upgrade restores the same rows, triggers included, and removes the keep schema.
-    up = _alembic(scratch, "upgrade", "0051")
+    up = _alembic(scratch, "upgrade", "0052")
     assert up.returncode == 0, up.stderr[-3000:]
     assert _digest(pg, "builder") == before
     assert _q(pg, f"SELECT count(*) FROM pg_namespace WHERE nspname = '{KEEP}'") == "0"
@@ -172,13 +172,13 @@ def test_0051_rollback_keeps_and_reupgrade_restores_builder_data(scratch: str) -
     assert bad.returncode != 0 and "immutable" in bad.stderr
 
 
-def test_0051_on_an_empty_database_drops_cleanly(scratch: str) -> None:
+def test_0052_on_an_empty_database_drops_cleanly(scratch: str) -> None:
     pg = scratch.replace("+asyncpg", "")
-    assert _alembic(scratch, "upgrade", "0051").returncode == 0
-    assert _alembic(scratch, "downgrade", "0050").returncode == 0
+    assert _alembic(scratch, "upgrade", "0052").returncode == 0
+    assert _alembic(scratch, "downgrade", "0051").returncode == 0
     assert _q(pg, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('builder', "
                   f"'{KEEP}')") == "0"  # fmt: skip
-    assert _alembic(scratch, "upgrade", "0051").returncode == 0
+    assert _alembic(scratch, "upgrade", "0052").returncode == 0
     assert _q(pg, "SELECT count(*) FROM information_schema.tables "
                   "WHERE table_schema = 'builder'") == "6"  # fmt: skip
 

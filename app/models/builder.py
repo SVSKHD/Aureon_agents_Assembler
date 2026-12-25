@@ -1,4 +1,4 @@
-"""Dynamic Agent Builder (Phase 4), schema `builder` (migration 0051).
+"""Dynamic Agent Builder (Phase 4), schema `builder` (migration 0052).
 
 Every row except `requirement_mappings` belongs to one user (`owner_user_id` → core.users ON
 DELETE CASCADE). The API scopes every query by it and answers 404 for another account's row;

@@ -1,5 +1,7 @@
 # Phase 4 test report: Dynamic AI Agent Builder
 
+> **Renumbered 2026-12-25:** Learning Studio (PR #95) merged migration `0051` into `main` first, so the builder migration is now **`0052`** (down_revision `0051`; budget CHECK keeps `learning`; `roles.sql` lists `learning` and `builder`). Commit-table and test-history rows below that say 0051 describe the branch before that renumbering.
+
 All results below are **local** runs on this host, against throwaway Postgres 17 and Redis 7
 containers on `127.0.0.1:55540` and `127.0.0.1:56540`. Nothing ran in production.
 

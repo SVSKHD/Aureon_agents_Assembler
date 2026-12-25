@@ -29,5 +29,5 @@ Evidence marks: **L** = local test (pass); **M** = with a mock AI provider; **S*
 | Level | Verdict |
 |---|---|
 | **Implementation complete** | **Yes.** All 12 criteria are met locally. Criterion 3 rests on a mock provider (the real provider is unverified) and criterion 10 has documented UI gaps (no screen-reader pass; editor gaps). |
-| **Deployment-ready** | **Conditionally, as a dark launch** (flags off, AI off, budget $0), after the owner's approval, a full-dump backup, migration 0051 plus a `roles.sql` re-apply, and the runbook validation steps (production approval flow, cross-user 404s). Not ready for real AI. |
+| **Deployment-ready** | **Conditionally, as a dark launch** (flags off, AI off, budget $0), after the owner's approval, a full-dump backup, migration 0052 plus a `roles.sql` re-apply, and the runbook validation steps (production approval flow, cross-user 404s). Not ready for real AI. |
 | **Generated-plugin activation-ready** | **No.** It needs gVisor installed and validated (B-1, B-2), executable tests of generated packages in the sandbox, a production approval-flow validation (B-8), and the Phase 3 `scan_source` cookie gap closed (H-3). |

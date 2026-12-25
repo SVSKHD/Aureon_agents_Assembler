@@ -727,7 +727,7 @@ async def test_register_plugin_draft_and_stages(ctx: Ctx) -> None:
 
 
 async def test_plugin_version_approval_cannot_activate_a_draft(ctx: Ctx) -> None:
-    """A plugin.version request filed by hand on the draft. 0051 leaves the plugin.version
+    """A plugin.version request filed by hand on the draft. 0052 leaves the plugin.version
     policy as Phase 3 has it, so the approval itself may go through; the executor's lifecycle
     move from `draft` is illegal, so it ends `failed` and the version stays a draft."""
     ppid = await make_plugin_proposal(ctx, ctx.users["user"])
@@ -774,7 +774,7 @@ async def test_register_refuses_unverified_or_unsafe(ctx: Ctx) -> None:
     with pytest.raises(lifecycle.LifecycleError) as exc:
         await register(ctx, failed)
     assert exc.value.code == "not_static_passed"
-    # A stored report cannot be swapped afterwards (set once, migration 0051 trigger).
+    # A stored report cannot be swapped afterwards (set once, migration 0052 trigger).
     ppid = await make_plugin_proposal(ctx, ctx.users["user"])
     with pytest.raises(DBAPIError, match="immutable"):
         async with ctx.maker() as db, db.begin():
