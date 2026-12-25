@@ -20,7 +20,11 @@ from app.learning import mastery, srs
 from app.models.learning import (
     LearningAiInvocation,
     LearningCard,
+    LearningCourse,
+    LearningCourseJob,
+    LearningCourseLesson,
     LearningEvidence,
+    LearningPath,
     LearningPreferences,
 )
 from app.schemas import learning as s
@@ -452,8 +456,40 @@ async def export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
             .order_by(LearningAiInvocation.created_at)
         )
     ).all()
+    courses = (
+        await db.scalars(
+            select(LearningCourse)
+            .where(LearningCourse.user_id == user_id)
+            .order_by(LearningCourse.created_at)
+        )
+    ).all()
+    lessons = (
+        await db.scalars(
+            select(LearningCourseLesson)
+            .where(LearningCourseLesson.user_id == user_id)
+            .order_by(LearningCourseLesson.position)
+        )
+    ).all()
+    by: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for x in lessons:
+        by.setdefault(x.course_id, []).append(
+            {"concept_id": x.concept_id, "title": x.title, "status": x.status,
+             "published": x.published, "content": x.content, "checks": x.checks}
+        )  # fmt: skip
     return {
         "exported_at": _now().isoformat(),
+        "courses": [
+            {
+                "title": c.title,
+                "technology": c.technology,
+                "level": c.level,
+                "status": c.status,
+                "version": c.version,
+                "plan": c.plan,
+                "lessons": by.get(c.id, []),
+            }
+            for c in courses
+        ],
         "preferences": (await get_prefs(db, user_id)).model_dump(mode="json"),
         "evidence": [evidence_out(r).model_dump(mode="json") for r in ev],
         "cards": [card_out(c).model_dump(mode="json") for c in cards],
@@ -483,6 +519,9 @@ async def delete_all(db: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:
         ("cards", LearningCard),
         ("ai_invocations", LearningAiInvocation),
         ("preferences", LearningPreferences),
+        ("paths", LearningPath),
+        ("course_jobs", LearningCourseJob),
+        ("courses", LearningCourse),  # lessons go with their course
     ):
         res = await db.execute(delete(model).where(model.user_id == user_id))
         out[name] = int(res.rowcount or 0)  # type: ignore[attr-defined]

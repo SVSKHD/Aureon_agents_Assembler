@@ -25,3 +25,47 @@ status and plan: `app/docs/learning/TRACKING.md`.
   the fast model), `LEARNING_AI_REQUESTS_PER_MINUTE` (12), `LEARNING_MENTOR_MAX_TOKENS` (900).
 - Tests: also `tests/test_learning_ai_db.py` (scripted fake Claude, no network).
 - Not yet: server-side code execution through the sandbox launcher (never in the API process).
+
+## Courses: catalog and course builder (migration 0053)
+
+`app/learning/catalog.py` is a taxonomy only (18 categories, ~110 technologies, four levels, the
+official documentation root where known). It holds no lessons: a technology becomes studiable
+only through a course the person created and published, so any technology can be learned
+without a frontend deployment.
+
+Tables (schema `learning`): `courses` (the approved syllabus `plan`, a `pending_plan` revision,
+`review` = duplicates, prerequisites, sources; `last_concept` for resume), `course_lessons`
+(one per concept id, `status` planned → generating → generated → validated | failed | removed,
+`published`, `content`, `checks` per exercise, `extras`), `course_jobs` (kind, status, `steps`
+with each step's AI provider, model and tokens), `paths` (ordered course ids).
+
+Flow (`app/services/learning_courses.py`, routes `app/api/v1/learning_courses.py`):
+
+1. `POST /courses/plan` (202, job): one model call for the syllabus, checked by
+   `courses.check_plan` (shape, concept ids `technology.module.concept`, uniqueness), asked again
+   once on failure; then duplicate and prerequisite detection against the person's courses and
+   the docs links (listed, not fetched). The job ends `needs_approval` with a draft course.
+2. `PATCH /courses/{id}/plan`: deterministic edits (reorder, rename, remove, add a lesson or a
+   practice module, title, level), re-checked like a generated plan.
+3. `POST /courses/{id}/approve`: lesson rows are created and the first module is generated,
+   ONE model call per lesson (at most 10 per job; `POST /generate` for the next module).
+   `courses.check_lesson` rejects lessons whose shape or trace is wrong and marks each exercise
+   `passed` (structure-only kinds), `needs_run` (JavaScript), `not_runnable` (other languages,
+   shown as worked examples and never graded), or `failed`.
+4. `POST /courses/{id}/lessons/{lid}/checks`: the app runs the JavaScript in its sandboxed frame
+   (opaque origin, no network) and reports results. Predict-the-output answers are replaced by
+   the real output; a fix-the-bug exercise passes only if its tests fail on the bug and pass on
+   the fix. A lesson with at least two passing exercises is `validated`. Learner code never runs
+   in this process. Limitation: the results come from the person's own browser and only decide
+   what that person's own course offers.
+5. `POST /courses/{id}/publish`: validated lessons become studiable; availability is `full`,
+   `partial` or `none`.
+6. `POST /revise` → `needs_approval` with a diff (added, dropped, kept); `POST /revision`
+   accepts or rejects. Concept ids that stay keep their lesson rows and all evidence; dropped
+   ones are `removed` (evidence kept). `POST /lessons/{lid}/more` appends extra explanations or
+   examples (marked unchecked).
+
+Every model call goes through the gateway with agent `learning:course`, budget `learning`, the
+same gates as the mentor, and an `ai_invocations` row (purposes `course_plan`, `course_revise`,
+`course_lesson`, `course_more`). A job left `running` for 10 minutes (a restart) reads as failed.
+Export and delete-all include courses, jobs and paths.
