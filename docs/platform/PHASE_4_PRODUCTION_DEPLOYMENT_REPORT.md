@@ -1,6 +1,6 @@
 # Phase 4: Production deployment report (dark launch)
 
-**Status: Phase 4 is deployed in dark-launch mode.** All mandatory gates and deployment checks
+**Status: Phase 4 is COMPLETED and deployed in dark-launch mode** (closure §13). All mandatory gates and deployment checks
 passed (one probe was corrected and re-run; §6.3). The Dynamic Agent Builder, builder AI,
 generated Python execution, generated-plugin activation and untrusted sandbox execution are all
 off. Phase 5 has not started.
@@ -339,3 +339,69 @@ Others were within ±10 MiB.
 | Phase 5 development | **Not started.** Needs your separate approval. Local design work is a go once approved. |
 
 The Phase 5 handover is updated (`PHASE_5_HANDOVER.md` §1 and §3).
+
+## 13. Final production closure (2026-12-25)
+
+Owner approval: "PHASE 4 — FINAL PRODUCTION CLOSURE" (merge this documentation PR, #97, after
+the checks below).
+
+### 13.1 Checks before the documentation-only merge
+
+| Check | Result |
+|---|---|
+| PR #97 is documentation only | 3 files, all under `docs/platform/` (this report, the runbook header, the Phase 5 handover) |
+| Required CI | `test` and `db-test` on the final PR head (see the merge record) |
+| Production health and commits | `/api/health` 200; backend `7dd8725`; frontend `releases/4d231f7dbd9d` |
+| Root disk | 196 G, 97% used, 7.3 G free |
+| Redeploy cost | `docs` is in `.dockerignore` and the images copy only `app`, `alembic` and `sandbox`, so a docs-only merge rebuilds from cache with no new layers; containers keep their image ids |
+| Preserved | backup folder `predeploy-phase4-20261225T075934Z` (checksums verified), `evidence/`, `:rollback-phase4` and earlier rollback tags, frontend release `20124fcf5e01`, the production stash |
+
+Decision: the redeploy is safe at 7.3 G free, because it writes no image layers. It would **not**
+be safe for a code deploy, which needs about 2 GB and gives too little margin. The P0 item is
+open.
+
+### 13.2 Phase 4 final state
+
+Phase 4 is **completed and deployed in dark-launch mode**:
+
+* Builder, builder AI, sandbox and generated-plugin execution are all off.
+* Nothing was activated, no generated code ran, and there were 0 AI calls.
+* No credential or approval policy was changed. gVisor was not installed.
+
+### 13.3 P0 storage remediation plan (proposed; nothing pruned)
+
+Each step needs the owner's approval. Measure free space before and after every step. Never touch
+backups (`/mnt/spasta-data/backups`), the production stash, `:rollback-phase4`, `:rollback`,
+`:dev`, or volumes in use.
+
+1. **Build cache** (48.6 GB, 0 in use). Run `docker builder prune --filter until=72h`. It is
+   cache only, and the next build is slower. This is the largest safe gain.
+2. **Dangling images** (63, untagged). Check that no container (running or stopped) uses each
+   image id. Then run `docker image prune` without `-a`, so tagged images are kept.
+3. **Retire old rollback generations**, with the owner's choice:
+   * The candidates are `:rollback-phase3`, `:rollback-p3final` and `:running-p3final` (4 images
+     each, about 3 GB unique).
+   * Keep `:rollback-phase4` and the current `:rollback`.
+4. **Unused volumes** (10.1 GB, 137 unattached). Inventory each volume: name, owning compose
+   project, last use. Delete only volumes identified as throwaway test data. Never use
+   `docker volume prune`.
+5. **Unused tool images**:
+   * `aureon-test-baseline:local` (1.6 GB);
+   * a duplicate `node:22-bookworm`;
+   * an old `mcr.microsoft.com/playwright` image.
+
+   Remove these only after confirming nothing depends on them.
+6. **Home directory.** Inactive worktrees and their `node_modules` in `/home/svskhd8/work`
+   (16 G), and `~/.cache` (8 G). For the Phase 4 workstream worktrees, the branches stay on
+   GitHub.
+7. **Lasting fix** (a host change; the owner decides). Move Docker's data root, or the build
+   cache, to the 1.8 T HDD, or grow the root volume.
+8. **Guard.** Add a free-space check to `deploy.sh`: refuse to build below a threshold (for
+   example 5 GB), and report it.
+
+### 13.4 Readiness for Phase 5
+
+See PHASE_5_HANDOVER.md §0. In short: the Phase 5 *design* can start once the owner approves.
+Anything Phase 5 deploys waits for the P0 storage fix and the P1 `roles.sql` and rollback items.
+Post-merge verification of this documentation redeploy is recorded in the closure message (this
+file ships with that merge).

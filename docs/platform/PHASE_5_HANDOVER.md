@@ -3,12 +3,28 @@
 Phase 5 (Agent Observatory) has **not** started. This handover lists what Phase 5 can build on,
 what is still blocked, and the open items Phase 4 carries forward.
 
-## 1. State at handover (updated 2026-12-25, after the dark launch)
+## 0. Phase 4 status: COMPLETED, deployed in dark-launch mode (closed 2026-12-25)
+
+Final production state, all features off. Phase 5 has **not** started and needs the owner's
+separate approval. The closure record is PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md §13.
+
+## 0.1 Priority technical debt (owner-assigned, 2026-12-25)
+
+| Priority | Item | Facts | Next step |
+|---|---|---|---|
+| **P0** | Root disk capacity and safe storage remediation | `/` (196 G) at 97%, ~7 G free; `/var/lib/docker` lives on it. Docker reports: build cache 48.6 GB (0 active, 19.5 GB reclaimable by its own count), images 64.3 GB (32.9 GB not used by a container, which **includes the rollback tags**), 63 dangling images, 139 volumes (10.1 GB not attached). `/home/svskhd8` 33 G (`work` 16 G, `.cache` 8 G). The HDD `/mnt/spasta-data` (1.8 T) has 1.7 T free. A deploy that rebuilds app layers needs ~2 GB. | Plan in PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md §13.3. Every step needs the owner; nothing has been pruned. |
+| **P1** | `roles.sql` permission widening (B-11) | Widens 4 narrowed `orch`/`plugins` grants on production data | Fix `roles.sql` to re-narrow after the generic DML grant; test on a restored copy (grant diff must be empty). **Do not run `apply-db-roles.sh` until then.** |
+| **P1** | Database-aware deployment rollback (B-13) | `deploy.sh` re-tags images only; after `migrate` the old code faces a newer head | Record the pre-deploy head; on rollback, downgrade with the new image before starting the old one (keep-data downgrades), or refuse auto-rollback across a migration and page the owner |
+| **P1** | Daily AI budget concurrency protection (B-3b) | `block()` checks, then acts; concurrent requests can each pass | Serialize the check (row lock or advisory lock) with a concurrency test, before any real AI |
+| **P1** | Next scheduled backup includes all schemas and restores | First run with all 18 schemas: 2026-12-25 20:49Z | Check its `MANIFEST.json` lists `orch.*`, `plugins.*`, `learning.*`, `builder.*`; restore it with `scripts/ops/restore.sh --target-db` on an isolated Postgres 17 plus the database ACL; compare row counts |
+
+## 1. State at handover (final, 2026-12-25, after the dark launch)
 
 | | |
 |---|---|
 | Backend | PR #94 merged, `main` `7dd8725`, deployed 08:51Z 2026-12-25 (PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md) |
 | Frontend | PR #141 merged, `dev02` `4d231f7`, live 08:55Z (`releases/4d231f7dbd9d`) |
+| Docs | PR #97 (this report and handover), merged with a documentation-only redeploy |
 | Migration head | **0052** (`builder`; renumbered from 0051 after Learning Studio took 0051) |
 | roles.sql | **Not** re-applied: 0052 grants `builder` itself, and re-applying `roles.sql` would widen four Phase 2/3 grants (handover B-11) |
 | Flags | `BUILDER_ENABLED=false`, `BUILDER_AI_ENABLED=false`, budget $0, `SANDBOX_ENABLED=false` (verified in the running API) |
