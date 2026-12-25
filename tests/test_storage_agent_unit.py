@@ -250,3 +250,18 @@ def test_image_rules(env: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     assert [i["state"] for i in op["items"]] == ["skipped", "done"]
     rms = [c for c in calls if "rm" in c]
     assert rms == [("docker", "image", "rm", "sha256:" + "c" * 64)]
+
+
+def test_overview_is_published_before_and_during_long_scans(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, _, _ = env
+    a.setup()
+    seen = []
+    monkeypatch.setattr(a, "scan", lambda: seen.append((a.state / "overview.json").exists()))
+    a.refresh()
+    assert seen == [True]
+    (a.state / "overview.json").unlink()
+    a.beat_at = -1e9
+    a.pace(time.monotonic(), 1, 1e9)
+    assert (a.state / "overview.json").exists()

@@ -173,6 +173,12 @@ class Agent:
         self.docker_sum: dict[str, Any] | None = None
         self.sizes: dict[str, Any] = {}
         self.truncated = False
+        self.beat_at = 0.0
+
+    def beat(self) -> None:
+        """Keep the overview fresh during long walks and copies, so the agent never looks dead."""
+        if time.monotonic() - self.beat_at > 60:
+            self.publish_overview()
 
     # --- setup and guards -----------------------------------------------------------------
 
@@ -290,8 +296,7 @@ class Agent:
             return f"Changed in the last {need:g} day(s)"
         return None
 
-    @staticmethod
-    def newest_inside(path: str, opened: set[tuple[int, int]]) -> float:
+    def newest_inside(self, path: str, opened: set[tuple[int, int]]) -> float:
         """Newest change below `path`; "now" when a file in it is open."""
         newest, n, stack = 0.0, 0, [path]
         while stack:
@@ -300,6 +305,7 @@ class Agent:
                     n += 1
                     if n % 2000 == 0:
                         time.sleep(0.05)
+                        self.beat()
                     st = e.stat(follow_symlinks=False)
                     if (st.st_dev, st.st_ino) in opened:
                         return time.time()
@@ -355,6 +361,7 @@ class Agent:
                         n += 1
                         if n % 2000 == 0:
                             time.sleep(0.05)
+                            self.beat()
                         with contextlib.suppress(OSError):
                             if e.is_dir(follow_symlinks=False):
                                 stack.append(e.path)
@@ -522,6 +529,7 @@ class Agent:
         out = []
         for r in self.roots():
             size = self.tree_size(r["path"])
+            write_json(self.state / "dir-sizes.json", self.sizes)
             out.append({"id": r["id"], "label": r["label"], "service": r["service"],
                         "disk": r["disk"], "category": r.get("category") or "other",
                         "bytes": size, "protected": r["policy"] != "manage",
@@ -534,7 +542,8 @@ class Agent:
                         "note": "Live data. Never changed from here."})  # fmt: skip
         return out
 
-    def publish_overview(self, full: bool = False) -> None:
+    def publish_overview(self, consumers: list[dict[str, Any]] | None = None) -> None:
+        self.beat_at = time.monotonic()
         disks, cfg, path = self.disk_info(), self.config(), self.state / "overview.json"
         old = read_json(path, {})
         hist = old.get("history", [])
@@ -552,7 +561,7 @@ class Agent:
             if d["health"] == "failing":
                 alerts.append({"disk": d["id"], "level": "critical",
                                "message": f"{d['label']} reports a SMART failure"})  # fmt: skip
-        cons = self.consumers() if full or "consumers" not in old else old["consumers"]
+        cons = old.get("consumers", []) if consumers is None else consumers
         write_json(path, {"generated_at": iso(), "disks": disks, "consumers": cons,
                           "history": hist[-2 * 24 * 180:], "alerts": alerts, "config": cfg,
                           "docker": self.docker_sum or old.get("docker")})  # fmt: skip
@@ -598,8 +607,8 @@ class Agent:
                 t = self.pace(t, len(x), self.bps * 3)
         return h.hexdigest()
 
-    @staticmethod
-    def pace(t: float, n: int, bps: float) -> float:
+    def pace(self, t: float, n: int, bps: float) -> float:
+        self.beat()
         t = max(t, time.monotonic() - 1) + n / bps
         time.sleep(max(0.0, t - time.monotonic()))
         return t
@@ -851,10 +860,11 @@ class Agent:
             self.handle(p)
 
     def refresh(self) -> None:
+        self.publish_overview()  # disks first: sizing every folder can take many minutes
         self.scan_docker()
         self.scan()
         self.publish_trash()
-        self.publish_overview(full=True)
+        self.publish_overview(self.consumers())
         self.duplicates()
 
     def daemon(self) -> None:
