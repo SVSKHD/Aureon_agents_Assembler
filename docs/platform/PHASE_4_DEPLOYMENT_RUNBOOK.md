@@ -1,8 +1,10 @@
 # Phase 4: Deployment runbook
 
-Nothing in this runbook has been run against production. Phase 4 deployment needs the owner's
-separate, explicit approval (merging into `main` / `dev02` *is* a production deploy: the
-auto-deploy poller checks every minute; log `/mnt/spasta-data/logs/deploy.log`).
+**Executed 2026-12-25 (stages 1-4, dark launch):** see PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md.
+Stage 2 ("re-apply roles") was **deliberately skipped**: 0052 grants `builder` itself, and
+`roles.sql` would widen four existing `orch`/`plugins` grants (handover B-11). Do not run
+`apply-db-roles.sh` until that is fixed. Stages 5-6 need separate approval. Merging into `main` /
+`dev02` *is* a production deploy (poller every minute; log `/mnt/spasta-data/logs/deploy.log`).
 
 ## 0. What a deployment changes
 
