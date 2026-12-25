@@ -388,3 +388,34 @@ async def test_app_role_purges_plugin_executions_but_never_deletes_the_registry(
     for sql in ("DELETE FROM plugins.plugin_versions", "DELETE FROM plugins.plugins"):
         msg = await _denied(app_engine, sql)
         assert "permission denied" in msg, (sql, msg)
+
+
+@pytest.mark.db
+async def test_app_role_builder_grants(cluster: Cluster, app_engine: AsyncEngine) -> None:
+    """Phase 4: the app reads and appends builder rows, updates proposals (status only, a
+    trigger refuses content changes), and never deletes; the read-only role only reads."""
+    app, ro = cluster.roles["app"], cluster.roles["readonly"]
+
+    def priv(role: str, table: str, p: str) -> str:
+        return _psql(cluster.admin,
+                     f"SELECT has_table_privilege('{role}', 'builder.{table}', '{p}')")  # fmt: skip
+
+    tables = ("requirements", "workflow_proposals", "plugin_proposals", "ai_calls",
+              "requirement_mappings", "write_requests")  # fmt: skip
+    for t in tables:
+        assert priv(app, t, "SELECT") == priv(app, t, "INSERT") == "t", t
+        assert priv(app, t, "DELETE") == priv(app, t, "TRUNCATE") == "f", t
+        assert priv(ro, t, "SELECT") == "t", t
+        assert priv(ro, t, "INSERT") == priv(ro, t, "UPDATE") == "f", t
+    for t in ("requirements", "ai_calls", "requirement_mappings", "write_requests"):
+        assert priv(app, t, "UPDATE") == "f", t
+    for t in ("workflow_proposals", "plugin_proposals"):
+        assert priv(app, t, "UPDATE") == "t", t
+    col = _psql(cluster.admin, "SELECT has_column_privilege("
+                f"'{app}', 'builder.ai_calls', 'workflow_proposal_id', 'UPDATE')")  # fmt: skip
+    other = _psql(cluster.admin, "SELECT has_column_privilege("
+                  f"'{app}', 'builder.ai_calls', 'reason', 'UPDATE')")  # fmt: skip
+    assert (col, other) == ("t", "f")  # one linkable column, guarded by ai_calls_link_once
+    for sql in ("DELETE FROM builder.requirements", "UPDATE builder.ai_calls SET reason = 'x'"):
+        msg = await _denied(app_engine, sql)
+        assert "permission denied" in msg, (sql, msg)

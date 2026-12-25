@@ -35,7 +35,11 @@ PG_DB="${PG_DB:-spasta}"
 
 # Schemas this app owns (alembic/versions) and the public tables it reads or writes.
 # Phase 22: + github (Phase 15 tables) and spasta (reserved, created by deploy/sql/roles.sql).
-OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta)
+# Phase 4 deploy (2026-12-25): + every other schema the app owns (roles.sql DML schemas),
+# which nightly backups had missed: aureon devops orch music plugins fitness places learning
+# builder. pg_dump -n skips a schema that does not exist yet (builder before migration 0052).
+OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta aureon devops orch music
+  plugins fitness places learning builder)
 PUBLIC_TABLES=(trades expenses secured astra_documents portfolio_profiles aureon_alembic_version)
 
 # Status of the last backup run (read by the scheduler's alerts_dispatch task; no secrets).

@@ -89,8 +89,9 @@ def refusal(
 
 def _agent_cap(settings: Settings, budget: str) -> Decimal:
     """A budget's monthly cap. The Trip Assistant's lives in the Places settings
-    (PLACES_AI_BUDGET_USD): core config cannot gain budgets without changing a released
-    plugin's integrity closure (app/places/settings.py)."""
+    (PLACES_AI_BUDGET_USD) and the Agent Builder's in its own (BUILDER_AI_BUDGET_USD): core
+    config cannot gain budgets without changing a released plugin's integrity closure
+    (app/places/settings.py)."""
     if budget == "places":
         from app.places.settings import places_settings
 
@@ -99,6 +100,10 @@ def _agent_cap(settings: Settings, budget: str) -> Decimal:
         from app.learning.settings import learning_settings
 
         return learning_settings().LEARNING_AI_BUDGET_USD
+    if budget == "builder":
+        from app.builder.settings import builder_settings
+
+        return builder_settings().BUILDER_AI_BUDGET_USD
     return settings.AI_AGENT_BUDGETS_USD.get(budget, ZERO)
 
 

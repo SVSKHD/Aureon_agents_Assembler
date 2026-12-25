@@ -11,6 +11,7 @@ from app.api.v1 import (
     audit_events,
     aureon_v163,
     auth,
+    builder,
     code,
     devops,
     dhan_auth,
@@ -116,3 +117,5 @@ api_router.include_router(learning_courses.router)
 api_router.include_router(places.router)
 # /api/v1/trips: trips, stops, schedule, route, the Trip Assistant (docs/50)
 api_router.include_router(trips.router)
+# Phase 4: /api/v1/builder, the Agent Builder (docs/platform/PHASE_4_ARCHITECTURE.md 1.5)
+api_router.include_router(builder.router)
