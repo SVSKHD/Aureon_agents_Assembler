@@ -27,7 +27,7 @@ from app.services import audit
 from app.services import learning as svc
 from app.services.audit import ClientInfo
 
-UI_MODULE = ui_module("learning", label="Learning", group="personal", icon="school", order=32)
+UI_MODULE = ui_module("learning", label="Learning", group="personal", icon="school", order=35)
 router = APIRouter(prefix="/v1/learning", tags=["learning"])
 log = get_logger("api.learning")
 

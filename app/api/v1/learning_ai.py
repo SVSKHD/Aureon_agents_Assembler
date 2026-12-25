@@ -37,6 +37,7 @@ from app.agents.registry import CLAUDE, LEARNING
 from app.ai.agents import BUDGET_OF
 from app.ai.budget import month_start
 from app.ai.gateway import BudgetRefused, ClaudeGateway, GatewayError, Refused
+from app.api.ui import ui_module
 from app.api.v1.ai import rate_limit
 from app.auth.deps import CsrfProtected, Current, DbSession, SettingsDep
 from app.core.config import Settings
@@ -49,6 +50,9 @@ from app.schemas import learning as ls
 from app.schemas.common import Page
 from app.services import learning as svc
 
+UI_MODULE = ui_module(
+    "learning-mentor", label="Learning mentor", group="personal", icon="sparkles", order=36
+)
 router = APIRouter(prefix="/v1/learning", tags=["learning"])
 log = get_logger("api.learning_ai")
 PING_SECONDS = 15.0
