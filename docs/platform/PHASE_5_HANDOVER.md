@@ -3,18 +3,49 @@
 Phase 5 (Agent Observatory) has **not** started. This handover lists what Phase 5 can build on,
 what is still blocked, and the open items Phase 4 carries forward.
 
-## 1. State at handover
+## 0. Phase 4 status: COMPLETED, deployed in dark-launch mode (closed 2026-12-25)
+
+Final production state, all features off. Phase 5 has **not** started and needs the owner's
+separate approval. The closure record is PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md §13.
+
+## 0.1 Priority technical debt (owner-assigned, 2026-12-25)
+
+| Priority | Item | Facts | Next step |
+|---|---|---|---|
+| **P0** | Root disk capacity and safe storage remediation | `/` (196 G) at 97%, ~7 G free; `/var/lib/docker` lives on it. Docker reports: build cache 48.6 GB (0 active, 19.5 GB reclaimable by its own count), images 64.3 GB (32.9 GB not used by a container, which **includes the rollback tags**), 63 dangling images, 139 volumes (10.1 GB not attached). `/home/svskhd8` 33 G (`work` 16 G, `.cache` 8 G). The HDD `/mnt/spasta-data` (1.8 T) has 1.7 T free. A deploy that rebuilds app layers needs ~2 GB. | Plan in PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md §13.3. Every step needs the owner; nothing has been pruned. |
+| **P1** | `roles.sql` permission widening (B-11) | Widens 4 narrowed `orch`/`plugins` grants on production data | Fix `roles.sql` to re-narrow after the generic DML grant; test on a restored copy (grant diff must be empty). **Do not run `apply-db-roles.sh` until then.** |
+| **P1** | Database-aware deployment rollback (B-13) | `deploy.sh` re-tags images only; after `migrate` the old code faces a newer head | Record the pre-deploy head; on rollback, downgrade with the new image before starting the old one (keep-data downgrades), or refuse auto-rollback across a migration and page the owner |
+| **P1** | Daily AI budget concurrency protection (B-3b) | `block()` checks, then acts; concurrent requests can each pass | Serialize the check (row lock or advisory lock) with a concurrency test, before any real AI |
+| **P1** | Next scheduled backup includes all schemas and restores | First run with all 18 schemas: 2026-12-25 20:49Z | Check its `MANIFEST.json` lists `orch.*`, `plugins.*`, `learning.*`, `builder.*`; restore it with `scripts/ops/restore.sh --target-db` on an isolated Postgres 17 plus the database ACL; compare row counts |
+
+## 1. State at handover (final, 2026-12-25, after the dark launch)
 
 | | |
 |---|---|
-| Backend branch | `feat/phase4-agent-builder` (see IMPLEMENTATION_REPORT §1 for commits); **not merged** |
-| Frontend branch | `feat/phase4-agent-builder` (`2f677d0`, `bdc8818`, `f000054`); **not merged** |
-| Production | `main` `c9c6beb`, `dev02` `5135878`, migration head **0050**. Phase 4 is not deployed. |
-| Migration ready | 0052 (`builder` schema). Needs a re-apply of `roles.sql` after it runs. |
-| Flags | `BUILDER_ENABLED=false` and `BUILDER_AI_ENABLED=false` by default; builder budget $0 |
-| Real AI calls in Phase 4 | 0 |
+| Backend | PR #94 merged, `main` `7dd8725`, deployed 08:51Z 2026-12-25 (PHASE_4_PRODUCTION_DEPLOYMENT_REPORT.md) |
+| Frontend | PR #141 merged, `dev02` `4d231f7`, live 08:55Z (`releases/4d231f7dbd9d`) |
+| Docs | PR #97 (this report and handover), merged with a documentation-only redeploy |
+| Migration head | **0052** (`builder`; renumbered from 0051 after Learning Studio took 0051) |
+| roles.sql | **Not** re-applied: 0052 grants `builder` itself, and re-applying `roles.sql` would widen four Phase 2/3 grants (handover B-11) |
+| Flags | `BUILDER_ENABLED=false`, `BUILDER_AI_ENABLED=false`, budget $0, `SANDBOX_ENABLED=false` (verified in the running API) |
+| Real AI calls in Phase 4 | 0 (`ai.usage` 325 rows / 5,923,459 tokens before and after) |
 | Generated code executed | Never |
-| Plugins activated | None. The 8 existing draft plugins are untouched. |
+| Plugins activated | None: 53 active, 9 draft, integrity hash unchanged |
+| Nightly backups | now include every app schema (`lib.sh` `OWNED_SCHEMAS`), from tonight's 20:49Z run |
+
+New open items from the deployment:
+
+* **B-11 roles.sql widens grants.** On production data, `deploy/sql/roles.sql` (main and Phase 4
+  alike) gives `aureon_app` DELETE+UPDATE on `orch.control_requests`, DELETE on
+  `orch.side_effects` and UPDATE on `plugins.artifacts` / `plugins.lifecycle_requests`, which
+  the migrations had narrowed. Do not run `apply-db-roles.sh` until roles.sql re-applies those
+  narrow grants after its generic DML grant.
+* **B-12 database ACLs are not in pg_dump.** Restores need production's database ACL
+  (recorded in each pre-deploy backup's `database-acl.txt`) or a `roles.sql` run.
+* **B-13 auto-rollback after a migration.** `deploy.sh` rolls back images only. A failure after
+  `migrate` leaves the database at the new head; downgrade with the new image first.
+* **B-14 Escape after menu-opened Agent Builder (live).** One `[role=dialog]` was still present
+  500 ms after one Escape on the live site; not investigated. Add to the Escape-key item.
 
 ## 2. What Phase 5 can build on
 
@@ -46,9 +77,11 @@ what is still blocked, and the open items Phase 4 carries forward.
 | B-4 | **coding-worker → Redis** (`private-ai` network only) | `app_settings_report_failed` every 5 minutes | Network attach (owner) |
 | B-5 | **TD-07 server CI gate** | Needs sudo | Owner |
 | B-6 | **Retention windows** | `RETENTION_CLEANUP_ENABLED` stays off until `PLUGINS_EXECUTION_RETENTION_DAYS` / `ORCH_TASK_RETENTION_DAYS` are confirmed. The builder tables have no retention yet. | Owner decision; then add builder retention |
-| B-7 | **Backups leave out new schemas** | `scripts/ops/lib.sh` `OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta)`: the scheduled `backup.sh` leaves out `orch`, `plugins`, `places` and (after 0052) `builder`. Verified on `c9c6beb`. Pre-deploy backups have been full dumps. | Add the schemas (a reviewed change to `lib.sh`); until then take full dumps before every deploy |
+| B-7 | ~~Backups leave out new schemas~~ **Fixed and deployed** | `OWNED_SCHEMAS` now lists every app schema (`aureon devops orch music plugins fitness places learning builder` added, `6ca696c`). First scheduled run with them: 2026-12-25 20:49Z. Database-level ACLs are still not in the dump (B-12). | Check tonight's `MANIFEST.json` row counts include `orch.*`, `plugins.*`, `builder.*` |
 | B-8 | **Production approval-flow validation** | The `builder.workflow` approvals are tested locally only (another person, password re-entered). Production needs a **second approver account**: the requester cannot approve. Before generated-plugin activation, decide a stricter `plugin.version` policy (today the `*` fallback allows self-approval). | First enabled step of the dark launch (runbook) |
-| B-9 | **Cross-user artifact retrieval** over the production API | Ownership is tested locally over HTTP (404s, H), not in production | Runbook validation step |
+| B-9 | ~~Cross-user artifact retrieval~~ **Verified in production** (runtime artifacts) | 2026-12-25: user B got 404 on user A's run artifact and its version; A got 200. Builder-object cross-user checks still need the builder enabled. | Builder part: with stage 5 of the runbook |
+| B-3b | **Daily AI budget concurrency race** | `block()` checks the daily count, then acts: concurrent requests can each pass (overshoot up to concurrency x `BUILDER_AI_MAX_ATTEMPTS`). Bounded today by the monthly builder budget ($0) and AI off (PHASE_4_SECURITY_REPORT residual risks) | Serialize the check (row or advisory lock) before real AI is enabled |
+| B-3c | **Phase 3 UTF-7 validation gap** | `app/plugins/validation.scan_source` (Phase 3 `import_bundle`) still parses the `str`, so the F2 UTF-7 coding-cookie trick passes the Phase 3 scan for non-builder bundles. Left unchanged because the module is in the built-in closure | A reviewed closure change, or a bytes-level cookie check before `scan_source` |
 | B-10 | **Keyboard and screen-reader pass** (runtime F-3, now also the builder) | Keyboard checked locally (tabs: arrows, Home, End; Tab into the panel; Ctrl+Enter submits; Escape closes when opened from the menu). No screen-reader pass done. | Phase 6 (as decided for F-3), or earlier if the owner wants it |
 
 Places PR #89 is no longer a blocker: the owner merged it before Phase 4 (`c9c6beb`, migration
