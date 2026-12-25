@@ -137,10 +137,10 @@ async def test_api_registers_claude_agent_and_heartbeats(make_env: EnvFactory) -
         await asyncio.sleep(0.3)
         assert (await env.wait_agent("claude"))["last_heartbeat_at"] > first
         listing = (await env.user.get("/api/agents")).json()["agents"]
-        # The API process also heartbeats the Fitness Agent (docs/49) and the Trip Assistant
-        # (docs/50).
+        # The API process also heartbeats the Fitness Agent (docs/49), the Trip Assistant
+        # (docs/50) and the Learning mentor (docs/51).
         ids = [a["id"] for a in listing]
-        assert "claude" in ids and set(ids) <= {"claude", "fitness", "places"}
+        assert "claude" in ids and set(ids) <= {"claude", "fitness", "places", "learning"}
     # Shutdown marks it stopped.
     engine = create_async_engine(env.settings.DATABASE_URL.get_secret_value())
     async with engine.connect() as conn:
