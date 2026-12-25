@@ -1,0 +1,21 @@
+[Unit]
+Description=Aureon: storage agent for the Astra Storage Manager
+After=docker.service
+# No HDD, no agent: it must never fall back to a folder on the SSD.
+RequiresMountsFor=/mnt/spasta-data
+
+[Service]
+User=svskhd8
+ExecStart=/usr/bin/python3 -I /opt/private-ai/aureon/deploy/storage-agent/storage_agent.py
+Restart=on-failure
+RestartSec=30
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
