@@ -26,7 +26,7 @@ status and plan: `app/docs/learning/TRACKING.md`.
 - Tests: also `tests/test_learning_ai_db.py` (scripted fake Claude, no network).
 - Not yet: server-side code execution through the sandbox launcher (never in the API process).
 
-## Courses: catalog and course builder (migration 0052)
+## Courses: catalog and course builder (migration 0053)
 
 `app/learning/catalog.py` is a taxonomy only (18 categories, ~110 technologies, four levels, the
 official documentation root where known). It holds no lessons: a technology becomes studiable

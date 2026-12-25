@@ -212,7 +212,7 @@ class LearningAiInvocation(Base):
     created_at: Mapped[datetime] = _ts()
 
 
-# --- courses (migration 0052) ---------------------------------------------------------------
+# --- courses (migration 0053) ---------------------------------------------------------------
 COURSE_STATUSES = ("draft", "building", "published", "archived")
 LESSON_STATUSES = ("planned", "generating", "generated", "validated", "failed", "removed")
 JOB_KINDS = ("plan", "revise", "lessons", "more")
