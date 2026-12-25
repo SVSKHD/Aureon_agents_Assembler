@@ -32,7 +32,9 @@ DB_CLEAN_TRUNCATE = (
     "fitness.ai_preferences, fitness.tombstones, "
     "places.suggestion_runs, places.trip_stops, places.place_visits, "
     "places.collection_places, places.collections, places.trips, places.places, "
-    "places.ai_preferences, "
+    "places.ai_preferences, builder.ai_calls, builder.requirement_mappings, "
+    "builder.write_requests, builder.plugin_proposals, builder.workflow_proposals, "
+    "builder.requirements, "
     "audit.audit_events, core.app_settings, core.sessions, core.users "
     "RESTART IDENTITY CASCADE"
 )

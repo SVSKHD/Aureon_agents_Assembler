@@ -15,6 +15,14 @@ from app.models.approvals import (
     ApprovalRequest,
 )
 from app.models.auth import AuditEvent, Role, User, UserSession
+from app.models.builder import (
+    BuilderAiCall,
+    BuilderPluginProposal,
+    BuilderRequirement,
+    BuilderRequirementMapping,
+    BuilderWorkflowProposal,
+    BuilderWriteRequest,
+)
 from app.models.devops import (
     Deployment,
     DeploymentStage,
@@ -82,6 +90,12 @@ __all__ = [
     "ApprovalPolicy",
     "ApprovalRequest",
     "AuditEvent",
+    "BuilderAiCall",
+    "BuilderPluginProposal",
+    "BuilderRequirement",
+    "BuilderRequirementMapping",
+    "BuilderWorkflowProposal",
+    "BuilderWriteRequest",
     "Conversation",
     "Deployment",
     "DeploymentStage",

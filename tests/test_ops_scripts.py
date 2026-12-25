@@ -200,6 +200,15 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "mt5",
         "github",
         "spasta",
+        "aureon",
+        "devops",
+        "orch",
+        "music",
+        "plugins",
+        "fitness",
+        "places",
+        "learning",
+        "builder",
     ]
     tables = _inner(dumps[1])
     assert [tables[i + 1] for i, a in enumerate(tables) if a == "-t"] == [
