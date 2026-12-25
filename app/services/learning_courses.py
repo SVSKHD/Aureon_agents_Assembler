@@ -944,7 +944,7 @@ async def submit_checks(
     if row is None or row.content is None:
         raise _nf("lesson")
     checks = dict(row.checks or {})
-    content = dict(row.content)
+    content = copy.deepcopy(row.content)  # nested edits must not mutate the loaded value
     exs = {e["id"]: e for e in content["exercises"]}
     for ex_id, res in results.items():
         if ex_id not in exs or checks.get(ex_id, {}).get("status") != "needs_run":

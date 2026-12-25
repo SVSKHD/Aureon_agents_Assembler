@@ -161,6 +161,11 @@ async def test_full_flow(make_env: EnvFactory) -> None:  # noqa: F811
         assert next(e for e in les["content"]["exercises"] if e["id"] == "predict")["answer"] == (
             "2,3"
         )
+        # stored, not just returned
+        les = (await env.get("a", f"{L}/courses/{cid}/lessons/{lid}")).json()
+        assert next(e for e in les["content"]["exercises"] if e["id"] == "predict")["answer"] == (
+            "2,3"
+        )
         r = await env.send("a", "POST", f"{L}/courses/{cid}/publish", json={})
         c = r.json()
         assert c["status"] == "published" and c["availability"]["state"] == "partial"
