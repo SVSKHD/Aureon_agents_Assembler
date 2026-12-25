@@ -47,7 +47,11 @@ from app.models.imaging import GeneratedAsset, ImageJob
 from app.models.learning import (
     LearningAiInvocation,
     LearningCard,
+    LearningCourse,
+    LearningCourseJob,
+    LearningCourseLesson,
     LearningEvidence,
+    LearningPath,
     LearningPreferences,
 )
 from app.models.model_calls import ModelCall
@@ -107,7 +111,11 @@ __all__ = [
     "Incident",
     "LearningAiInvocation",
     "LearningCard",
+    "LearningCourse",
+    "LearningCourseJob",
+    "LearningCourseLesson",
     "LearningEvidence",
+    "LearningPath",
     "LearningPreferences",
     "Message",
     "ModelCall",

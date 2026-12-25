@@ -210,3 +210,120 @@ class LearningAiInvocation(Base):
     mode: Mapped[str | None] = mapped_column(String(8))
     usage_id: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = _ts()
+
+
+# --- courses (migration 0052) ---------------------------------------------------------------
+COURSE_STATUSES = ("draft", "building", "published", "archived")
+LESSON_STATUSES = ("planned", "generating", "generated", "validated", "failed", "removed")
+JOB_KINDS = ("plan", "revise", "lessons", "more")
+JOB_STATUSES = ("running", "needs_approval", "done", "failed")
+
+
+class LearningCourse(Base):
+    """One course of one person. `plan` is the approved syllabus (modules in order, lessons with
+    stable concept ids); `pending_plan` a revision waiting for approval."""
+
+    __tablename__ = "courses"
+    __table_args__ = (
+        CheckConstraint(_in("status", COURSE_STATUSES), name="status"),
+        CheckConstraint(
+            _in("level", ("beginner", "intermediate", "advanced", "expert")), name="level"
+        ),
+        CheckConstraint(_in("run", ("javascript", "none")), name="run"),
+        CheckConstraint("version >= 1", name="version"),
+        UniqueConstraint("user_id", "client_id", name="uq_courses_user_id_client_id"),
+        Index("ix_learning_courses_user_id_updated_at", "user_id", "updated_at"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    client_id: Mapped[str | None] = mapped_column(String(64))
+    technology: Mapped[str] = mapped_column(String(32))
+    technology_name: Mapped[str] = mapped_column(String(80))
+    category: Mapped[str] = mapped_column(String(32))
+    level: Mapped[str] = mapped_column(String(12))
+    title: Mapped[str] = mapped_column(String(120))
+    objective: Mapped[str] = mapped_column(String(1200))
+    language: Mapped[str] = mapped_column(String(32), server_default="none")
+    run: Mapped[str] = mapped_column(String(12), server_default="none")
+    status: Mapped[str] = mapped_column(String(12), server_default="draft")
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    request: Mapped[str] = mapped_column(String(2000), server_default="")
+    plan: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    pending_plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    review: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    last_concept: Mapped[str | None] = mapped_column(String(160))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class LearningCourseLesson(Base):
+    """A lesson of a course: planned (title only) until generated, then checked; available to
+    study only once `published` (validated and approved)."""
+
+    __tablename__ = "course_lessons"
+    __table_args__ = (
+        CheckConstraint(_in("status", LESSON_STATUSES), name="status"),
+        UniqueConstraint("course_id", "concept_id", name="uq_course_lessons_course_id_concept_id"),
+        Index("ix_learning_course_lessons_course_id_position", "course_id", "position"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{S}.courses.id", ondelete="CASCADE"))
+    concept_id: Mapped[str] = mapped_column(String(160))
+    module_key: Mapped[str] = mapped_column(String(48))
+    position: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(120))
+    summary: Mapped[str] = mapped_column(String(400), server_default="")
+    status: Mapped[str] = mapped_column(String(12), server_default="planned")
+    published: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    content: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    checks: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    extras: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    error: Mapped[str | None] = mapped_column(String(400))
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class LearningCourseJob(Base):
+    """A course-building run: its steps (each with status and detail), the AI calls it made."""
+
+    __tablename__ = "course_jobs"
+    __table_args__ = (
+        CheckConstraint(_in("kind", JOB_KINDS), name="kind"),
+        CheckConstraint(_in("status", JOB_STATUSES), name="status"),
+        Index("ix_learning_course_jobs_user_id_created_at", "user_id", "created_at"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    course_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(f"{S}.courses.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(16), server_default="running")
+    request: Mapped[str] = mapped_column(String(2000), server_default="")
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    error: Mapped[str | None] = mapped_column(String(400))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()
+
+
+class LearningPath(Base):
+    __tablename__ = "paths"
+    __table_args__ = (Index("ix_learning_paths_user_id", "user_id"), {"schema": S})
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    title: Mapped[str] = mapped_column(String(120))
+    course_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = _ts()

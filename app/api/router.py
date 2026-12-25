@@ -28,6 +28,7 @@ from app.api.v1 import (
     kratos_ai,
     learning,
     learning_ai,
+    learning_courses,
     live,
     market,
     mt5_push,
@@ -109,6 +110,8 @@ api_router.include_router(fitness_ai.router)
 api_router.include_router(learning.router)
 # /api/v1/learning/mentor and /ai: the Learning mentor (docs/51)
 api_router.include_router(learning_ai.router)
+# /api/v1/learning/catalog, /courses, /paths: the course builder (docs/51)
+api_router.include_router(learning_courses.router)
 # /api/v1/places: Places to Visit, collections, visits, Maps links (docs/50)
 api_router.include_router(places.router)
 # /api/v1/trips: trips, stops, schedule, route, the Trip Assistant (docs/50)
