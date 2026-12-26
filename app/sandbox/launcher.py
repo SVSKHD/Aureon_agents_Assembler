@@ -349,7 +349,7 @@ def result_from_supervisor(
     base["stderr_tail"] = _safe_text(tail, STDERR_TAIL) if tail else ""
 
     def res(status: str, code: str | None, **kw: Any) -> SandboxResult:
-        return SandboxResult(status=status, error_code=code, **base, **kw)  # type: ignore[arg-type]
+        return SandboxResult(status=status, error_code=code, **base, **kw)
 
     if killed == "cancelled":
         return res("cancelled", "cancelled")
@@ -676,7 +676,8 @@ class DockerSandboxLauncher(SandboxRunner):
         return iso
 
     async def _probe(self) -> Isolation | None:
-        def no(problem: str) -> None:
+        def no(problem: str) -> Isolation | None:
+            """Record why no isolation is available; returns the probe's "none" result."""
             self.last_probe_problem = problem
             return None
 

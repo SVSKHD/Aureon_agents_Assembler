@@ -96,10 +96,10 @@ def _summary(task: OrchTask, counts: dict[str, int], ai: metrics.RunAi) -> Runti
         workflow_id=task.workflow_id,
         workflow_version=task.workflow_version,
         title=task.title,
-        status=task.status,  # type: ignore[arg-type]
+        status=task.status,
         paused=task.paused,
         cancel_requested=task.cancel_requested,
-        engine=task.engine,  # type: ignore[arg-type]
+        engine=task.engine,
         python_only=task.python_only if task.engine == graph_store.ENGINE else None,
         created_at=task.created_at,
         finished_at=task.finished_at,
@@ -156,12 +156,12 @@ def _step_out(s: OrchStep, x: Any | None, parent_key: str | None, prev: str | No
         id=s.id,
         key=_step_key(s),
         name=s.name,
-        status=s.status,  # type: ignore[arg-type]
+        status=s.status,
         skip_reason=s.skip_reason,
         parent_key=parent_key,
         iteration_index=s.iteration_index,
         depends_on=depends_on,
-        trigger_rule=s.trigger_rule if graph else None,  # type: ignore[arg-type]
+        trigger_rule=s.trigger_rule if graph else None,
         condition=s.condition,
         plugin_id=s.plugin_id,
         plugin_version=s.plugin_version,

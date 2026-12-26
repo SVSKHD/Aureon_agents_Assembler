@@ -58,7 +58,7 @@ async def _reaper(launcher: DockerSandboxLauncher, stopping: asyncio.Event) -> N
 
 
 async def main() -> int:
-    settings = LauncherSettings()  # type: ignore[call-arg]
+    settings = LauncherSettings()
     configure_logging(settings.LOG_LEVEL)
     launcher = DockerSandboxLauncher(
         LauncherConfig(

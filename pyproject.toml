@@ -48,6 +48,8 @@ dev = [
     "types-croniter",
     "pandas-stubs",
     "types-openpyxl",
+    # Stubs for jsonschema (app/plugins/schema_check.py, app/plugins/executor.py).
+    "types-jsonschema",
     "pyyaml>=6.0",
     # The vendored Aureon v1.63 client the compatibility tests drive (tests/fixtures).
     "requests>=2.31",

@@ -50,6 +50,13 @@ import threading
 import time
 import zipfile
 
+# Typing-only imports: the supervisor must not load extra modules the child would inherit
+# (see above), so `typing` is never imported at run time (annotations are strings).
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any, BinaryIO
+
 PROTOCOL = 1
 HEADER_RE = re.compile(rb"^AUREON-JOB 1 (\d{1,9})\n$")
 MAX_JOB_BYTES = 24 * 1024 * 1024
@@ -181,7 +188,7 @@ class JobError(Exception):
 # --- job input --------------------------------------------------------------------------------
 
 
-def read_job(stream: io.BufferedReader | io.BytesIO) -> dict:
+def read_job(stream: BinaryIO) -> dict[str, Any]:
     header = b""
     while not header.endswith(b"\n"):
         ch = stream.read(1)
@@ -211,14 +218,14 @@ def read_job(stream: io.BufferedReader | io.BytesIO) -> dict:
     return job
 
 
-def _int(limits: dict, key: str, lo: int, hi: int) -> int:
+def _int(limits: dict[str, Any], key: str, lo: int, hi: int) -> int:
     v = limits.get(key)
     if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
         raise JobError("bad_job", f"limit {key} out of range")
     return v
 
 
-def parse_job(job: dict) -> dict:
+def parse_job(job: dict[str, Any]) -> dict[str, Any]:
     """Validate the job and return the normalised fields (raises JobError)."""
     entry = job.get("entrypoint")
     if not isinstance(entry, str) or not ENTRY_RE.match(entry):
@@ -352,7 +359,7 @@ def make_audit_hook(report, *, read_roots: tuple[str, ...], write_roots: tuple[s
         report(event, detail)
         raise SandboxPolicyError(f"sandbox policy: {event} is not allowed")
 
-    def hook(event: str, args: tuple) -> None:
+    def hook(event: str, args: tuple[object, ...]) -> None:
         me = threading.get_ident()
         if me in busy:
             return
@@ -398,7 +405,7 @@ def make_audit_hook(report, *, read_roots: tuple[str, ...], write_roots: tuple[s
     return hook
 
 
-def _send(fd: int, record: dict) -> None:
+def _send(fd: int, record: dict[str, Any]) -> None:
     data = json.dumps(record, separators=(",", ":"), default=str).encode() + b"\n"
     view = memoryview(data)
     while view:
@@ -411,7 +418,7 @@ def _send(fd: int, record: dict) -> None:
         view = view[n:]
 
 
-def _set_limits(spec: dict) -> None:
+def _set_limits(spec: dict[str, Any]) -> None:
     mem = spec["memory_bytes"]
     cpu = spec["cpu_seconds"]
     for lim, value in (
@@ -431,7 +438,7 @@ def _set_limits(spec: dict) -> None:
     # pids cgroup limit (PidsLimit) is the process-count boundary.
 
 
-def violation_reporter(fd: int, limit: int = MAX_VIOLATIONS):
+def violation_reporter(fd: int, limit: int = MAX_VIOLATIONS) -> Callable[[str, str], None]:
     """The hook's report function. Everything it calls is a builtin captured here (the plugin
     can rebind ``os.write`` or ``json.dumps`` in its own namespace, not these references), and
     the record is hex-framed without the json module: ``V <event-hex> <detail-hex>\n``."""
@@ -481,7 +488,7 @@ def parse_violations(buf: bytes) -> list[str]:
     return out
 
 
-def run_child(spec: dict, res_w: int, log_w: int, viol_w: int) -> None:
+def run_child(spec: dict[str, Any], res_w: int, log_w: int, viol_w: int) -> None:
     """In the forked child. Never returns."""
     code = 70
     try:
@@ -536,7 +543,9 @@ def run_child(spec: dict, res_w: int, log_w: int, viol_w: int) -> None:
         os._exit(code)
 
 
-def _call(entry: str, inp: dict, cfg: dict, secrets: dict) -> dict:
+def _call(
+    entry: str, inp: dict[str, Any], cfg: dict[str, Any], secrets: dict[str, Any]
+) -> dict[str, Any]:
     import importlib
 
     module_name, func_name = entry.split(":")
@@ -645,7 +654,7 @@ def _not_dumpable() -> None:
         libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE, SUID_DUMP_DISABLE
 
 
-def supervise(spec: dict) -> dict:
+def supervise(spec: dict[str, Any]) -> dict[str, Any]:
     t0 = time.monotonic()
     max_out = spec["max_output_bytes"]
     # A result record wraps the output: allow the JSON envelope on top of the cap.
@@ -748,7 +757,7 @@ def supervise(spec: dict) -> dict:
             pass
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     cpu_ms = int((usage.ru_utime + usage.ru_stime) * 1000)
-    out: dict = {
+    out: dict[str, Any] = {
         "wall_ms": int((time.monotonic() - t0) * 1000),
         "cpu_ms": cpu_ms,
         "peak_memory_bytes": int(usage.ru_maxrss) * 1024,
@@ -764,7 +773,7 @@ def supervise(spec: dict) -> dict:
     violations = parse_violations(bytes(viol_buf))
     if exit_code == EXIT_CHANNEL_TAMPERED and len(violations) < MAX_VIOLATIONS:
         violations.append("violation_channel:tampered")
-    record: dict | None = None
+    record: dict[str, Any] | None = None
     for line in bytes(result_buf).split(b"\n"):
         if not line.strip() or reason == "output_too_large":
             continue
@@ -783,7 +792,9 @@ def supervise(spec: dict) -> dict:
     pids_hit = pids_before is not None and pids_after is not None and pids_after > pids_before
     out["limits_hit"] = [n for n, hit in (("memory", oom), ("pids", pids_hit)) if hit]
 
-    def done(status: str, code: str | None = None, kind: str | None = None, **kw: object) -> dict:
+    def done(
+        status: str, code: str | None = None, kind: str | None = None, **kw: object
+    ) -> dict[str, Any]:
         out.update(status=status, error_code=code, kind=kind, **kw)
         return out
 
@@ -827,7 +838,7 @@ def supervise(spec: dict) -> dict:
     return done("failed", code, kind, **extra)
 
 
-def emit(result: dict) -> None:
+def emit(result: dict[str, Any]) -> None:
     """The one result line on stdout (the plugin child cannot write here: its stdout is the
     log pipe)."""
     result.setdefault("protocol", PROTOCOL)

@@ -304,8 +304,10 @@ async def create_version(
     compiled: wf_compiler.CompiledWorkflow | None = None
     if isinstance(defn, WorkflowDefinitionV2):
         compiled = await compile_v2(db, defn, settings=settings)
+        sha = compiled.definition_sha256
     else:
         await validate_definition(db, defn, settings=settings)
+        sha = definition_sha(defn)
     await db.execute(
         pg_insert(OrchWorkflow)
         .values(
@@ -321,7 +323,6 @@ async def create_version(
         select(OrchWorkflow).where(OrchWorkflow.id == defn.id).with_for_update()
     )  # serialises version numbering per workflow
     assert wf is not None
-    sha = compiled.definition_sha256 if compiled is not None else definition_sha(defn)
     same = await db.scalar(
         select(OrchWorkflowVersion).where(
             OrchWorkflowVersion.workflow_id == defn.id, OrchWorkflowVersion.sha256 == sha

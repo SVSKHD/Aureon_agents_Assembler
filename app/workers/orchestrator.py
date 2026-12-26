@@ -222,7 +222,7 @@ class GraphPool:
             stop = asyncio.Event()
             t = asyncio.create_task(run_graph_claim(self.sm, self.settings, c, cancel=stop))
             self.inflight[t] = stop
-            t.add_done_callback(lambda done: self.inflight.pop(done, None))  # type: ignore[arg-type]
+            t.add_done_callback(lambda done: self.inflight.pop(done, None))
         return len(claims)
 
     async def wait_any(self, seconds: float) -> None:

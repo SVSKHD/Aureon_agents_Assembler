@@ -98,7 +98,7 @@ def _check_patterns(node: Any, depth: int = 0) -> None:
             _check_patterns(v, depth + 1)
 
 
-def bounded_validator(schema: Mapping[str, Any]) -> Any:
+def bounded_validator(schema: dict[str, Any]) -> Any:
     """A validator for `schema` whose regex keywords run on RE2. Raises jsonschema's
     SchemaError for an invalid schema and UnsupportedPattern for a pattern RE2 refuses."""
     import jsonschema
@@ -106,7 +106,8 @@ def bounded_validator(schema: Mapping[str, Any]) -> Any:
     base = jsonschema.validators.validator_for(schema, default=jsonschema.Draft202012Validator)
     base.check_schema(schema)
     _check_patterns(schema)
-    cls = jsonschema.validators.extend(
+    # types-jsonschema leaves validators.extend unannotated (stub limitation)
+    cls = jsonschema.validators.extend(  # type: ignore[no-untyped-call]
         base,
         {
             "pattern": _pattern,
