@@ -3,6 +3,9 @@
     GET /api/public/shares/{doc_id}    a shared document (namespace aureon-shares) whose
                                        data.isPublic is true; anything else is 404
     GET /api/public/forex?limit=       server-pulled news items (namespace forex), newest first
+    GET /api/public/profile[/{handle}] the published profile (primary, or by handle), private
+                                       sections, entries, items and links removed (docs/53)
+    GET /api/public/profile/{handle}/images/{id}  an image the published profile shows
 
 Both are rate limited per client IP (PUBLIC_RATE_LIMIT_PER_MINUTE) in Redis. Owner ids
 (`ownerId`, `userId`) are stripped from the returned data at every depth.
@@ -13,15 +16,19 @@ from __future__ import annotations
 import hashlib
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy import and_, select
 
 from app.agents.trading.ratelimit import BrokerRateLimiter, RateLimitExceeded, Window
 from app.api.ui import ui_module
+from app.api.v1.profile import PublicOut
 from app.auth.deps import DbSession, SettingsDep
 from app.core.logging import get_logger
 from app.models.finance import astra_documents
+from app.models.profile import HANDLE_RE
 from app.schemas.finance import PublicDocumentOut
+from app.services import profile as profile_svc
 from app.services.audit import ClientInfo
 
 log = get_logger(__name__)
@@ -105,3 +112,48 @@ async def list_forex(
         )
     ).all()
     return [_out(r) for r in rows]
+
+
+# --- the public profile (docs/53-profile.md) --------------------------------------------------
+
+ProfileHandle = Annotated[str, Path(pattern=HANDLE_RE)]
+PUBLIC_CACHE = "public, max-age=60"
+
+
+async def _profile(db: Any, handle: str | None, response: Response) -> PublicOut:
+    try:
+        out = await profile_svc.public(db, handle)
+    except profile_svc.ProfileError as exc:
+        raise HTTPException(exc.status, "profile not found") from exc
+    response.headers["Cache-Control"] = PUBLIC_CACHE
+    return PublicOut(**out)
+
+
+@router.get("/profile", response_model=PublicOut, dependencies=[Limited])
+async def get_primary_profile(db: DbSession, response: Response) -> PublicOut:
+    return await _profile(db, None, response)
+
+
+@router.get("/profile/{handle}", response_model=PublicOut, dependencies=[Limited])
+async def get_profile(handle: ProfileHandle, db: DbSession, response: Response) -> PublicOut:
+    return await _profile(db, handle, response)
+
+
+@router.get(
+    "/profile/{handle}/images/{image_id}", response_class=FileResponse, dependencies=[Limited]
+)
+async def get_profile_image(
+    handle: ProfileHandle,
+    image_id: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")],
+    db: DbSession,
+    settings: SettingsDep,
+) -> FileResponse:
+    try:
+        path, ctype = await profile_svc.image_for(db, settings, handle, image_id, public_only=True)
+    except profile_svc.ProfileError as exc:
+        raise HTTPException(exc.status, "image not found") from exc
+    return FileResponse(
+        path,
+        media_type=ctype,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=3600"},
+    )

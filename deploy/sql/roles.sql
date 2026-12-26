@@ -163,7 +163,7 @@ DECLARE
   -- `audit` is handled separately below (append-only by default).
   dml_schemas text[] := ARRAY['core', 'ai', 'agents', 'trading', 'dhan', 'mt5', 'github', 'devops',
                               'aureon', 'spasta', 'orch', 'music', 'plugins', 'fitness',
-                              'places', 'learning', 'builder'];
+                              'places', 'learning', 'builder', 'profile'];
 BEGIN
   FOREACH s IN ARRAY dml_schemas || ARRAY['audit'] LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s);
