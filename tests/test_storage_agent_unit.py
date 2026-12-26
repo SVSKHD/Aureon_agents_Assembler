@@ -361,3 +361,19 @@ def test_a_second_agent_does_not_start(env: Any) -> None:
     a.setup()
     with pytest.raises(SystemExit, match="already running"):
         sa.Agent(a.cfg).setup()
+
+
+def test_an_earlier_root_singles_out_one_project(env: Any) -> None:
+    a, ssd, _ = env
+    put(ssd / "work/p-live/a.mp4")
+    put(ssd / "work/p-old/b.mp4")
+    base = {"service": "Reels", "disk": "ssd", "min_bytes": 1}
+    a.cfg["roots"] = [
+        {**base, "id": "live", "path": str(ssd / "work/p-live"), "policy": "protected",
+         "reason": "In daily use"},
+        {**base, "id": "p", "path": str(ssd / "work/p-*"), "policy": "manage"},
+    ]  # fmt: skip
+    a.setup()
+    a.scan()
+    got = {n: i["protect_reason"] for n, i in by_name(a).items()}
+    assert got == {"a.mp4": "In daily use", "b.mp4": None} and len(a.items) == 2

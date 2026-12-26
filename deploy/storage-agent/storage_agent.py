@@ -241,11 +241,13 @@ class Agent:
         return c
 
     def roots(self) -> list[dict[str, Any]]:
-        out = []
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()  # an earlier entry wins, so one project can be singled out
         for r in self.cfg["roots"]:
             for path in sorted(glob.glob(r["path"])):
-                if os.path.islink(path) or not os.path.isdir(path):
+                if os.path.islink(path) or not os.path.isdir(path) or path in seen:
                     continue
+                seen.add(path)
                 name = os.path.basename(path)
                 rid = r["id"] if path == r["path"] else f"{r['id']}:{name}"
                 out.append({**r, "id": rid, "path": path, "label": r.get("label") or name})

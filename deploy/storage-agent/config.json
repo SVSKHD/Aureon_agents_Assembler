@@ -29,6 +29,8 @@
     {"label": "Finished Aquakart reels", "root": "aquakart-hdd", "path": "reels/exports"}
   ],
   "roots": [
+    {"id": "aquakart-live", "path": "/home/svskhd8/work/aquakart-christmas-luxury*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "protected", "reason": "Used by the daily reel production", "min_bytes": 1},
+    {"id": "aquakart-template", "path": "/home/svskhd8/work/aquakart-reel-v2", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "protected", "reason": "Used by the reel templates", "min_bytes": 1},
     {"id": "aquakart", "path": "/home/svskhd8/work/aquakart-*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "manage", "project": true, "min_age_days": 2, "min_bytes": 1},
     {"id": "aquakart-hdd", "label": "Aquakart reel production", "path": "/mnt/spasta-data/ai-storage/aquakart", "service": "Aquakart reels", "disk": "hdd", "category": "aquakart", "policy": "protected", "reason": "Reel production is active here", "min_bytes": 1},
     {"id": "motiondozze", "path": "/home/svskhd8/work/motiondozze-*", "service": "MotionDozze reels", "disk": "ssd", "category": "ai_assets", "policy": "protected", "reason": "Awaiting your review of Reel 001"},
