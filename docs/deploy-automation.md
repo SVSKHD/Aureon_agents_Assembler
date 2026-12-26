@@ -110,3 +110,6 @@ systemctl list-timers aureon-deploy.timer
 A rollback by hand leaves `origin` ahead of the server. The poller does not redeploy the same
 commit (it compares with the last *deployed* SHA), but the next merge deploys everything up to
 it, bad commit included, so revert it on GitHub as well.
+
+Migration numbering across concurrent branches, the deploy-time migration preflight and the
+`production-backend.json` record: [ops/migration-coordination.md](ops/migration-coordination.md).
