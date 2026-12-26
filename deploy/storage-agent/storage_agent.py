@@ -17,6 +17,8 @@ Rules (docs/52-storage.md):
 - A folder can be trashed only when every file below it could be trashed on its own.
 - Previews: the API asks for one listed item over a local socket and gets a read-only descriptor.
   It never sees the SSD's folders.
+- No Docker access and no programs: Docker's numbers come from docker_inventory.py as a file.
+  Start it with run_restricted.py, which has the kernel enforce all of this.
 - No bulk copying or hashing while a lock in `busy_locks` is held (a reel is being produced).
 """
 
@@ -35,7 +37,6 @@ import re
 import socket
 import stat
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -57,7 +58,7 @@ CATEGORIES = (
     "images", "videos", "audio", "aquakart", "spasta_studio", "ai_assets", "models", "backups",
     "jenkins", "temp", "docker_images", "docker_containers", "docker_volumes", "other",
 )  # fmt: skip
-ACTIONS = {"trash", "move", "remove_image", "restore", "purge", "config"}
+ACTIONS = {"trash", "move", "restore", "purge", "config"}
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 CHUNK = 4 << 20
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -81,11 +82,12 @@ def iso(ts: float | datetime | None = None) -> str:
 
 def write_json(path: Path, data: Any, mode: int = 0o644) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)  # permissions set at creation
+    with open(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, separators=(",", ":"))
         f.flush()
         os.fsync(f.fileno())
-    os.chmod(tmp, mode)
     os.replace(tmp, path)
 
 
@@ -147,24 +149,6 @@ def media(name: str) -> tuple[str | None, str | None]:
     return mt, None
 
 
-def run(*cmd: str, timeout: float = 60) -> str | None:
-    """A fixed command (never built from a request except a validated image id)."""
-    try:
-        r = subprocess.run(  # noqa: S603
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout if r.returncode == 0 else None
-
-
-def to_bytes(text: str | None) -> int | None:
-    m = re.fullmatch(r"([\d.]+)\s*([kKMGT]?)B?.*", (text or "").strip())
-    if not m:
-        return None
-    return int(float(m[1]) * {"": 1, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}[m[2]])
-
-
 class Agent:
     def __init__(self, cfg: dict[str, Any]) -> None:
         self.cfg = cfg
@@ -174,7 +158,7 @@ class Agent:
         self.moved = self.base / "moved"
         self.disks: dict[str, str] = cfg["disks"]
         self.trash_dirs = {k: Path(v) for k, v in cfg["trash_dirs"].items()}
-        self.docker = bool(cfg.get("docker", True))
+        self.health: dict[str, str | None] = {}
         self.bps = float(cfg.get("copy_mb_per_s", 10)) * 1e6
         self.items: dict[str, dict[str, Any]] = {}
         self.folders: dict[str, dict[str, Any]] = {}
@@ -540,80 +524,42 @@ class Agent:
 
     # --- Docker (read-only listing) -------------------------------------------------------
 
-    def rollback_ids(self) -> set[str]:
-        """Image ids that a pre-deploy record names as a tagged version: kept for rollback."""
-        out = set()
-        for pat in self.cfg.get("image_records", []):
-            for p in glob.glob(pat):
-                with contextlib.suppress(OSError):
-                    for line in Path(p).read_text().splitlines():
-                        if "<none>" not in line:
-                            out.update(re.findall(r"\b[0-9a-f]{12}\b", line))
-        return out
-
-    def docker_rows(self, *cmd: str) -> list[dict[str, Any]] | None:
-        out = run("docker", *cmd, "--format", "{{json .}}", timeout=120)
-        return None if out is None else [json.loads(x) for x in out.splitlines() if x.strip()]
-
     def scan_docker(self) -> None:
-        if not self.docker:
+        """What docker_inventory.py published. Shown only: nothing here can change Docker."""
+        d = read_json(Path(self.cfg["inventory_dir"]) / "inventory.json")
+        if not isinstance(d, dict):
             return
-        raw = run("docker", "system", "df", "-v", "--format", "{{json .}}", timeout=300)
-        used = run("sh", "-c", "docker ps -aq | xargs -r docker inspect -f '{{.Image}}'")
-        if raw is None or used is None:
-            return  # keep the last good listing
-        df, inuse, held = json.loads(raw), set(used.split()), self.rollback_ids()
         notes = read_json(self.state / "volume-notes.json", {})
         items = []
 
-        def add(kind: str, cat: str, key: str, name: str, size: str | None, why: str | None,
-                detail: str | None, created: str | None, acts: list[str]) -> None:  # fmt: skip
+        def add(kind: str, cat: str, key: str, name: str, size: int | None, why: str,
+                detail: str | None) -> None:  # fmt: skip
             items.append({
                 "id": self.item_id(kind, key), "name": name, "path": key, "root": "docker",
                 "rel": key, "disk": "ssd", "category": cat, "service": "Docker", "kind": kind,
-                "bytes": to_bytes(size), "modified_at": created, "mtime_ns": None,
-                "media_type": None, "preview": None, "protected": why is not None,
-                "protect_reason": why, "actions": acts, "detail": detail,
+                "bytes": size, "modified_at": None, "mtime_ns": None, "media_type": None,
+                "preview": None, "protected": True, "protect_reason": why, "actions": [],
+                "detail": detail,
             })  # fmt: skip
 
-        for i in df.get("Images") or []:
-            iid = i["ID"] if i["ID"].startswith("sha256:") else "sha256:" + i["ID"]
-            tag = f"{i['Repository']}:{i['Tag']}"
-            why = None
-            busy = str(i.get("Containers")) not in ("0", "N/A")
-            if busy or any(u.startswith(iid) for u in inuse):
-                why = "Used by a container"
-            elif i["Repository"] != "<none>":
-                why = "Tagged image (current or rollback version)"
-            elif iid[7:19] in held:
-                why = "Earlier release kept for rollback"
-            add("image", "docker_images", iid, "untagged image" if "<none>" in tag else tag,
-                i.get("UniqueSize") or i.get("Size"), why, f"Created {i.get('CreatedSince')}",
-                None, [] if why else ["remove_image"])  # fmt: skip
-        for c in df.get("Containers") or []:
-            add("container", "docker_containers", c["ID"], c["Names"], c.get("Size"),
-                "Containers are managed by their service", c.get("Status"), None, [])  # fmt: skip
-        for v in df.get("Volumes") or []:
-            links = str(v.get("Links", "0"))
-            why = "In use" if links not in ("0", "N/A") else "Kept for your review"
-            add("volume", "docker_volumes", v["Name"], v["Name"][:12] if len(v["Name"]) == 64
-                else v["Name"], v.get("Size"), why, notes.get(v["Name"]), None, [])  # fmt: skip
-        self.docker_items = items
-        rows = {r["Type"]: to_bytes(r["Size"]) for r in self.docker_rows("system", "df") or []}
-        self.docker_sum = {
-            "images_bytes": rows.get("Images"), "build_cache_bytes": rows.get("Build Cache"),
-            "volumes_bytes": rows.get("Local Volumes"), "containers_bytes": rows.get("Containers"),
-        }  # fmt: skip
+        for i in d["images"]:
+            why = ("Used by a container" if i["in_use"]
+                   else "Tagged image (current or rollback version)" if i["tags"]
+                   else "Not used; Docker is managed on the server")  # fmt: skip
+            add("image", "docker_images", i["id"], (i["tags"] or ["untagged image"])[0],
+                i["bytes"], why, None)  # fmt: skip
+        for c in d["containers"]:
+            add("container", "docker_containers", c["id"], c["name"], c["bytes"],
+                "Containers are managed by their service", c["state"])  # fmt: skip
+        for v in d["volumes"]:
+            name = v["name"]
+            add("volume", "docker_volumes", name, name[:12] if len(name) == 64 else name,
+                v["bytes"], "In use" if v["in_use"] else "Kept for your review",
+                notes.get(name))  # fmt: skip
+        self.docker_items, self.docker_sum = items, d["totals"]
+        self.health = d.get("smart") or {}
 
     # --- overview, history, duplicates ----------------------------------------------------
-
-    def smart(self, drive: str | None) -> str | None:
-        if not drive:
-            return None
-        out = run("busctl", "get-property", "org.freedesktop.UDisks2",
-                  f"/org/freedesktop/UDisks2/drives/{drive}",
-                  "org.freedesktop.UDisks2.Drive.Ata", "SmartFailing", timeout=10)  # fmt: skip
-        return {"b false": "ok", "b true": "failing"}.get((out or "").strip())
 
     def disk_info(self) -> list[dict[str, Any]]:
         out = []
@@ -625,7 +571,7 @@ class Agent:
                 "id": did, "label": did.upper(), "mount": mount, "total_bytes": total,
                 "used_bytes": used, "available_bytes": avail, "reserved_bytes": free - avail,
                 "percent": round(100 * used / max(1, used + avail), 1),
-                "health": self.smart(self.cfg.get("drives", {}).get(did)),
+                "health": self.health.get(did),
             })  # fmt: skip
         return out
 
@@ -639,12 +585,10 @@ class Agent:
                         "disk": r["disk"], "category": r.get("category") or "other",
                         "bytes": size, "protected": r["policy"] != "manage",
                         "note": None if size is not None else "Not readable"})  # fmt: skip
-        for m in self.cfg.get("container_dirs", []):  # databases: measured inside their container
-            txt = run("docker", "exec", m["container"], "du", "-sk", m["path"], timeout=30)
-            size = int(txt.split()[0]) * 1024 if txt and txt.split()[0].isdigit() else None
+        for m in self.cfg.get("container_dirs", []):  # closed to this program: named, not measured
             out.append({"id": "c:" + m["container"], "label": m["label"], "service": m["service"],
-                        "disk": m["disk"], "category": "other", "bytes": size, "protected": True,
-                        "note": "Live data. Never changed from here."})  # fmt: skip
+                        "disk": m["disk"], "category": "other", "bytes": None, "protected": True,
+                        "note": "Live data. Closed to the storage agent."})  # fmt: skip
         return out
 
     def publish_overview(self, consumers: list[dict[str, Any]] | None = None) -> None:
@@ -853,8 +797,8 @@ class Agent:
             src = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=sfd)
             try:
                 st = os.fstat(src)
-                out = os.open(part, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
-                              dir_fd=dfd)  # fmt: skip
+                out = os.open(part, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                              stat.S_IMODE(st.st_mode) & 0o777, dir_fd=dfd)  # fmt: skip
                 try:
                     h, t = hashlib.sha256(), time.monotonic()
                     while x := os.read(src, CHUNK):
@@ -877,7 +821,6 @@ class Agent:
                         st.st_ino, st.st_size, st.st_mtime_ns,
                     ):  # fmt: skip
                         raise Refused("it changed while copying; the original was kept")
-                    os.fchmod(out, stat.S_IMODE(st.st_mode))
                     os.utime(out, ns=(st.st_atime_ns, st.st_mtime_ns))
                     try:
                         os.stat(dname, dir_fd=dfd, follow_symlinks=False)
@@ -899,18 +842,6 @@ class Agent:
         self.items.pop(iid, None)
         self.touched.update((root["id"], "moved"))
         return st.st_blocks * 512, "moved to the HDD; a link keeps the old path working"
-
-    def do_remove_image(self, iid: str, _: dict[str, Any]) -> tuple[int | None, str | None]:
-        self.scan_docker()
-        it = next((i for i in self.docker_items if i["id"] == iid), None)
-        if it is None or it["kind"] != "image":
-            raise Refused("no longer listed")
-        if it["protected"] or not re.fullmatch(r"sha256:[0-9a-f]{12,64}", it["path"]):
-            raise Refused(it["protect_reason"] or "not a valid image id")
-        if run("docker", "image", "rm", it["path"], timeout=120) is None:  # never --force
-            raise Refused("Docker refused to remove it")
-        self.docker_items = [i for i in self.docker_items if i["id"] != iid]
-        return None, "removed"
 
     # --- requests -------------------------------------------------------------------------
 
@@ -953,7 +884,6 @@ class Agent:
         write_json(out, op)
         fn = getattr(self, f"do_{op['action']}")  # one of ACTIONS, checked above
         freed: int | None = 0
-        before = os.statvfs("/") if op["action"] == "remove_image" else None
         for row, iid in zip(op["items"], ids, strict=True):
             try:
                 got, msg = fn(iid, op)
@@ -964,10 +894,6 @@ class Agent:
             except Exception as exc:
                 row.update(state="failed", message=type(exc).__name__)
             write_json(out, op)
-        if before is not None:  # shared layers: only the disk itself knows
-            time.sleep(float(self.cfg.get("settle_s", 5)))
-            after = os.statvfs("/")
-            freed = max(0, (after.f_bavail - before.f_bavail) * after.f_frsize)
         states = {r["state"] for r in op["items"]}
         op["state"] = "done" if states == {"done"} else "partial" if "done" in states else "failed"
         op.update(finished_at=iso(), actual_bytes=freed)
@@ -1022,17 +948,19 @@ class Agent:
         finally:
             os.close(fd)
 
-    def serve_previews(self) -> None:
+    def listen(self) -> None:
         path = self.base / "preview.sock"
         path.unlink(missing_ok=True)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(str(path))
         os.chmod(path, 0o666)  # noqa: S103 - who may use it is checked by account, in answer()
         srv.listen(16)
+        self.previews: socket.socket = srv
 
+    def serve_previews(self) -> None:
         def loop() -> None:
             while True:
-                c, _ = srv.accept()
+                c, _ = self.previews.accept()
                 with c, contextlib.suppress(OSError):
                     self.answer(c)
 
@@ -1072,6 +1000,7 @@ def main() -> None:
         agent.refresh()
         agent.poll()
     else:
+        agent.listen()
         agent.daemon()
 
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Aureon: refresh the Docker storage statistics
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -27,7 +27,8 @@ def agent(tmp_path: Path) -> Any:
     root = {"service": "Gen", "policy": "manage", "min_bytes": 1}
     a = sa.Agent({
         "state_dir": str(hdd / "sm"), "disks": {"ssd": str(ssd), "hdd": str(hdd)},
-        "require_two_disks": False, "docker": False, "request_uids": [os.getuid()],
+        "require_two_disks": False, "inventory_dir": str(hdd / "inventory"),
+        "request_uids": [os.getuid()],
         "hdd_keep_gb": 0, "copy_mb_per_s": 1000,
         "trash_dirs": {"ssd": str(ssd / "trash"), "hdd": str(hdd / "sm/trash")},
         "roots": [
@@ -174,6 +175,7 @@ async def test_blocked_plan_config_and_missing_agent(
 
 
 async def test_folders_and_ssd_preview(make_env: EnvFactory, agent: Any) -> None:  # noqa: F811
+    agent.listen()
     agent.serve_previews()
     async with make_env() as env:
         use(env, agent)

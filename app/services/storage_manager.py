@@ -308,10 +308,8 @@ def build_plan(cfg: StorageSettings, action: str, ids: list[str]) -> dict[str, A
             inside = sum(i.get("files") or 0 for i in (inv.get(k) for k in ids) if i)
             if inside:
                 warnings.append(f"This includes {inside} files inside the selected folders.")
-        elif action == "move":
-            warnings.append("The file is copied to the HDD, checked, and replaced by a link.")
         else:
-            warnings.append("Removed images cannot be restored. Shared layers can free less space.")
+            warnings.append("The file is copied to the HDD, checked, and replaced by a link.")
     ok = sum(r["ok"] for r in out)
     if any(r["ok"] and r["bytes"] is None for r in out):
         warnings.append("Some sizes are unknown, so the estimate is too low.")

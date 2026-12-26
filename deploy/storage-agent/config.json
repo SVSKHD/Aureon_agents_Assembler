@@ -1,5 +1,6 @@
 {
   "state_dir": "/mnt/spasta-data/ai-storage/storage-manager",
+  "inventory_dir": "/mnt/spasta-data/ai-storage/storage-inventory",
   "disks": {"ssd": "/", "hdd": "/mnt/spasta-data"},
   "drives": {"ssd": "Seagate_BarraCud_7TQ02W23", "hdd": "ST2000DM005_2U91_WFM35ETG"},
   "hdd_marker": "/mnt/spasta-data/.spasta-data-mounted",
@@ -13,10 +14,6 @@
     "hdd": "/mnt/spasta-data/ai-storage/storage-manager/trash"
   },
   "link_dirs": ["/home/svskhd8", "/home/svskhd8/work", "/home/svskhd8/.cache", "/mnt/spasta-data/ai-storage"],
-  "image_records": [
-    "/mnt/spasta-data/backups/predeploy-*/config/images.txt",
-    "/mnt/spasta-data/backups/predeploy-*/images-before.txt"
-  ],
   "container_dirs": [
     {"container": "private-ai-postgres-1", "path": "/var/lib/postgresql/data", "label": "PostgreSQL (Aureon)", "service": "PostgreSQL", "disk": "hdd"},
     {"container": "kratos-postgres", "path": "/var/lib/postgresql/data", "label": "PostgreSQL (KRATOS)", "service": "KRATOS", "disk": "hdd"},
@@ -34,8 +31,8 @@
     {"id": "aquakart", "path": "/home/svskhd8/work/aquakart-*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "manage", "project": true, "min_age_days": 2, "min_bytes": 1},
     {"id": "aquakart-hdd", "label": "Aquakart reel production", "path": "/mnt/spasta-data/ai-storage/aquakart", "service": "Aquakart reels", "disk": "hdd", "category": "aquakart", "policy": "protected", "reason": "Reel production is active here", "min_bytes": 1},
     {"id": "motiondozze", "path": "/home/svskhd8/work/motiondozze-*", "service": "MotionDozze reels", "disk": "ssd", "category": "ai_assets", "policy": "protected", "reason": "Awaiting your review of Reel 001"},
-    {"id": "scratch", "label": "Assistant scratch files", "path": "/tmp/claude-1000", "service": "Claude Code", "disk": "ssd", "category": "temp", "policy": "manage", "min_age_days": 7, "use_ctime": true},
-    {"id": "caches", "label": "User caches", "path": "/home/svskhd8/.cache", "service": "Developer tools", "disk": "ssd", "category": "temp", "policy": "manage", "listing": "children", "min_age_days": 7},
+    {"id": "scratch", "label": "Assistant scratch files", "path": "/tmp/claude-1000", "service": "Claude Code", "disk": "ssd", "category": "temp", "policy": "protected", "reason": "Scripts and tools here are in use"},
+    {"id": "caches", "label": "User caches", "path": "/home/svskhd8/.cache", "service": "Developer tools", "disk": "ssd", "category": "temp", "policy": "protected", "reason": "Programs run from here", "listing": "children"},
     {"id": "generated", "label": "Generated media", "path": "/mnt/spasta-data/ai-storage/generated-media", "service": "AI tools", "disk": "hdd", "category": "ai_assets", "policy": "manage", "min_bytes": 1},
     {"id": "higgsfield", "label": "Higgsfield data", "path": "/mnt/spasta-data/ai-storage/higgsfield", "service": "Open Higgsfield", "disk": "hdd", "category": "ai_assets", "policy": "protected", "reason": "Used by Open Higgsfield"},
     {"id": "spasta-studio", "label": "Spasta Studio", "path": "/mnt/spasta-data/ai-storage/spasta-studio", "service": "Spasta Studio", "disk": "hdd", "category": "spasta_studio", "policy": "manage", "min_age_days": 2, "min_bytes": 1},

@@ -29,7 +29,7 @@ from app.storage_settings import StorageSettingsDep
 UI_MODULE = ui_module("storage", label="Storage", group="admin", icon="hard-drive", order=80)
 router = APIRouter(prefix="/v1/storage", tags=["storage"])
 
-Action = Literal["trash", "move", "remove_image", "restore", "purge"]
+Action = Literal["trash", "move", "restore", "purge"]
 ItemId = Annotated[str, Field(pattern=r"^[0-9a-f]{24,32}$")]
 PREVIEW_HEADERS = {
     "X-Content-Type-Options": "nosniff",
