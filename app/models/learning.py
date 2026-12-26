@@ -216,7 +216,9 @@ class LearningAiInvocation(Base):
 COURSE_STATUSES = ("draft", "building", "published", "archived")
 LESSON_STATUSES = ("planned", "generating", "generated", "validated", "failed", "removed")
 JOB_KINDS = ("plan", "revise", "lessons", "more")
-JOB_STATUSES = ("running", "needs_approval", "done", "failed")
+JOB_STATUSES = ("running", "needs_approval", "done", "failed", "cancelled")
+COURSE_SOURCES = ("custom", "pack")
+RUNS = ("javascript", "typescript", "none")
 
 
 class LearningCourse(Base):
@@ -229,9 +231,11 @@ class LearningCourse(Base):
         CheckConstraint(
             _in("level", ("beginner", "intermediate", "advanced", "expert")), name="level"
         ),
-        CheckConstraint(_in("run", ("javascript", "none")), name="run"),
+        CheckConstraint(_in("run", RUNS), name="run"),
+        CheckConstraint(_in("source", COURSE_SOURCES), name="source"),
         CheckConstraint("version >= 1", name="version"),
         UniqueConstraint("user_id", "client_id", name="uq_courses_user_id_client_id"),
+        UniqueConstraint("user_id", "pack_id", name="uq_courses_user_id_pack_id"),
         Index("ix_learning_courses_user_id_updated_at", "user_id", "updated_at"),
         {"schema": S},
     )
@@ -254,6 +258,10 @@ class LearningCourse(Base):
     pending_plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     review: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     last_concept: Mapped[str | None] = mapped_column(String(160))
+    # a prebuilt pack (app/learning/packs/) the person enrolled in; custom courses have none
+    source: Mapped[str] = mapped_column(String(8), server_default="custom")
+    pack_id: Mapped[str | None] = mapped_column(String(64))
+    pack_version: Mapped[str | None] = mapped_column(String(16))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _ts()
@@ -312,6 +320,7 @@ class LearningCourseJob(Base):
     request: Mapped[str] = mapped_column(String(2000), server_default="")
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     error: Mapped[str | None] = mapped_column(String(400))
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = _ts()
 

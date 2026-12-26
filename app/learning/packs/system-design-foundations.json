@@ -1,0 +1,1114 @@
+{
+ "id": "system-design-foundations",
+ "version": "1.0.0",
+ "title": "System design foundations",
+ "summary": "The core ideas behind scalable systems: latency and throughput, scaling, load balancing, caching, replication and sharding, applied to designing a URL shortener.",
+ "technology": "system-design",
+ "technology_name": "System design",
+ "category": "architecture",
+ "level": "beginner",
+ "objective": "Reason about performance with latency, throughput and simple estimates. Choose between scaling, load balancing, caching, replication and sharding for a given problem, and apply them to a complete design of a URL shortener.",
+ "language": "none",
+ "prerequisites": [
+  "Basic web concepts: HTTP requests and responses",
+  "What a database and a server are"
+ ],
+ "sources": [
+  {
+   "title": "Amazon Builders' Library",
+   "url": "https://aws.amazon.com/builders-library/"
+  },
+  {
+   "title": "PostgreSQL: High Availability, Load Balancing, and Replication",
+   "url": "https://www.postgresql.org/docs/current/high-availability.html"
+  },
+  {
+   "title": "Redis documentation",
+   "url": "https://redis.io/docs/latest/"
+  },
+  {
+   "title": "Azure Architecture Center: cloud design patterns",
+   "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "fundamentals",
+   "title": "Fundamentals",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "system-design.fundamentals.latency-throughput",
+     "title": "Latency and throughput",
+     "summary": "Measuring how fast one request is and how many requests a system handles.",
+     "content": {
+      "explanation": "Latency is how long one request takes, from the moment it is sent until the answer arrives. Throughput is how many requests the system completes per unit of time, for example 2,000 requests per second. They are related but different: a highway can carry many cars per hour (throughput) while each trip still takes 30 minutes (latency).\n\nReport latency as percentiles, not only an average. p50 is the median; p99 means 99% of requests were faster than this value. A few slow requests hide in an average but show up in p99, and users who make many calls per page hit the tail often.\n\nLittle's Law ties them together: requests in flight = throughput x latency. At 200 requests per second and 50 ms latency, about 10 requests are in progress at any moment, which tells you how many workers or connections you need. As a system nears its capacity, queues form and latency rises sharply.",
+      "syntax": "concurrency (in flight) = throughput (req/s) x latency (s)\nexample: 200 req/s x 0.05 s = 10 requests in flight",
+      "example": "Measured on a checkout API over one minute:\n  requests completed: 120,000  -> throughput = 2,000 req/s\n  p50 latency: 40 ms   p99 latency: 900 ms\n  in flight (Little's Law): 2,000 x 0.04 s = 80 requests on average",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "One request, end to end",
+       "parts": [
+        {
+         "id": "client",
+         "label": "Client",
+         "explain": "Starts the clock when it sends the request."
+        },
+        {
+         "id": "network",
+         "label": "Network",
+         "explain": "Round-trip time adds to latency, more with distance."
+        },
+        {
+         "id": "queue",
+         "label": "Queue",
+         "explain": "Waiting for a free worker: grows as load nears capacity."
+        },
+        {
+         "id": "work",
+         "label": "Processing",
+         "explain": "Application code, database and cache calls."
+        },
+        {
+         "id": "response",
+         "label": "Response",
+         "explain": "Clock stops: this total is the request's latency."
+        }
+       ]
+      },
+      "mistakes": [
+       "Reporting only average latency and missing slow tail requests",
+       "Assuming more throughput always means lower latency",
+       "Running servers near 100% utilisation, where queues make latency explode",
+       "Ignoring network round trips when estimating latency"
+      ],
+      "memory": "Latency is how long one pizza takes to arrive; throughput is how many pizzas the shop delivers per hour. Little's Law: pizzas on the road = pizzas per hour x hours per trip.",
+      "docs": [
+       {
+        "title": "Amazon Builders' Library",
+        "url": "https://aws.amazon.com/builders-library/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-define",
+        "kind": "concept_check",
+        "prompt": "An API handles 5,000 requests per second, and each takes about 80 ms. Which number is the throughput?",
+        "language": "none",
+        "options": [
+         "5,000 requests per second",
+         "80 ms",
+         "5,000 x 80 ms"
+        ],
+        "correct": 0,
+        "explanation": "Throughput is a rate (work per time); 80 ms is the latency of one request."
+       },
+       {
+        "id": "check-p99",
+        "kind": "concept_check",
+        "prompt": "p50 latency is 30 ms and p99 is 1.2 s. What does p99 tell you?",
+        "language": "none",
+        "options": [
+         "1% of requests take longer than 1.2 s",
+         "The average request takes 1.2 s",
+         "99 requests took 1.2 s in total"
+        ],
+        "correct": 0,
+        "explanation": "p99 is the value 99% of requests are faster than; the slowest 1% are above it."
+       },
+       {
+        "id": "fill-little",
+        "kind": "fill_missing",
+        "prompt": "Little's Law: 200 requests per second at 0.05 s latency means how many requests are in flight on average?",
+        "language": "none",
+        "code": "in flight = 200 req/s x 0.05 s = ___",
+        "answer": "10"
+       },
+       {
+        "id": "check-saturation",
+        "kind": "concept_check",
+        "prompt": "A service runs at 95% CPU during peak. What usually happens to latency?",
+        "language": "none",
+        "options": [
+         "It rises sharply because requests queue",
+         "It stays flat until 100%",
+         "It drops because caches are warm"
+        ],
+        "correct": 0,
+        "explanation": "Near saturation, small load increases create long queues and big latency jumps."
+       },
+       {
+        "id": "fill-percentile",
+        "kind": "fill_missing",
+        "prompt": "Name the latency percentile that is the median.",
+        "language": "none",
+        "code": "median latency = p___",
+        "answer": "50"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Latency vs throughput?",
+        "back": "Latency: time for one request. Throughput: requests completed per unit of time"
+       },
+       {
+        "front": "Little's Law?",
+        "back": "In flight = throughput x latency"
+       },
+       {
+        "front": "Why percentiles?",
+        "back": "Averages hide slow tail requests; p95/p99 show them"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "system-design.fundamentals.scaling",
+     "title": "Vertical and horizontal scaling",
+     "summary": "Growing capacity with a bigger machine or with more machines.",
+     "content": {
+      "explanation": "Vertical scaling (scaling up) means a bigger machine: more CPU, memory or faster disks. It needs no code changes and keeps everything on one node, but it has a hard ceiling, gets expensive at the top end, and that one machine remains a single point of failure.\n\nHorizontal scaling (scaling out) means more machines running the same service behind a load balancer. It can grow much further and survives the loss of a node, but the service must be designed for it: any server must be able to handle any request.\n\nThe key is statelessness. Keep session data, uploads and caches out of a single server's memory or local disk and put them in shared stores (a database, Redis, object storage). Stateless application servers are easy to add and remove, for example with an autoscaler. Databases are harder to scale out, which is what replication and sharding (next module) address.",
+      "syntax": "vertical:   1 server  4 vCPU -> 1 server 16 vCPU\nhorizontal: 2 servers 4 vCPU -> 8 servers 4 vCPU behind a load balancer",
+      "example": "Session data in server memory (blocks scaling out):\n  user logs in on server A -> session stored in A's RAM\n  next request goes to server B -> B has no session -> user appears logged out\nFix: store sessions in a shared store (e.g. Redis) or use signed tokens",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "Two ways to grow",
+       "parts": [
+        {
+         "id": "up",
+         "label": "Scale up",
+         "explain": "One bigger machine: simple, limited, single point of failure."
+        },
+        {
+         "id": "out",
+         "label": "Scale out",
+         "explain": "Many identical machines behind a load balancer."
+        },
+        {
+         "id": "stateless",
+         "label": "Stateless servers",
+         "explain": "No user state in local memory, so any server can answer."
+        },
+        {
+         "id": "shared",
+         "label": "Shared state",
+         "explain": "Sessions, files and caches live in shared services."
+        }
+       ]
+      },
+      "mistakes": [
+       "Keeping sessions or uploaded files on one server's local disk or memory",
+       "Assuming the database scales out as easily as the web servers",
+       "Choosing only vertical scaling for a service that must survive a machine failure",
+       "Adding servers without a load balancer and health checks"
+      ],
+      "memory": "Up = a bigger truck; out = more trucks. More trucks only help if any truck can carry any parcel, so no truck may keep its own private cargo (state).",
+      "docs": [
+       {
+        "title": "Kubernetes Horizontal Pod Autoscaling",
+        "url": "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/"
+       },
+       {
+        "title": "Amazon Builders' Library",
+        "url": "https://aws.amazon.com/builders-library/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-vertical",
+        "kind": "concept_check",
+        "prompt": "Moving a database from 8 to 32 vCPUs on the same server is an example of:",
+        "language": "none",
+        "options": [
+         "Vertical scaling",
+         "Horizontal scaling",
+         "Sharding"
+        ],
+        "correct": 0,
+        "explanation": "A bigger machine is scaling up (vertical)."
+       },
+       {
+        "id": "check-session",
+        "kind": "concept_check",
+        "prompt": "After adding a second web server, users are randomly logged out. What is the most likely cause?",
+        "language": "none",
+        "options": [
+         "Sessions are stored in each server's memory",
+         "The load balancer is too fast",
+         "The database has too many indexes"
+        ],
+        "correct": 0,
+        "explanation": "Requests reach different servers; session state must be shared or carried in a signed token."
+       },
+       {
+        "id": "check-limit",
+        "kind": "concept_check",
+        "prompt": "Which is a drawback of relying only on vertical scaling?",
+        "language": "none",
+        "options": [
+         "There is a hardware ceiling and the machine is a single point of failure",
+         "It always requires rewriting the application",
+         "It needs a load balancer"
+        ],
+        "correct": 0,
+        "explanation": "Scaling up is simple but limited, and one machine can fail."
+       },
+       {
+        "id": "fill-stateless",
+        "kind": "fill_missing",
+        "prompt": "Fill in the property servers need so any of them can handle any request.",
+        "language": "none",
+        "code": "To scale out easily, application servers should be ___",
+        "answer": "stateless"
+       },
+       {
+        "id": "fill-out",
+        "kind": "fill_missing",
+        "prompt": "Complete the term: adding more machines is scaling ___.",
+        "language": "none",
+        "code": "horizontal scaling = scaling ___",
+        "answer": "out"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Vertical scaling?",
+        "back": "A bigger machine (scale up)"
+       },
+       {
+        "front": "Horizontal scaling?",
+        "back": "More machines behind a load balancer (scale out)"
+       },
+       {
+        "front": "What makes scaling out easy?",
+        "back": "Stateless servers with shared state in external stores"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "system-design.fundamentals.load-balancing",
+     "title": "Load balancing",
+     "summary": "Spreading requests over healthy servers.",
+     "content": {
+      "explanation": "A load balancer sits in front of a group of servers and forwards each incoming request to one of them. It spreads the load, lets you add or remove servers without clients noticing, and stops sending traffic to servers that fail their health checks.\n\nCommon algorithms: round robin (each server in turn, the default in NGINX), least connections (the server with the fewest active connections, good when request times vary) and hashing on a key such as the client IP (the same client tends to reach the same server). Weights let a bigger server take a larger share.\n\nA layer 4 load balancer forwards TCP/UDP connections without reading them. A layer 7 load balancer understands HTTP, so it can route by path or header, terminate TLS and retry. The load balancer itself must not become a single point of failure, so it is usually run as a redundant pair or a managed service.",
+      "syntax": "upstream api {\n    least_conn;\n    server 10.0.0.11:8080;\n    server 10.0.0.12:8080;\n}\nserver {\n    listen 80;\n    location / { proxy_pass http://api; }\n}",
+      "example": "Round robin over three servers:\n  request 1 -> A, request 2 -> B, request 3 -> C, request 4 -> A ...\nB fails its health check:\n  request 5 -> C, request 6 -> A, request 7 -> C ... (B gets nothing until healthy)",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "A load-balanced service",
+       "parts": [
+        {
+         "id": "clients",
+         "label": "Clients",
+         "explain": "Send requests to one address (DNS name or virtual IP)."
+        },
+        {
+         "id": "lb",
+         "label": "Load balancer",
+         "explain": "Picks a server per request or connection by its algorithm."
+        },
+        {
+         "id": "health",
+         "label": "Health checks",
+         "explain": "Periodic probes; failing servers are taken out of rotation."
+        },
+        {
+         "id": "pool",
+         "label": "Server pool",
+         "explain": "Identical stateless servers that can be added or removed."
+        }
+       ]
+      },
+      "mistakes": [
+       "Running a single load balancer instance with no redundancy",
+       "Using round robin when some requests are far heavier than others",
+       "Relying on sticky sessions instead of making servers stateless",
+       "Health checks that only test that the port is open, not that the app works"
+      ],
+      "memory": "A load balancer is a restaurant host: seats guests at tables in turn (round robin) or at the least busy waiter (least connections), and never seats anyone at a table whose waiter went home (health checks).",
+      "docs": [
+       {
+        "title": "Using nginx as an HTTP load balancer",
+        "url": "https://nginx.org/en/docs/http/load_balancing.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-least",
+        "kind": "concept_check",
+        "prompt": "Request times vary from 5 ms to 5 s. Which algorithm spreads the load better?",
+        "language": "none",
+        "options": [
+         "Least connections",
+         "Round robin",
+         "Always the first server"
+        ],
+        "correct": 0,
+        "explanation": "Least connections avoids piling more work on servers that are busy with slow requests."
+       },
+       {
+        "id": "check-health",
+        "kind": "concept_check",
+        "prompt": "What is the main job of health checks in a load balancer?",
+        "language": "none",
+        "options": [
+         "To stop sending traffic to servers that are failing",
+         "To encrypt traffic",
+         "To cache responses"
+        ],
+        "correct": 0,
+        "explanation": "Unhealthy servers are removed from rotation until they pass again."
+       },
+       {
+        "id": "check-l7",
+        "kind": "concept_check",
+        "prompt": "You need to send /api/* to one pool and /images/* to another. Which load balancer do you need?",
+        "language": "none",
+        "options": [
+         "A layer 7 (HTTP-aware) load balancer",
+         "A layer 4 (TCP) load balancer",
+         "DNS round robin"
+        ],
+        "correct": 0,
+        "explanation": "Routing by path requires reading the HTTP request, which is layer 7."
+       },
+       {
+        "id": "fill-nginx",
+        "kind": "fill_missing",
+        "prompt": "Complete the NGINX upstream so it uses the least-connections method.",
+        "language": "none",
+        "code": "upstream api {\n    ___;\n    server 10.0.0.11:8080;\n    server 10.0.0.12:8080;\n}",
+        "answer": "least_conn"
+       },
+       {
+        "id": "compare-hash",
+        "kind": "concept_compare",
+        "prompt": "Both snippets pin a client to a server by hashing its IP. What happens to most clients when a server is added?",
+        "language": "nginx",
+        "code": "upstream api {\n    ip_hash;\n    server 10.0.0.11:8080;\n    server 10.0.0.12:8080;\n}",
+        "compare_code": "import zlib\n\ndef pick(client_ip, servers):\n    h = zlib.crc32(client_ip.encode())\n    return servers[h % len(servers)]",
+        "compare_language": "python",
+        "options": [
+         "Many clients move to a different server",
+         "No client moves",
+         "All clients move to the new server"
+        ],
+        "correct": 0,
+        "explanation": "With a plain modulo, changing the number of servers remaps many keys; consistent hashing reduces that."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Round robin vs least connections?",
+        "back": "Round robin: each in turn. Least connections: the least busy server"
+       },
+       {
+        "front": "Layer 4 vs layer 7?",
+        "back": "L4 forwards TCP/UDP connections; L7 reads HTTP and can route by path or header"
+       },
+       {
+        "front": "Why health checks?",
+        "back": "To take failing servers out of rotation automatically"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "data",
+   "title": "Scaling data",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "system-design.data.caching",
+     "title": "Caching strategies",
+     "summary": "Keeping frequently read data in fast storage, and keeping it fresh.",
+     "content": {
+      "explanation": "A cache stores copies of data in faster storage, usually memory (for example Redis or Memcached), so repeated reads skip the slower database or service. It pays off when data is read far more often than it changes, and the hit ratio (the share of reads answered by the cache) is the number to watch.\n\nCache-aside (lazy loading) is the most common pattern: the application reads the cache; on a miss it reads the database, stores the result in the cache with a TTL (time to live), and returns it. Write-through updates the cache together with the database on every write. Write-back (write-behind) writes to the cache first and to the database later, which is fast but can lose data if the cache fails.\n\nThe hard part is staleness. Set TTLs, delete or update the cached key when the data changes, and decide how stale each kind of data may be. When memory is full, an eviction policy such as LRU (least recently used) removes entries. Beware a stampede: when a popular key expires, many requests may hit the database at once.",
+      "syntax": "value = cache.get(key)\nif value is missing:\n    value = db.read(key)\n    cache.set(key, value, ttl=300)\nreturn value",
+      "example": "Product page, cache-aside with a 5-minute TTL:\n  GET product:42 -> miss -> SELECT ... FROM products WHERE id = 42 -> SET product:42 (EX 300)\n  next 10,000 views in 5 minutes -> hits, no database reads\n  price changes -> UPDATE products ... then DEL product:42",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "Cache-aside read path",
+       "parts": [
+        {
+         "id": "app",
+         "label": "Application",
+         "explain": "Asks the cache first."
+        },
+        {
+         "id": "cache",
+         "label": "Cache",
+         "explain": "In-memory store; a hit returns immediately."
+        },
+        {
+         "id": "db",
+         "label": "Database",
+         "explain": "Read only on a miss; the source of truth."
+        },
+        {
+         "id": "fill",
+         "label": "Fill with TTL",
+         "explain": "The result is cached with an expiry so it cannot stay stale forever."
+        }
+       ]
+      },
+      "mistakes": [
+       "Caching without a TTL or invalidation, so stale data lives forever",
+       "Updating the database but forgetting to delete or update the cached copy",
+       "Caching data that is rarely read twice, wasting memory",
+       "Letting a hot key expire for everyone at once (cache stampede)"
+      ],
+      "memory": "A cache is the notepad next to the phone: check it first, look in the big directory only when it is not there, write it down with a date, and cross it out when the number changes.",
+      "docs": [
+       {
+        "title": "Redis documentation",
+        "url": "https://redis.io/docs/latest/"
+       },
+       {
+        "title": "Cache-Aside pattern (Azure Architecture Center)",
+        "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside"
+       },
+       {
+        "title": "HTTP caching on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-aside",
+        "kind": "concept_check",
+        "prompt": "In cache-aside, what happens on a cache miss?",
+        "language": "none",
+        "options": [
+         "The app reads the database, stores the result in the cache and returns it",
+         "The cache reads the database by itself and the app waits",
+         "The request fails"
+        ],
+        "correct": 0,
+        "explanation": "In cache-aside the application owns the logic of loading and filling the cache."
+       },
+       {
+        "id": "check-writeback",
+        "kind": "concept_check",
+        "prompt": "Which strategy risks losing recent writes if the cache node crashes?",
+        "language": "none",
+        "options": [
+         "Write-back (write-behind)",
+         "Write-through",
+         "Cache-aside"
+        ],
+        "correct": 0,
+        "explanation": "Write-back acknowledges writes before they reach the database."
+       },
+       {
+        "id": "check-invalidate",
+        "kind": "concept_check",
+        "prompt": "A user updates their profile but keeps seeing the old name for 10 minutes. What is the best fix?",
+        "language": "none",
+        "options": [
+         "Delete or update the cached key when the profile is written",
+         "Remove the database index",
+         "Increase the TTL"
+        ],
+        "correct": 0,
+        "explanation": "Invalidate on write; the TTL is only a safety net."
+       },
+       {
+        "id": "fill-ttl",
+        "kind": "fill_missing",
+        "prompt": "Make the cached product expire automatically after 5 minutes (the TTL is in seconds).",
+        "language": "none",
+        "code": "SET product:42 \"{...}\" EX ___",
+        "answer": "300"
+       },
+       {
+        "id": "fill-lru",
+        "kind": "fill_missing",
+        "prompt": "Complete the eviction policy name: remove the least recently ___ entry.",
+        "language": "none",
+        "code": "LRU = least recently ___",
+        "answer": "used"
+       },
+       {
+        "id": "compare-aside",
+        "kind": "concept_compare",
+        "prompt": "Both functions implement the same caching pattern. Which one?",
+        "language": "python",
+        "code": "import json\n\ndef get_user(user_id):\n    key = f\"user:{user_id}\"\n    cached = cache.get(key)\n    if cached is not None:\n        return json.loads(cached)\n    user = db.find_user(user_id)\n    cache.set(key, json.dumps(user), ex=300)\n    return user",
+        "compare_code": "async function getUser(userId) {\n  const key = `user:${userId}`\n  const cached = await cache.get(key)\n  if (cached !== null) return JSON.parse(cached)\n  const user = await db.findUser(userId)\n  await cache.set(key, JSON.stringify(user), { EX: 300 })\n  return user\n}",
+        "compare_language": "javascript",
+        "options": [
+         "Cache-aside with a 300-second TTL",
+         "Write-through",
+         "Write-back"
+        ],
+        "correct": 0,
+        "explanation": "Both read the cache, fall back to the database on a miss and fill the cache with an expiry."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Cache-aside in one line?",
+        "back": "Read cache; on miss read DB, fill cache with a TTL, return"
+       },
+       {
+        "front": "Write-through vs write-back?",
+        "back": "Write-through writes cache and DB together; write-back writes the DB later (faster, can lose data)"
+       },
+       {
+        "front": "Cache stampede?",
+        "back": "Many requests miss at once when a hot key expires and all hit the database"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "system-design.data.replication",
+     "title": "Replication and consistency",
+     "summary": "Keeping copies of data on several nodes and what readers may see.",
+     "content": {
+      "explanation": "Replication keeps copies of the same data on several nodes. The usual setup is leader-follower (primary-replica): all writes go to the leader, which streams its changes to followers; reads can be served by followers. This adds read capacity and lets a follower take over if the leader fails (failover).\n\nWith asynchronous replication the leader confirms a write before followers have it, so followers can lag behind. A user who writes and then reads from a follower may not see their own change. With synchronous replication the leader waits for at least one follower to confirm, which protects the data at the cost of higher write latency. PostgreSQL, for example, supports both through streaming replication.\n\nStrong consistency means every read sees the latest write; eventual consistency means replicas converge if writes stop. The CAP theorem says that during a network partition a system must choose between staying consistent (refusing some requests) and staying available (possibly returning stale data).",
+      "syntax": "writes -> leader --(replication stream)--> follower 1, follower 2\nreads  -> leader (fresh) or followers (may lag)",
+      "example": "Async replication, 300 ms lag:\n  t=0 ms    user changes display name -> leader commits -> 'saved'\n  t=50 ms   profile page reads from follower -> old name (lag)\n  t=300 ms  follower applies the change -> new name\nFix: read the user's own data from the leader for a short time after they write (read-your-writes)",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "Leader-follower replication",
+       "parts": [
+        {
+         "id": "leader",
+         "label": "Leader (primary)",
+         "explain": "Accepts all writes; the source of truth."
+        },
+        {
+         "id": "stream",
+         "label": "Replication stream",
+         "explain": "The leader's change log (in PostgreSQL, the WAL) shipped to followers."
+        },
+        {
+         "id": "followers",
+         "label": "Followers (replicas)",
+         "explain": "Apply changes, serve reads, may lag behind."
+        },
+        {
+         "id": "failover",
+         "label": "Failover",
+         "explain": "A follower is promoted when the leader fails."
+        }
+       ]
+      },
+      "mistakes": [
+       "Reading a user's just-written data from a lagging replica",
+       "Assuming replicas are backups: a bad delete replicates too",
+       "Ignoring replication lag in monitoring",
+       "Promoting a replica without fencing the old leader, causing two leaders (split brain)"
+      ],
+      "memory": "The leader is the teacher writing on the board; followers copy into their notebooks. With async copying, a student's notebook can be a sentence behind the board.",
+      "docs": [
+       {
+        "title": "PostgreSQL: High Availability, Load Balancing, and Replication",
+        "url": "https://www.postgresql.org/docs/current/high-availability.html"
+       },
+       {
+        "title": "PostgreSQL: Log-Shipping Standby Servers",
+        "url": "https://www.postgresql.org/docs/current/warm-standby.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-lag",
+        "kind": "concept_check",
+        "prompt": "With asynchronous replication, a user updates their address and immediately reloads the page served from a replica. What can happen?",
+        "language": "none",
+        "options": [
+         "They may still see the old address",
+         "The write is rejected",
+         "The replica blocks until the leader is idle"
+        ],
+        "correct": 0,
+        "explanation": "Asynchronous replicas can lag; read-your-writes needs a read from the leader or a lag check."
+       },
+       {
+        "id": "check-sync",
+        "kind": "concept_check",
+        "prompt": "What does synchronous replication add?",
+        "language": "none",
+        "options": [
+         "A committed write is on at least one replica, at the cost of slower writes",
+         "Faster writes",
+         "Automatic sharding"
+        ],
+        "correct": 0,
+        "explanation": "The leader waits for a replica's confirmation before reporting success."
+       },
+       {
+        "id": "check-cap",
+        "kind": "concept_check",
+        "prompt": "During a network partition, a system keeps answering every request from whichever replica it reaches. What did it choose?",
+        "language": "none",
+        "options": [
+         "Availability over consistency",
+         "Consistency over availability",
+         "Neither: CAP does not apply"
+        ],
+        "correct": 0,
+        "explanation": "Answering from any reachable replica may return stale data: it favours availability."
+       },
+       {
+        "id": "check-backup",
+        "kind": "concept_check",
+        "prompt": "Is a replica a replacement for backups?",
+        "language": "none",
+        "options": [
+         "No: deletes and corruption replicate too",
+         "Yes: it is a full copy",
+         "Yes, if replication is synchronous"
+        ],
+        "correct": 0,
+        "explanation": "Replication copies mistakes instantly; backups let you go back in time."
+       },
+       {
+        "id": "fill-consistency",
+        "kind": "fill_missing",
+        "prompt": "Name the guarantee: replicas converge to the same value once writes stop.",
+        "language": "none",
+        "code": "___ consistency",
+        "answer": "eventual"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Leader-follower replication?",
+        "back": "Writes go to the leader; followers copy its changes and can serve reads"
+       },
+       {
+        "front": "Replication lag?",
+        "back": "How far behind a follower is; causes stale reads with async replication"
+       },
+       {
+        "front": "CAP during a partition?",
+        "back": "Choose consistency (refuse some requests) or availability (maybe stale data)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "system-design.data.partitioning",
+     "title": "Partitioning and sharding",
+     "summary": "Splitting data across nodes so each holds only part of it.",
+     "content": {
+      "explanation": "Replication copies all data to every node; it adds read capacity but not write capacity or storage. Sharding (horizontal partitioning across servers) splits the data so each shard holds only some rows, for example by user id. Each shard handles its part of the reads and writes.\n\nRange partitioning puts contiguous key ranges on each shard (A-F, G-M, ...): good for range queries, but popular ranges become hot. Hash partitioning applies a hash function to the key and maps it to a shard: load spreads evenly, but range queries must ask every shard. A plain hash modulo N remaps most keys when N changes; consistent hashing or a fixed large number of virtual partitions keeps moves small.\n\nChoose the shard key carefully: queries that include it hit one shard, queries without it fan out to all shards, and joins or transactions across shards become hard. A single very popular key (a celebrity account) can still overload one shard. Within one server, PostgreSQL's declarative table partitioning splits a big table into range, list or hash partitions in the same way.",
+      "syntax": "shard = hash(shard_key) mod number_of_shards\nrange: user_id 1..1M -> shard 1, 1M..2M -> shard 2",
+      "example": "Orders sharded by customer_id over 4 shards:\n  'all orders of customer 812' -> hash(812) mod 4 = one shard\n  'all orders placed yesterday' -> must query all 4 shards and merge\nAdding a 5th shard with plain mod: most customers map to a new shard -> large data move",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "A sharded database",
+       "parts": [
+        {
+         "id": "router",
+         "label": "Router",
+         "explain": "Computes the shard from the shard key (in the app, a proxy or the database)."
+        },
+        {
+         "id": "shards",
+         "label": "Shards",
+         "explain": "Each holds a disjoint subset of rows; often each is also replicated."
+        },
+        {
+         "id": "key",
+         "label": "Shard key",
+         "explain": "Decides where a row lives and which queries stay on one shard."
+        },
+        {
+         "id": "rebalance",
+         "label": "Rebalancing",
+         "explain": "Moving data when shards are added; consistent hashing limits it."
+        }
+       ]
+      },
+      "mistakes": [
+       "Choosing a shard key that most queries do not include, so everything fans out",
+       "Using a monotonically increasing key with range partitioning, so all new writes hit one shard",
+       "Using hash mod N and then adding shards, moving most of the data",
+       "Sharding before simpler options (indexes, caching, replicas, a bigger machine) are exhausted"
+      ],
+      "memory": "Replication = photocopying the whole phone book for every branch. Sharding = tearing the phone book into A-F, G-M, N-Z volumes: each branch keeps one volume, and you must know the name to find the right one.",
+      "docs": [
+       {
+        "title": "PostgreSQL: Table Partitioning",
+        "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+       },
+       {
+        "title": "Sharding pattern (Azure Architecture Center)",
+        "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sharding"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-why",
+        "kind": "concept_check",
+        "prompt": "Your database is limited by write volume and disk size. Which helps most?",
+        "language": "none",
+        "options": [
+         "Sharding the data across several servers",
+         "Adding read replicas",
+         "Adding a cache in front of reads"
+        ],
+        "correct": 0,
+        "explanation": "Replicas and caches add read capacity; only sharding splits writes and storage."
+       },
+       {
+        "id": "check-range",
+        "kind": "concept_check",
+        "prompt": "Orders are range-partitioned by created_at. Where do almost all new writes go?",
+        "language": "none",
+        "options": [
+         "To the shard holding the newest range, which becomes hot",
+         "Evenly across all shards",
+         "To the oldest shard"
+        ],
+        "correct": 0,
+        "explanation": "Monotonic keys with range partitioning concentrate writes on the latest range."
+       },
+       {
+        "id": "check-fanout",
+        "kind": "concept_check",
+        "prompt": "Users are sharded by user_id. Which query has to ask every shard?",
+        "language": "none",
+        "options": [
+         "Count users who signed up yesterday",
+         "Load the profile of user 42",
+         "Update the email of user 42"
+        ],
+        "correct": 0,
+        "explanation": "Queries without the shard key fan out to all shards."
+       },
+       {
+        "id": "fill-mod",
+        "kind": "fill_missing",
+        "prompt": "Hash partitioning with 4 shards: a key whose hash is 22 lands on which shard (numbered from 0)?",
+        "language": "none",
+        "code": "shard = 22 mod 4 = ___",
+        "answer": "2"
+       },
+       {
+        "id": "compare-crc",
+        "kind": "concept_compare",
+        "prompt": "Both services pick a shard for the same key with CRC-32. Do they agree?",
+        "language": "python",
+        "code": "import zlib\n\ndef shard_for(key: str, shards: int) -> int:\n    return zlib.crc32(key.encode()) % shards",
+        "compare_code": "func shardFor(key string, shards uint32) uint32 {\n\treturn crc32.ChecksumIEEE([]byte(key)) % shards\n}",
+        "compare_language": "go",
+        "options": [
+         "Yes: both use the same CRC-32 (IEEE) checksum, so the same key maps to the same shard",
+         "No: Go and Python hash differently",
+         "Only if both run on the same machine"
+        ],
+        "correct": 0,
+        "explanation": "Use a stable, specified hash. Python's built-in hash() of strings is randomised per process, so it must not be used for sharding."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Replication vs sharding?",
+        "back": "Replication copies all data (read scale, availability); sharding splits it (write and storage scale)"
+       },
+       {
+        "front": "Range vs hash partitioning?",
+        "back": "Range: good range queries, hot spots. Hash: even spread, range queries fan out"
+       },
+       {
+        "front": "Why consistent hashing?",
+        "back": "Adding or removing a node moves only a small share of keys"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "url-shortener",
+   "title": "Practice: design a URL shortener",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "system-design.url-shortener.estimates-api",
+     "title": "URL shortener: estimates and API",
+     "summary": "Sizing a URL shortener and defining its API before choosing components.",
+     "content": {
+      "explanation": "Scenario: design a service like a link shortener. Users submit a long URL and get a short one such as https://sho.rt/aZ3kQ9x; visiting it redirects to the original. Start by clarifying requirements: functional (create, redirect, optional custom alias and expiry) and non-functional (very fast redirects, high availability, links never point to the wrong place).\n\nBack-of-the-envelope estimates guide the design. Assume 100 million new links per month: about 100,000,000 / 2,600,000 seconds = roughly 40 writes per second. Reads are much more frequent, say 100:1, so about 4,000 redirects per second on average, with peaks several times higher. Over 5 years that is 6 billion links; at about 500 bytes each, roughly 3 TB of storage.\n\nThe API is small: POST /links with the long URL returns 201 and the short code; GET /{code} answers with a redirect, 301 (permanent, cached by browsers, fewer hits for you but less analytics) or 302 (temporary, every click reaches you). Codes with 7 characters from 62 symbols (a-z, A-Z, 0-9) give 62^7, about 3.5 trillion combinations, plenty for 6 billion links.",
+      "syntax": "POST /links      {\"url\": \"https://example.com/very/long/path\"}\n  -> 201 {\"code\": \"aZ3kQ9x\", \"short_url\": \"https://sho.rt/aZ3kQ9x\"}\nGET /aZ3kQ9x\n  -> 302 Location: https://example.com/very/long/path",
+      "example": "writes: 100M links / month ~ 100,000,000 / 2,600,000 s ~ 40 per second\nreads:  100 x writes ~ 4,000 redirects per second (plan for peaks of 10x)\nstorage: 100M x 12 x 5 years = 6B links x 500 B ~ 3 TB\ncodes: 62^7 ~ 3.5 trillion possible 7-character codes",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "Requirements to API",
+       "parts": [
+        {
+         "id": "functional",
+         "label": "Functional",
+         "explain": "Create a short link, redirect, optional alias and expiry."
+        },
+        {
+         "id": "nonfunctional",
+         "label": "Non-functional",
+         "explain": "Low redirect latency, high availability, no wrong redirects."
+        },
+        {
+         "id": "estimates",
+         "label": "Estimates",
+         "explain": "~40 writes/s, ~4,000 reads/s, ~3 TB over 5 years."
+        },
+        {
+         "id": "api",
+         "label": "API",
+         "explain": "POST /links and GET /{code} with a 301 or 302 redirect."
+        }
+       ]
+      },
+      "mistakes": [
+       "Jumping to components before agreeing on requirements and scale",
+       "Forgetting that reads dominate: the redirect path needs the optimisation",
+       "Using 301 without realising browsers cache it, so later clicks never reach the service",
+       "Choosing a code length without checking it covers the expected number of links"
+      ],
+      "memory": "RED: Requirements, Estimates, then Design the API. A shortener is a coat check: hand in a long coat (URL), get a small ticket (code), show the ticket to get the coat back (redirect).",
+      "docs": [
+       {
+        "title": "Redirections in HTTP on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Redirections"
+       },
+       {
+        "title": "Amazon Builders' Library",
+        "url": "https://aws.amazon.com/builders-library/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-ratio",
+        "kind": "concept_check",
+        "prompt": "Reads outnumber writes 100 to 1. Where should the design effort go first?",
+        "language": "none",
+        "options": [
+         "The redirect (read) path: caching and fast lookups",
+         "The link creation (write) path",
+         "The admin dashboard"
+        ],
+        "correct": 0,
+        "explanation": "The read path carries almost all of the traffic."
+       },
+       {
+        "id": "check-301",
+        "kind": "concept_check",
+        "prompt": "Marketing needs to count every click. Which redirect status fits better?",
+        "language": "none",
+        "options": [
+         "302 Found (temporary)",
+         "301 Moved Permanently",
+         "200 OK with the URL in the body"
+        ],
+        "correct": 0,
+        "explanation": "Browsers cache 301 redirects and may skip the service on later clicks; 302 is not cached by default."
+       },
+       {
+        "id": "fill-writes",
+        "kind": "fill_missing",
+        "prompt": "Rough estimate: 100 million links per month, about 2.6 million seconds per month. Writes per second (round to the nearest ten)?",
+        "language": "none",
+        "code": "100,000,000 / 2,600,000 ~ ___ writes per second",
+        "answer": "40"
+       },
+       {
+        "id": "fill-alphabet",
+        "kind": "fill_missing",
+        "prompt": "How many symbols are in the code alphabet a-z, A-Z, 0-9?",
+        "language": "none",
+        "code": "26 + 26 + 10 = ___",
+        "answer": "62"
+       },
+       {
+        "id": "check-length",
+        "kind": "concept_check",
+        "prompt": "You need codes for about 6 billion links. Is a 6-character base62 code enough?",
+        "language": "none",
+        "options": [
+         "Yes: 62^6 is about 56.8 billion",
+         "No: 62^6 is about 56.8 million",
+         "No: base62 is limited to 1 billion codes"
+        ],
+        "correct": 0,
+        "explanation": "62^6 = 56,800,235,584, so 6 characters fit, while 7 gives more headroom (about 3.5 trillion)."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Order of a design interview?",
+        "back": "Requirements, estimates, API, then components and bottlenecks"
+       },
+       {
+        "front": "301 vs 302 for a shortener?",
+        "back": "301 is cached by browsers (less load, fewer analytics); 302 sends every click to you"
+       },
+       {
+        "front": "Base62 with 7 characters?",
+        "back": "62^7, about 3.5 trillion codes"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "system-design.url-shortener.storage-bottlenecks",
+     "title": "URL shortener: storage and bottlenecks",
+     "summary": "Generating unique codes, storing links and removing bottlenecks on the redirect path.",
+     "content": {
+      "explanation": "Storage is a simple key-value lookup: code -> long URL, plus created_at, expires_at and owner. A relational database with code as the primary key works well to start; a key-value store scales out more easily later. Either way the read is a single-key lookup, which also makes sharding by code simple.\n\nCodes must be unique. Option 1: a counter (a database sequence or Redis INCR, which is atomic) converted to base62; compact and collision-free, but sequential codes are guessable, so some services shuffle or encode them. Option 2: random 7-character codes, checked with a unique constraint and retried on the rare collision. Hashing the long URL and truncating the hash also needs collision handling.\n\nThen find bottlenecks. Redirects are read-heavy and popular links are very hot, so put a cache (cache-aside with a TTL) in front of the database; most redirects never touch it. Add read replicas, keep app servers stateless behind a load balancer, and send click analytics to a queue processed asynchronously so redirects stay fast. Rate-limit link creation to slow down abuse.",
+      "syntax": "CREATE TABLE links (\n  code        VARCHAR(10) PRIMARY KEY,\n  long_url    TEXT NOT NULL,\n  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),\n  expires_at  TIMESTAMPTZ\n);",
+      "example": "Redirect path:\n  GET /aZ3kQ9x -> load balancer -> app server\n  app: cache.get('link:aZ3kQ9x') -> hit (~95% of requests) -> 302\n       miss -> SELECT long_url FROM links WHERE code = 'aZ3kQ9x' -> cache with TTL -> 302\n  click event -> queue -> analytics workers (off the request path)",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "URL shortener architecture",
+       "parts": [
+        {
+         "id": "lb",
+         "label": "Load balancer",
+         "explain": "Spreads traffic over stateless app servers."
+        },
+        {
+         "id": "app",
+         "label": "App servers",
+         "explain": "Create links and serve redirects."
+        },
+        {
+         "id": "cache",
+         "label": "Cache",
+         "explain": "Hot code -> URL mappings; absorbs most redirects."
+        },
+        {
+         "id": "db",
+         "label": "Database",
+         "explain": "code is the primary key; replicas for reads, shard by code when needed."
+        },
+        {
+         "id": "ids",
+         "label": "Code generator",
+         "explain": "Atomic counter + base62, or random codes with a unique check."
+        },
+        {
+         "id": "queue",
+         "label": "Analytics queue",
+         "explain": "Click events processed asynchronously."
+        }
+       ]
+      },
+      "mistakes": [
+       "Generating random codes without a uniqueness check",
+       "Exposing sequential codes when links should not be guessable",
+       "Writing analytics synchronously on the redirect path",
+       "Letting every redirect hit the database instead of a cache"
+      ],
+      "memory": "Ticket counter: one atomic number machine (INCR) gives every coat a unique ticket; the most-requested coats hang right by the door (cache); the logbook of who came (analytics) is filled in later by the back office (queue).",
+      "docs": [
+       {
+        "title": "Redis INCR command",
+        "url": "https://redis.io/docs/latest/commands/incr/"
+       },
+       {
+        "title": "PostgreSQL: Constraints",
+        "url": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+       },
+       {
+        "title": "Redis documentation",
+        "url": "https://redis.io/docs/latest/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-unique",
+        "kind": "concept_check",
+        "prompt": "Two app servers generate random 7-character codes at the same moment. What guarantees no two links share a code?",
+        "language": "none",
+        "options": [
+         "A unique (primary key) constraint on code, with a retry on conflict",
+         "The randomness alone",
+         "Making the servers stateless"
+        ],
+        "correct": 0,
+        "explanation": "Collisions are rare but possible; the database constraint is what enforces uniqueness."
+       },
+       {
+        "id": "check-incr",
+        "kind": "concept_check",
+        "prompt": "Why is Redis INCR suitable for a shared counter across many app servers?",
+        "language": "none",
+        "options": [
+         "It increments atomically, so every caller gets a different number",
+         "It is stored on each app server",
+         "It returns random numbers"
+        ],
+        "correct": 0,
+        "explanation": "INCR is a single atomic operation on the Redis server."
+       },
+       {
+        "id": "check-hot",
+        "kind": "concept_check",
+        "prompt": "One link goes viral and gets 50,000 redirects per second. What helps most?",
+        "language": "none",
+        "options": [
+         "Caching the code -> URL mapping in memory",
+         "Adding a column to the table",
+         "Switching from 302 to 200"
+        ],
+        "correct": 0,
+        "explanation": "The same key is read over and over: a cache answers without touching the database."
+       },
+       {
+        "id": "check-analytics",
+        "kind": "concept_check",
+        "prompt": "Where should click counting happen so redirects stay fast?",
+        "language": "none",
+        "options": [
+         "In asynchronous workers fed by a queue",
+         "In the same database transaction as the redirect",
+         "In the browser only"
+        ],
+        "correct": 0,
+        "explanation": "Moving analytics off the request path keeps redirect latency low."
+       },
+       {
+        "id": "fill-pk",
+        "kind": "fill_missing",
+        "prompt": "Complete the table so the database rejects duplicate codes.",
+        "language": "none",
+        "code": "CREATE TABLE links (\n  code VARCHAR(10) ___ KEY,\n  long_url TEXT NOT NULL\n);",
+        "answer": "PRIMARY"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Two ways to generate codes?",
+        "back": "Atomic counter + base62, or random codes checked by a unique constraint"
+       },
+       {
+        "front": "Main bottleneck of a shortener?",
+        "back": "The read-heavy redirect path; solve with caching and replicas"
+       },
+       {
+        "front": "Where do click analytics go?",
+        "back": "To a queue processed asynchronously, off the redirect path"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

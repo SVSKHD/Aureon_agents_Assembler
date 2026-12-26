@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-Run = Literal["javascript", "none"]
+Run = Literal["javascript", "typescript", "none"]
 LEVELS = ("beginner", "intermediate", "advanced", "expert")
 
 
@@ -53,7 +53,7 @@ _T = Tech
 TECHS: tuple[Tech, ...] = (
     # programming
     _T("javascript", "JavaScript", "programming", "javascript", "https://developer.mozilla.org/en-US/docs/Web/JavaScript"),
-    _T("typescript", "TypeScript", "programming", "none", "https://www.typescriptlang.org/docs/"),
+    _T("typescript", "TypeScript", "programming", "typescript", "https://www.typescriptlang.org/docs/"),
     _T("python", "Python", "programming", "none", "https://docs.python.org/3/"),
     _T("java", "Java", "programming", "none", "https://docs.oracle.com/en/java/"),
     _T("c", "C", "programming", "none", "https://en.cppreference.com/w/c"),

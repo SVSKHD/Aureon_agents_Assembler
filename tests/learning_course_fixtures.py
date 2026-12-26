@@ -129,3 +129,27 @@ def lesson(name: str, *, wrong_output: bool = False) -> dict[str, Any]:
 
 def j(x: Any) -> str:
     return json.dumps(x)
+
+
+def core(name: str) -> dict[str, Any]:
+    """The first call's answer for a lesson (everything but the exercises)."""
+    return {k: v for k, v in lesson(name).items() if k != "exercises"}
+
+
+def exercises(name: str, *, wrong_output: bool = False) -> dict[str, Any]:
+    """The second call's answer for a lesson."""
+    return {"exercises": lesson(name, wrong_output=wrong_output)["exercises"]}
+
+
+def arrays_pack() -> dict[str, Any]:
+    """A one-lesson prebuilt pack (every exercise valid) for enrolment tests."""
+    ex = [e for e in lesson("map")["exercises"] if e["id"] != "broken"]
+    return {
+        "id": "arrays-pack", "version": "1.0.0", "title": "Arrays in JavaScript", "summary": "A small prebuilt course about array methods.",
+        "technology": "javascript", "technology_name": "JavaScript", "category": "programming", "level": "beginner",
+        "objective": "Use map and filter with confidence.", "language": "javascript", "prerequisites": [],
+        "sources": [{"title": "MDN", "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript"}],
+        "modules": [{"key": "transform", "title": "Transforming", "kind": "core", "lessons": [
+            {"concept_id": "javascript.transform.map", "title": "map", "summary": "A new array.", "content": {**lesson("map"), "exercises": ex, "flashcards": [*lesson("map")["flashcards"], {"front": "Does map change the input?", "back": "No"}]}},
+        ]}],
+    }  # fmt: skip

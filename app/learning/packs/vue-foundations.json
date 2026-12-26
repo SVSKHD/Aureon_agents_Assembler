@@ -1,0 +1,1075 @@
+{
+ "id": "vue-foundations",
+ "version": "1.0.0",
+ "title": "Vue Foundations",
+ "summary": "Learn Vue 3 with the Composition API: ref and reactive, computed values, template syntax and directives, props down and events up, and testable component logic.",
+ "technology": "vue",
+ "technology_name": "Vue",
+ "category": "frontend",
+ "level": "beginner",
+ "objective": "Understand how Vue 3's reactivity, templates and components fit together. You will read and write <script setup> components, use the core directives correctly, and keep component logic in plain, testable JavaScript.",
+ "language": "javascript",
+ "prerequisites": [
+  "JavaScript fundamentals: functions, arrays, objects",
+  "Basic HTML and CSS"
+ ],
+ "sources": [
+  {
+   "title": "Vue.js Guide",
+   "url": "https://vuejs.org/guide/introduction.html"
+  },
+  {
+   "title": "Vue.js API Reference",
+   "url": "https://vuejs.org/api/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "reactivity",
+   "title": "Reactivity",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "vue.reactivity.ref-vs-reactive",
+     "title": "ref() and reactive()",
+     "summary": "Vue 3 tracks reads of reactive state and updates whatever depends on it when it is written.",
+     "content": {
+      "explanation": "In Vue 3 (Composition API, <script setup>), state is made reactive explicitly. ref(value) wraps ANY value, a number, a string, an object, in a container whose current value is in .value. Vue records which render or computed read .value, and when you assign to .value it re-runs exactly those. In templates, top-level refs are unwrapped for you: write {{ count }}, not {{ count.value }}. In <script>, you always need .value.\n\nreactive(object) returns a Proxy of an object, so you read and write properties directly: form.email = 'a@b.co'. It only works with objects (arrays, Maps and Sets included), not with primitives; you cannot replace the whole object without losing reactivity; and destructuring it (const { email } = form) copies plain values that are no longer connected.\n\nBecause of those limits, the Vue documentation recommends ref() as the primary API for declaring reactive state. Mutation is the normal way to update Vue state, which is the opposite of React's setter-and-new-object style.\n\nThe exercises use small plain-JavaScript ANALOGUES (labelled as such) to show the mechanism, because Vue is not installed in the exercise sandbox; the real Vue API is shown in the examples.",
+      "syntax": "import { ref, reactive } from 'vue'\nconst count = ref(0)          // count.value\nconst form = reactive({ email: '' })   // form.email",
+      "example": "<script setup>\nimport { ref, reactive } from 'vue'\n\nconst count = ref(0)\nconst form = reactive({ email: '', agree: false })\n\nfunction increment() {\n  count.value++\n}\n</script>\n\n<template>\n  <button @click=\"increment\">Clicked {{ count }} times</button>\n  <input v-model=\"form.email\" />\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Reactive state in a component",
+       "steps": [
+        {
+         "line": 4,
+         "note": "ref(0): a container; the number is in count.value"
+        },
+        {
+         "line": 5,
+         "note": "reactive({...}): a Proxy; properties are read and written directly"
+        },
+        {
+         "line": 8,
+         "note": "in script, refs need .value; writing it triggers an update"
+        },
+        {
+         "line": 13,
+         "note": "in the template, count is unwrapped automatically"
+        },
+        {
+         "line": 14,
+         "note": "v-model reads and writes form.email"
+        }
+       ]
+      },
+      "mistakes": [
+       "Forgetting .value in <script> (count++ on the ref object instead of count.value++)",
+       "Writing {{ count.value }} in the template: top-level refs are already unwrapped there, so .value reads a property of the number (undefined)",
+       "Destructuring a reactive() object and expecting the variables to stay reactive",
+       "Passing a primitive to reactive(), which only accepts objects"
+      ],
+      "memory": "A ref is a labelled jar: the jar is reactive, the sweet is in .value. Templates open the jar for you; script code must open it itself.",
+      "docs": [
+       {
+        "title": "Reactivity Fundamentals",
+        "url": "https://vuejs.org/guide/essentials/reactivity-fundamentals.html"
+       },
+       {
+        "title": "Reactivity API: Core",
+        "url": "https://vuejs.org/api/reactivity-core.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-ref-analogue",
+        "kind": "predict_output",
+        "prompt": "This is a plain-JS ANALOGUE of a Vue ref, not Vue itself: a getter/setter around .value that re-runs subscribed effects when the value is written. A component's render is subscribed. What is printed?",
+        "language": "javascript",
+        "code": "function ref(initial) {\n  let value = initial\n  const effects = []\n  return {\n    get value() { return value },\n    set value(next) { value = next; effects.forEach((fn) => fn()) },\n    subscribe(fn) { effects.push(fn) },\n  }\n}\nconst count = ref(1)\ncount.subscribe(() => console.log('render', count.value))\ncount.value++\ncount.value = 10",
+        "answer": "render 2\nrender 10"
+       },
+       {
+        "id": "fix-missing-value",
+        "kind": "fix_bug",
+        "prompt": "A basket total is kept in a ref. addToTotal is called on every \"Add\" click but throws. (simpleRef stands in for Vue's ref.) Fix addToTotal.",
+        "language": "javascript",
+        "code": "function simpleRef(initial) {\n  return { value: initial }\n}\nconst total = simpleRef(0)\nfunction addToTotal(amount) {\n  total = total + amount\n}",
+        "solution": "function simpleRef(initial) {\n  return { value: initial }\n}\nconst total = simpleRef(0)\nfunction addToTotal(amount) {\n  total.value += amount\n}",
+        "tests": [
+         "(() => { total.value = 0; addToTotal(5); addToTotal(2); return total.value === 7 })()"
+        ],
+        "explanation": "In <script>, the number lives in .value; the ref object itself must not be replaced."
+       },
+       {
+        "id": "fill-value",
+        "kind": "fill_missing",
+        "prompt": "Increment the ref inside a <script setup> function. Fill in the property.",
+        "language": "vue",
+        "code": "const count = ref(0)\nfunction increment() {\n  count.___++\n}",
+        "answer": "value",
+        "solution": "const count = ref(0)\nfunction increment() {\n  count.value++\n}"
+       },
+       {
+        "id": "check-template-unwrap",
+        "kind": "concept_check",
+        "prompt": "count = ref(3). Which pair is correct?",
+        "language": "javascript",
+        "options": [
+         "script: count.value, template: {{ count }}",
+         "script: count, template: {{ count.value }}",
+         "script: count(), template: {{ count() }}"
+        ],
+        "correct": 0,
+        "explanation": "Top-level refs are unwrapped in templates; in script, use .value."
+       },
+       {
+        "id": "check-destructure",
+        "kind": "concept_check",
+        "prompt": "const form = reactive({ email: '' }); const { email } = form. Later the user types into form.email. What is email?",
+        "language": "javascript",
+        "options": [
+         "Still '' : destructuring copied a plain string that is not connected",
+         "The new text, because reactive objects stay connected",
+         "A ref that follows form.email"
+        ],
+        "correct": 0,
+        "explanation": "Destructuring a reactive object loses reactivity. Use toRefs(form) or keep using form.email."
+       },
+       {
+        "id": "compare-react-state",
+        "kind": "concept_compare",
+        "prompt": "Both counters increase by one. What is the key difference?",
+        "language": "javascript",
+        "options": [
+         "Vue mutates a reactive container and updates what read it; React replaces the value via a setter and re-renders the component",
+         "Both mutate the variable and re-render everything",
+         "React tracks reads automatically like Vue"
+        ],
+        "correct": 0,
+        "explanation": "Vue's reactivity is mutation-based with dependency tracking; React state is immutable snapshots plus setters.",
+        "code": "const count = ref(0)\ncount.value++",
+        "compare_code": "const [count, setCount] = useState(0)\nsetCount((c) => c + 1)",
+        "compare_language": "jsx"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Where is the value of a ref?",
+        "back": "In .value (unwrapped automatically in templates)"
+       },
+       {
+        "front": "Which values can reactive() take?",
+        "back": "Objects only (including arrays, Map, Set), not primitives"
+       },
+       {
+        "front": "Which API does the Vue documentation recommend as the primary way to declare state?",
+        "back": "ref()"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "vue.reactivity.computed",
+     "title": "computed(): derived values",
+     "summary": "A computed ref derives a value from reactive state and caches it until a dependency changes.",
+     "content": {
+      "explanation": "computed(() => expression) returns a read-only ref whose value is derived from other reactive state, such as a total from cart items or a filtered list from a search box. Like a ref, it is .value in script and unwrapped in templates.\n\nA computed is cached: Vue tracks which reactive values the getter read, and only re-evaluates it when one of them changes. Reading it ten times in a render runs the getter once. A method called from the template would run on every render instead.\n\nGetters should be pure. Do not make requests, change other state or mutate the source in a computed. A common trap is calling sort() or reverse() on a reactive array inside a computed, which mutates the original; copy it first: [...items.value].sort(). For side effects in response to changes, use watch. A writable computed (with get and set) exists but is rarely needed.",
+      "syntax": "import { ref, computed } from 'vue'\nconst items = ref([])\nconst total = computed(() => items.value.reduce((s, i) => s + i.price, 0))",
+      "example": "<script setup>\nimport { ref, computed } from 'vue'\n\nconst items = ref([{ price: 4, qty: 2 }, { price: 10, qty: 1 }])\nconst total = computed(() =>\n  items.value.reduce((sum, i) => sum + i.price * i.qty, 0)\n)\n</script>\n\n<template>\n  <p>Total: {{ total }}</p>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "A cached derived value",
+       "steps": [
+        {
+         "line": 4,
+         "note": "the source state: a ref holding an array"
+        },
+        {
+         "line": 5,
+         "note": "computed tracks items.value while the getter runs"
+        },
+        {
+         "line": 6,
+         "note": "the derived total (18); re-evaluated only when items change"
+        },
+        {
+         "line": 11,
+         "note": "the template reads total like a ref, unwrapped"
+        }
+       ]
+      },
+      "mistakes": [
+       "Sorting or reversing the source array inside a computed (mutates it)",
+       "Making an API request in a computed getter (use watch)",
+       "Assigning to a read-only computed",
+       "Using a method where a cached computed would avoid repeated work"
+      ],
+      "memory": "A computed is a spreadsheet formula cell: it recalculates only when a cell it refers to changes, and you never type into it.",
+      "docs": [
+       {
+        "title": "Computed Properties",
+        "url": "https://vuejs.org/guide/essentials/computed.html"
+       },
+       {
+        "title": "Watchers",
+        "url": "https://vuejs.org/guide/essentials/watchers.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-cache-analogue",
+        "kind": "predict_output",
+        "prompt": "A plain-JS ANALOGUE of computed caching (not Vue itself): the getter body runs again only after a dependency was marked dirty. total() is read three times, the price changes, and it is read again. What is printed?",
+        "language": "javascript",
+        "code": "let runs = 0\nlet price = 5\nlet dirty = true\nlet cached\nfunction total() {\n  if (dirty) {\n    runs++\n    cached = price * 2\n    dirty = false\n  }\n  return cached\n}\nfunction setPrice(p) {\n  price = p\n  dirty = true\n}\ntotal(); total(); total()\nsetPrice(7)\nconsole.log(total(), runs)",
+        "answer": "14 2"
+       },
+       {
+        "id": "fix-sort-mutation",
+        "kind": "fix_bug",
+        "prompt": "A contacts page shows a sorted list through a computed that calls sortedNames(names.value). The original list (used elsewhere in its own order) gets reordered too. Fix the function so it does not mutate its input.",
+        "language": "javascript",
+        "code": "function sortedNames(names) {\n  return names.sort()\n}",
+        "solution": "function sortedNames(names) {\n  return [...names].sort()\n}",
+        "tests": [
+         "(() => { const n = ['bo', 'al']; const s = sortedNames(n); return s.join() === 'al,bo' && n.join() === 'bo,al' })()"
+        ]
+       },
+       {
+        "id": "write-cart-summary",
+        "kind": "write_from_memory",
+        "prompt": "Write the pure getter logic for a checkout computed: cartSummary(items) returns { count, total } for items shaped { price, qty } (count = total quantity).",
+        "language": "javascript",
+        "solution": "function cartSummary(items) {\n  return {\n    count: items.reduce((n, i) => n + i.qty, 0),\n    total: items.reduce((s, i) => s + i.price * i.qty, 0),\n  }\n}",
+        "tests": [
+         "JSON.stringify(cartSummary([{ price: 4, qty: 2 }, { price: 10, qty: 1 }])) === JSON.stringify({ count: 3, total: 18 })",
+         "cartSummary([]).count === 0"
+        ]
+       },
+       {
+        "id": "fill-computed",
+        "kind": "fill_missing",
+        "prompt": "Derive the full name from two refs. Fill in the function.",
+        "language": "vue",
+        "code": "const fullName = ___(() => first.value + ' ' + last.value)",
+        "answer": "computed",
+        "solution": "const fullName = computed(() => first.value + ' ' + last.value)"
+       },
+       {
+        "id": "check-vs-method",
+        "kind": "concept_check",
+        "prompt": "What is the difference between a computed and a method that returns the same value?",
+        "language": "javascript",
+        "options": [
+         "A computed is cached and re-evaluated only when its reactive dependencies change; a method runs on every call",
+         "A method is cached; a computed runs on every render",
+         "There is no difference"
+        ],
+        "correct": 0,
+        "explanation": "Caching is the point of computed."
+       },
+       {
+        "id": "check-side-effects",
+        "kind": "concept_check",
+        "prompt": "When the search text changes, the page must fetch results from the server. Where does the request go?",
+        "language": "javascript",
+        "options": [
+         "In a watch on the search text",
+         "Inside a computed getter",
+         "In the template expression"
+        ],
+        "correct": 0,
+        "explanation": "Computed getters must be free of side effects; watchers are for reacting to changes with side effects."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Is a computed cached?",
+        "back": "Yes, until one of its reactive dependencies changes"
+       },
+       {
+        "front": "Can a computed getter mutate state or make requests?",
+        "back": "No, keep it pure; use watch for side effects"
+       },
+       {
+        "front": "How do you sort reactive array items in a computed?",
+        "back": "Copy first: [...items.value].sort()"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "templates",
+   "title": "Templates and directives",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "vue.templates.interpolation",
+     "title": "Template syntax and interpolation",
+     "summary": "Templates render state with {{ }} and accept one JavaScript expression per binding.",
+     "content": {
+      "explanation": "A Vue template is HTML-based markup that Vue compiles into render functions. Text interpolation uses double curly braces: {{ user.name }}. The content is rendered as plain text, with HTML escaped, so user input such as <b>hi</b> appears literally and cannot inject markup. v-html renders raw HTML and must only be used with trusted content, because of cross-site scripting.\n\nEvery binding (inside {{ }} or in a directive's value) is ONE JavaScript expression: a property access, a ternary, a method call, arithmetic, a template literal. Statements such as if, for or let are not allowed. Template expressions can read the component's state and a restricted list of globals (like Math and Date).\n\nRefs declared in <script setup> are available in the template and unwrapped, so you write {{ count }}. Keep expressions short; move longer logic into a computed or a function.",
+      "syntax": "<p>{{ message }}</p>\n<p>{{ ok ? 'YES' : 'NO' }}</p>\n<p>{{ formatDate(createdAt) }}</p>",
+      "example": "<script setup>\nimport { ref } from 'vue'\nconst user = ref({ name: 'Ada', unread: 3 })\n</script>\n\n<template>\n  <h1>Hello, {{ user.name }}</h1>\n  <p>{{ user.unread > 0 ? user.unread + ' new' : 'All caught up' }}</p>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Expressions in the template",
+       "steps": [
+        {
+         "line": 3,
+         "note": "a ref holding an object"
+        },
+        {
+         "line": 7,
+         "note": "{{ user.name }}: the ref is unwrapped, renders Ada as escaped text"
+        },
+        {
+         "line": 8,
+         "note": "a ternary expression: '3 new'"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing statements (if, let) inside {{ }}",
+       "Using v-html with user-provided content",
+       "Putting long logic in the template instead of a computed",
+       "Writing .value for top-level refs in the template"
+      ],
+      "memory": "Mustaches {{ }} are a speech bubble: they say one expression out loud, as plain text, never as HTML.",
+      "docs": [
+       {
+        "title": "Template Syntax",
+        "url": "https://vuejs.org/guide/essentials/template-syntax.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "fill-unwrap",
+        "kind": "fill_missing",
+        "prompt": "In <script setup>: const name = ref('Ada'). Fill in the template binding that prints the name.",
+        "language": "vue-template",
+        "code": "<p>Hello, {{ ___ }}</p>",
+        "answer": "name",
+        "solution": "<p>Hello, {{ name }}</p>"
+       },
+       {
+        "id": "predict-expression",
+        "kind": "predict_output",
+        "prompt": "A template expression is ordinary JavaScript. This runs the same ternary as the example for a user with no unread mail. What is printed?",
+        "language": "javascript",
+        "code": "const user = { name: 'Ada', unread: 0 }\nconsole.log(user.unread > 0 ? user.unread + ' new' : 'All caught up')\nconsole.log(`${user.name} (${user.unread})`)",
+        "answer": "All caught up\nAda (0)"
+       },
+       {
+        "id": "write-format-unread",
+        "kind": "write_from_memory",
+        "prompt": "Long template expressions belong in a function. Write unreadLabel(n): 'All caught up' for 0, '1 new message' for 1, and 'N new messages' otherwise.",
+        "language": "javascript",
+        "solution": "function unreadLabel(n) {\n  if (n === 0) return 'All caught up'\n  if (n === 1) return '1 new message'\n  return n + ' new messages'\n}",
+        "tests": [
+         "unreadLabel(0) === 'All caught up'",
+         "unreadLabel(1) === '1 new message'",
+         "unreadLabel(7) === '7 new messages'"
+        ]
+       },
+       {
+        "id": "check-expression",
+        "kind": "concept_check",
+        "prompt": "Which interpolation is valid?",
+        "language": "javascript",
+        "options": [
+         "{{ ok ? 'YES' : 'NO' }}",
+         "{{ if (ok) { return 'YES' } }}",
+         "{{ let a = 1 }}"
+        ],
+        "correct": 0,
+        "explanation": "Only single expressions are allowed in bindings."
+       },
+       {
+        "id": "check-escaping",
+        "kind": "concept_check",
+        "prompt": "A comment's text is '<b>hi</b>' and the template renders {{ comment.text }}. What appears?",
+        "language": "javascript",
+        "options": [
+         "The literal text <b>hi</b>",
+         "hi in bold",
+         "Nothing, Vue strips tags"
+        ],
+        "correct": 0,
+        "explanation": "Interpolation escapes HTML. Only v-html would interpret it, and that is unsafe for user content."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does {{ }} render HTML as?",
+        "back": "Escaped plain text"
+       },
+       {
+        "front": "How many expressions per binding?",
+        "back": "Exactly one; no statements"
+       },
+       {
+        "front": "When is v-html acceptable?",
+        "back": "Only for trusted content, never user input"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "vue.templates.conditionals-lists",
+     "title": "v-if, v-show and v-for",
+     "summary": "Render elements conditionally and repeat them for each item, with a key.",
+     "content": {
+      "explanation": "v-if renders an element only when its expression is truthy; it can be followed by v-else-if and v-else on the immediately following siblings. When the condition is false the element is not in the DOM at all. v-show always renders the element and toggles its CSS display, which is cheaper when something is toggled very often.\n\nv-for repeats an element: v-for=\"item in items\" (of works too), with the index as a second alias: v-for=\"(item, index) in items\". It also iterates over an object's values with (value, key), and over a range: v-for=\"n in 5\" gives 1 to 5. Always provide a unique, stable :key, for the same reasons as in any list (identity across reorders).\n\nDo not put v-if and v-for on the same element. In Vue 3, v-if has higher priority, so it is evaluated first and cannot see the loop variable. Filter with a computed list instead, or wrap with <template v-for> and put v-if on the inner element.",
+      "syntax": "<p v-if=\"loading\">Loading</p>\n<p v-else-if=\"error\">{{ error }}</p>\n<ul v-else>\n  <li v-for=\"item in items\" :key=\"item.id\">{{ item.name }}</li>\n</ul>",
+      "example": "<template>\n  <p v-if=\"tasks.length === 0\">Nothing to do</p>\n  <ul v-else>\n    <li v-for=\"(task, i) in tasks\" :key=\"task.id\">\n      {{ i + 1 }}. {{ task.title }}\n    </li>\n  </ul>\n  <aside v-show=\"showHelp\">Tip: drag tasks to reorder.</aside>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Conditionals and loops",
+       "steps": [
+        {
+         "line": 2,
+         "note": "v-if: only in the DOM when there are no tasks"
+        },
+        {
+         "line": 3,
+         "note": "v-else must directly follow the v-if element"
+        },
+        {
+         "line": 4,
+         "note": "v-for with index; :key identifies each task"
+        },
+        {
+         "line": 8,
+         "note": "v-show keeps the element and toggles display"
+        }
+       ]
+      },
+      "mistakes": [
+       "Putting v-if and v-for on the same element",
+       "Leaving out :key on v-for items",
+       "Placing an element between v-if and v-else",
+       "Expecting v-for=\"n in 3\" to start at 0 (it starts at 1)"
+      ],
+      "memory": "v-if builds and demolishes the room; v-show just switches the light. v-for is a photocopier that needs a name tag (:key) on every copy.",
+      "docs": [
+       {
+        "title": "Conditional Rendering",
+        "url": "https://vuejs.org/guide/essentials/conditional.html"
+       },
+       {
+        "title": "List Rendering",
+        "url": "https://vuejs.org/guide/essentials/list.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "fill-in",
+        "kind": "fill_missing",
+        "prompt": "Loop over the tasks. Fill in the keyword.",
+        "language": "vue-template",
+        "code": "<li v-for=\"task ___ tasks\" :key=\"task.id\">{{ task.title }}</li>",
+        "answer": "in",
+        "solution": "<li v-for=\"task in tasks\" :key=\"task.id\">{{ task.title }}</li>"
+       },
+       {
+        "id": "fill-else",
+        "kind": "fill_missing",
+        "prompt": "Show \"Ready\" when not loading. Fill in the directive.",
+        "language": "vue-template",
+        "code": "<p v-if=\"loading\">Loading</p>\n<p ___>Ready</p>",
+        "answer": "v-else",
+        "solution": "<p v-if=\"loading\">Loading</p>\n<p v-else>Ready</p>"
+       },
+       {
+        "id": "predict-range",
+        "kind": "predict_output",
+        "prompt": "v-for=\"n in 3\" renders n = 1, 2, 3. This plain JavaScript builds the same sequence. What does it print?",
+        "language": "javascript",
+        "code": "console.log(Array.from({ length: 3 }, (_, i) => i + 1))",
+        "answer": "[1,2,3]"
+       },
+       {
+        "id": "write-visible-tasks",
+        "kind": "write_from_memory",
+        "prompt": "Instead of v-if inside v-for, a computed provides the filtered list. Write its logic: visibleTasks(tasks, showDone) returns all tasks when showDone is true, otherwise only tasks with done false.",
+        "language": "javascript",
+        "solution": "function visibleTasks(tasks, showDone) {\n  return showDone ? tasks : tasks.filter((t) => !t.done)\n}",
+        "tests": [
+         "visibleTasks([{ done: true }, { done: false }], true).length === 2",
+         "visibleTasks([{ done: true }, { done: false }], false).length === 1",
+         "visibleTasks([], false).length === 0"
+        ]
+       },
+       {
+        "id": "check-if-show",
+        "kind": "concept_check",
+        "prompt": "A help panel is opened and closed dozens of times per minute. Which directive is usually cheaper?",
+        "language": "javascript",
+        "options": [
+         "v-show, it only toggles CSS display",
+         "v-if, it re-creates the element each time",
+         "v-for"
+        ],
+        "correct": 0,
+        "explanation": "v-if has a higher toggle cost; v-show has a higher initial render cost."
+       },
+       {
+        "id": "check-if-for",
+        "kind": "concept_check",
+        "prompt": "What happens with <li v-for=\"t in tasks\" v-if=\"!t.done\"> in Vue 3?",
+        "language": "javascript",
+        "options": [
+         "v-if runs first and cannot access t, so it fails; use a computed list or <template v-for>",
+         "It filters the list correctly",
+         "v-for runs first, then v-if, exactly like a filter"
+        ],
+        "correct": 0,
+        "explanation": "In Vue 3, v-if has higher priority than v-for on the same element."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "v-if vs v-show?",
+        "back": "v-if adds/removes the element; v-show toggles CSS display"
+       },
+       {
+        "front": "What must every v-for item have?",
+        "back": "A unique, stable :key"
+       },
+       {
+        "front": "v-if and v-for on the same element?",
+        "back": "Avoid: in Vue 3 v-if runs first; filter with a computed"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "vue.templates.bindings-events",
+     "title": "v-bind, v-on and v-model",
+     "summary": "Bind attributes to state with :attr, listen to events with @event, and sync inputs with v-model.",
+     "content": {
+      "explanation": "v-bind connects an attribute to an expression: v-bind:src=\"url\", shortened to :src=\"url\". Without the colon, the attribute value is a plain string. Boolean attributes such as :disabled=\"busy\" are added when truthy and removed when falsy. :class and :style have extra support: :class=\"{ active: isActive, error: hasError }\" adds each class whose value is truthy, and an array combines classes. Since Vue 3.4, :id alone is shorthand for :id=\"id\".\n\nv-on listens to DOM events: v-on:click=\"save\", shortened to @click=\"save\". The value is a method name or an inline statement (@click=\"count++\"); the native event is available as $event. Modifiers handle common chores: @submit.prevent calls preventDefault(), @click.stop stops propagation, @keyup.enter only fires for the Enter key.\n\nv-model creates two-way binding on form inputs: v-model=\"query\" keeps a text input and the ref in sync (for an <input>, it binds the value and listens for input events). Modifiers .trim, .number and .lazy adjust it.",
+      "syntax": "<img :src=\"product.imageUrl\" :alt=\"product.name\" />\n<button :disabled=\"busy\" @click=\"save\">Save</button>\n<form @submit.prevent=\"send\">\n  <input v-model.trim=\"query\" @keyup.enter=\"search\" />\n</form>",
+      "example": "<script setup>\nimport { ref } from 'vue'\nconst query = ref('')\nconst busy = ref(false)\nfunction search() {\n  busy.value = true\n}\n</script>\n\n<template>\n  <form @submit.prevent=\"search\">\n    <input v-model=\"query\" :class=\"{ empty: query === '' }\" />\n    <button :disabled=\"busy\">Search</button>\n  </form>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Wiring a search form",
+       "steps": [
+        {
+         "line": 11,
+         "note": "@submit.prevent: call search and prevent the page reload"
+        },
+        {
+         "line": 12,
+         "note": "v-model keeps query in sync; :class adds 'empty' while it is ''"
+        },
+        {
+         "line": 13,
+         "note": ":disabled is removed while busy is false"
+        }
+       ]
+      },
+      "mistakes": [
+       "Forgetting the colon, so src=\"product.imageUrl\" becomes that literal string",
+       "Calling event.preventDefault() manually everywhere instead of .prevent",
+       "Writing @click=\"save()\" when save needs the event (use $event or the method name)",
+       "Expecting v-model on a number input to give a number without .number"
+      ],
+      "memory": "Colon = 'compute this' (:attr), at-sign = 'at this event' (@event), v-model = both directions at once.",
+      "docs": [
+       {
+        "title": "Class and Style Bindings",
+        "url": "https://vuejs.org/guide/essentials/class-and-style.html"
+       },
+       {
+        "title": "Event Handling",
+        "url": "https://vuejs.org/guide/essentials/event-handling.html"
+       },
+       {
+        "title": "Form Input Bindings",
+        "url": "https://vuejs.org/guide/essentials/forms.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "fill-click",
+        "kind": "fill_missing",
+        "prompt": "Call the save method when the button is clicked. Fill in the shorthand.",
+        "language": "vue-template",
+        "code": "<button ___=\"save\">Save</button>",
+        "answer": "@click",
+        "solution": "<button @click=\"save\">Save</button>"
+       },
+       {
+        "id": "fill-src",
+        "kind": "fill_missing",
+        "prompt": "Bind the image source to product.imageUrl. Fill in the attribute.",
+        "language": "vue-template",
+        "code": "<img ___=\"product.imageUrl\" alt=\"Product\" />",
+        "answer": ":src",
+        "solution": "<img :src=\"product.imageUrl\" alt=\"Product\" />"
+       },
+       {
+        "id": "fill-prevent",
+        "kind": "fill_missing",
+        "prompt": "Submitting must not reload the page. Fill in the modifier.",
+        "language": "vue-template",
+        "code": "<form @submit.___=\"send\">",
+        "answer": "prevent",
+        "solution": "<form @submit.prevent=\"send\">"
+       },
+       {
+        "id": "predict-class-object",
+        "kind": "predict_output",
+        "prompt": "Vue turns :class=\"{ card: true, active: isActive, error: hasError }\" into a class string. This plain-JS function does the same for one object. What does it print?",
+        "language": "javascript",
+        "code": "function classString(obj) {\n  return Object.keys(obj).filter((name) => obj[name]).join(' ')\n}\nconst isActive = false\nconst hasError = 3 > 2\nconsole.log(classString({ card: true, active: isActive, error: hasError }))",
+        "answer": "card error"
+       },
+       {
+        "id": "check-static",
+        "kind": "concept_check",
+        "prompt": "What does <img src=\"product.imageUrl\"> (no colon) do?",
+        "language": "javascript",
+        "options": [
+         "Uses the literal text product.imageUrl as the URL",
+         "Binds to the product's imageUrl",
+         "Throws a compile error"
+        ],
+        "correct": 0,
+        "explanation": "Without v-bind the value is a static string."
+       },
+       {
+        "id": "check-vmodel",
+        "kind": "concept_check",
+        "prompt": "What does v-model=\"query\" on a text <input> do?",
+        "language": "javascript",
+        "options": [
+         "Binds the input's value to query and updates query on every input event",
+         "Only sets the initial value",
+         "Only listens for changes"
+        ],
+        "correct": 0,
+        "explanation": "It is two-way binding: value in, input events out."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Shorthand for v-bind:href?",
+        "back": ":href"
+       },
+       {
+        "front": "Shorthand for v-on:click?",
+        "back": "@click"
+       },
+       {
+        "front": "Prevent a form's default submit?",
+        "back": "@submit.prevent"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "components",
+   "title": "Components",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "vue.components.props-down",
+     "title": "Props: data flows down",
+     "summary": "A parent passes data to a child with props, and the child treats them as read-only.",
+     "content": {
+      "explanation": "In <script setup>, a component declares the props it accepts with defineProps, a compiler macro that needs no import: defineProps({ title: { type: String, required: true }, price: { type: Number, default: 0 } }). In the template, props are used directly ({{ title }}); in script, through the returned object (props.title).\n\nThe parent passes them as attributes. A plain attribute is always a string: price=\"2.5\" passes the string \"2.5\". To pass a number, boolean, array, object or variable, bind it: :price=\"2.5\", :in-stock=\"false\", :item=\"product\". Declare props in camelCase in JavaScript; in templates kebab-case (in-stock) is conventional and maps to inStock.\n\nProps flow one way. A child must not change them (Vue warns, and the parent would overwrite the change on its next update). If the child needs an editable starting value, copy it into a local ref: const qty = ref(props.initialQty). If it needs a transformed value, use a computed. If the parent's data should change, the child emits an event (next lesson).",
+      "syntax": "const props = defineProps({\n  title: { type: String, required: true },\n  price: { type: Number, default: 0 },\n})\n<!-- parent -->\n<ProductCard title=\"Pen\" :price=\"2.5\" />",
+      "example": "<!-- ProductCard.vue -->\n<script setup>\nconst props = defineProps({\n  title: { type: String, required: true },\n  price: { type: Number, default: 0 },\n})\n</script>\n\n<template>\n  <h2>{{ title }}</h2>\n  <p>{{ props.price.toFixed(2) }}</p>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Declaring and using props",
+       "steps": [
+        {
+         "line": 3,
+         "note": "defineProps: a compiler macro, no import"
+        },
+        {
+         "line": 4,
+         "note": "title is a required string"
+        },
+        {
+         "line": 5,
+         "note": "price is a number with a default"
+        },
+        {
+         "line": 10,
+         "note": "props are used directly in the template"
+        },
+        {
+         "line": 11,
+         "note": "or through the props object"
+        }
+       ]
+      },
+      "mistakes": [
+       "Passing a number or boolean without the colon, so it arrives as a string",
+       "Assigning to a prop inside the child",
+       "Importing defineProps (it is a compiler macro)",
+       "Destructuring props in Vue versions before 3.5, which loses reactivity"
+      ],
+      "memory": "Props run downhill like water: the parent pours, the child drinks, nobody pushes it back up (that is what events are for).",
+      "docs": [
+       {
+        "title": "Props",
+        "url": "https://vuejs.org/guide/components/props.html"
+       },
+       {
+        "title": "Components Basics",
+        "url": "https://vuejs.org/guide/essentials/component-basics.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "fill-define-props",
+        "kind": "fill_missing",
+        "prompt": "Declare a title prop in <script setup>. Fill in the macro.",
+        "language": "vue",
+        "code": "const props = ___({ title: String })",
+        "answer": "defineProps",
+        "solution": "const props = defineProps({ title: String })"
+       },
+       {
+        "id": "predict-static-string",
+        "kind": "predict_output",
+        "prompt": "<ProductCard price=\"2.5\" /> passes a string, :price=\"2.5\" passes a number. What do these JavaScript values print as types?",
+        "language": "javascript",
+        "code": "console.log(typeof '2.5', typeof 2.5)\nconsole.log('2.5' + 1, 2.5 + 1)",
+        "answer": "string number\n2.51 3.5"
+       },
+       {
+        "id": "fix-stepper",
+        "kind": "fix_bug",
+        "prompt": "The logic of a quantity stepper is a plain function of its props (qty, max). It changes the parent's prop object, which Vue forbids. Return the next quantity without changing props.",
+        "language": "javascript",
+        "code": "function stepUp(props) {\n  props.qty = Math.min(props.qty + 1, props.max)\n  return props.qty\n}",
+        "solution": "function stepUp(props) {\n  return Math.min(props.qty + 1, props.max)\n}",
+        "tests": [
+         "(() => { const p = { qty: 2, max: 3 }; return stepUp(p) === 3 && p.qty === 2 })()",
+         "stepUp({ qty: 3, max: 3 }) === 3"
+        ]
+       },
+       {
+        "id": "check-string-prop",
+        "kind": "concept_check",
+        "prompt": "With price declared as Number, the parent writes <ProductCard price=\"2.5\" />. What happens?",
+        "language": "javascript",
+        "options": [
+         "The child receives the string \"2.5\" and Vue warns about the type in development; use :price",
+         "Vue converts it to the number 2.5",
+         "The prop is ignored"
+        ],
+        "correct": 0,
+        "explanation": "Static attributes are strings; bind with : to pass JavaScript values."
+       },
+       {
+        "id": "check-local-copy",
+        "kind": "concept_check",
+        "prompt": "A child gets initialCount and must let the user change its own counter. What should it do?",
+        "language": "javascript",
+        "options": [
+         "const count = ref(props.initialCount) and change count",
+         "props.initialCount++",
+         "Ask the parent to pass a new prop on every click by mutating it"
+        ],
+        "correct": 0,
+        "explanation": "Copy the initial value into local state; the prop stays read-only."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you declare props in <script setup>?",
+        "back": "defineProps({...}), a compiler macro, no import"
+       },
+       {
+        "front": "price=\"2.5\" vs :price=\"2.5\"?",
+        "back": "The first passes a string, the second the number"
+       },
+       {
+        "front": "Can a child change a prop?",
+        "back": "No, use a local ref copy, a computed, or emit an event"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "vue.components.events-up",
+     "title": "Events: requests flow up",
+     "summary": "A child tells its parent that something happened by emitting an event; the parent changes its own state.",
+     "content": {
+      "explanation": "Because props are read-only, a child that wants a change asks the parent by emitting an event. In <script setup>, declare events with defineEmits(['toggle', 'remove']), which returns an emit function: emit('toggle', todo.id). In the template you can also call $emit('toggle', todo.id). The parent listens like a DOM event: <TodoItem @toggle=\"toggleTodo\" />, and the handler receives the payload.\n\nComponent events do not bubble: only the direct parent can listen. For deeper communication use props and events at each level, provide/inject or a store.\n\nv-model on a component is this pattern with a convention: it passes a modelValue prop and listens for update:modelValue. Named models work the same way (v-model:title uses a title prop and update:title). Since Vue 3.4, defineModel() declares that pair for you and returns a ref the child can assign.",
+      "syntax": "const emit = defineEmits(['toggle'])\nemit('toggle', id)\n<!-- parent -->\n<TodoItem :todo=\"t\" @toggle=\"toggleTodo\" />",
+      "example": "<!-- TodoItem.vue -->\n<script setup>\ndefineProps({ todo: { type: Object, required: true } })\nconst emit = defineEmits(['toggle', 'remove'])\n</script>\n\n<template>\n  <li>\n    <input type=\"checkbox\" :checked=\"todo.done\" @change=\"emit('toggle', todo.id)\" />\n    {{ todo.text }}\n    <button @click=\"emit('remove', todo.id)\">Remove</button>\n  </li>\n</template>",
+      "example_language": "vue",
+      "visual": {
+       "kind": "trace",
+       "title": "Props down, events up",
+       "steps": [
+        {
+         "line": 3,
+         "note": "the todo comes down as a read-only prop"
+        },
+        {
+         "line": 4,
+         "note": "defineEmits declares which events the child can send up"
+        },
+        {
+         "line": 9,
+         "note": "checking the box asks the parent to toggle this id"
+        },
+        {
+         "line": 11,
+         "note": "the button asks the parent to remove it"
+        }
+       ]
+      },
+      "mistakes": [
+       "Mutating the prop object (todo.done = true) instead of emitting",
+       "Expecting a grandparent to hear an event (component events do not bubble)",
+       "Forgetting to declare the event in defineEmits",
+       "Using v-model on a component without a modelValue prop and update:modelValue event (or defineModel)"
+      ],
+      "memory": "Props down, events up: the parent hands down the menu (props), the child raises a hand to order (emit); only the parent's kitchen cooks.",
+      "docs": [
+       {
+        "title": "Component Events",
+        "url": "https://vuejs.org/guide/components/events.html"
+       },
+       {
+        "title": "Component v-model",
+        "url": "https://vuejs.org/guide/components/v-model.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-emit-analogue",
+        "kind": "predict_output",
+        "prompt": "A plain-JS ANALOGUE of props down and events up (not Vue itself): the parent creates the child with props and an emit function. What is printed?",
+        "language": "javascript",
+        "code": "function createChild(props, emit) {\n  return { click() { emit('select', props.id) } }\n}\nlet selected = null\nconst child = createChild({ id: 42 }, (name, payload) => {\n  if (name === 'select') selected = payload\n})\nconsole.log(selected)\nchild.click()\nconsole.log(selected)",
+        "answer": "null\n42"
+       },
+       {
+        "id": "fix-emit-instead",
+        "kind": "fix_bug",
+        "prompt": "A counter child used with v-model:count must not change its prop; it should emit 'update:count' with the next value so the parent updates its own state. Fix increment.",
+        "language": "javascript",
+        "code": "function createCounterChild(props, emit) {\n  return {\n    increment() {\n      props.count++\n    },\n  }\n}",
+        "solution": "function createCounterChild(props, emit) {\n  return {\n    increment() {\n      emit('update:count', props.count + 1)\n    },\n  }\n}",
+        "tests": [
+         "(() => { const events = []; const props = { count: 1 }; createCounterChild(props, (n, p) => events.push([n, p])).increment(); return props.count === 1 && events.length === 1 && events[0][0] === 'update:count' && events[0][1] === 2 })()"
+        ]
+       },
+       {
+        "id": "fill-define-emits",
+        "kind": "fill_missing",
+        "prompt": "Declare that the component can emit 'save'. Fill in the macro.",
+        "language": "vue",
+        "code": "const emit = ___(['save'])",
+        "answer": "defineEmits",
+        "solution": "const emit = defineEmits(['save'])"
+       },
+       {
+        "id": "fill-listen",
+        "kind": "fill_missing",
+        "prompt": "SearchBox emits a 'search' event. In the parent, call onSearch when it happens. Fill in the listener.",
+        "language": "vue-template",
+        "code": "<SearchBox ___=\"onSearch\" />",
+        "answer": "@search",
+        "solution": "<SearchBox @search=\"onSearch\" />"
+       },
+       {
+        "id": "check-bubble",
+        "kind": "concept_check",
+        "prompt": "A deeply nested button emits 'close'. Can the grandparent listen to it with @close?",
+        "language": "javascript",
+        "options": [
+         "No, component events only reach the direct parent",
+         "Yes, component events bubble like DOM events"
+        ],
+        "correct": 0,
+        "explanation": "Re-emit at each level, or use provide/inject or a store."
+       },
+       {
+        "id": "check-vmodel-component",
+        "kind": "concept_check",
+        "prompt": "What does <Field v-model=\"email\" /> expand to?",
+        "language": "javascript",
+        "options": [
+         "<Field :modelValue=\"email\" @update:modelValue=\"v => email = v\" />",
+         "<Field :email=\"email\" />",
+         "<Field @input=\"email\" />"
+        ],
+        "correct": 0,
+        "explanation": "Component v-model is a modelValue prop plus an update:modelValue event."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How does a child ask its parent to change data?",
+        "back": "It emits an event: emit('name', payload)"
+       },
+       {
+        "front": "Do component events bubble?",
+        "back": "No, only the direct parent can listen"
+       },
+       {
+        "front": "Component v-model uses which prop and event?",
+        "back": "modelValue and update:modelValue"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "vue.components.component-logic",
+     "title": "Keep component logic in plain functions",
+     "summary": "Extract a component's rules into pure functions and composables so they can be tested without rendering.",
+     "content": {
+      "explanation": "A component's template wires things up; its rules (paging, validation, formatting, totals) are ordinary JavaScript. Put those rules in pure functions that take values and return values. The component calls them from a computed or an event handler, and you can test them without mounting anything.\n\nWhen logic also needs reactive state, wrap it in a composable: a function, by convention named useSomething, that creates refs and computed values and returns them, for example useCounter() returning { count, increment }. Each component that calls it gets its own state. In <script setup> a composable is called once per component instance, during setup, which differs from a React custom Hook that runs on every render.\n\nThe rule of thumb: pure function for calculations, composable for reusable stateful logic, component for markup and wiring.",
+      "syntax": "// pagination.js\nexport function paginate(items, page, perPage) { ... }\n\n// useCounter.js\nexport function useCounter() {\n  const count = ref(0)\n  const increment = () => count.value++\n  return { count, increment }\n}",
+      "example": "function paginate(items, page, perPage) {\n  const pages = Math.max(1, Math.ceil(items.length / perPage))\n  const current = Math.min(Math.max(page, 1), pages)\n  const start = (current - 1) * perPage\n  return { pages, current, rows: items.slice(start, start + perPage) }\n}\nconst r = paginate(['a', 'b', 'c', 'd', 'e'], 3, 2)\nconsole.log(r.pages, r.current, r.rows)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "A pure paging rule",
+       "steps": [
+        {
+         "line": 2,
+         "note": "how many pages: 5 items / 2 per page = 3"
+        },
+        {
+         "line": 3,
+         "note": "clamp the requested page into 1..pages"
+        },
+        {
+         "line": 4,
+         "note": "first row index of the current page"
+        },
+        {
+         "line": 5,
+         "note": "slice never changes items"
+        },
+        {
+         "line": 8,
+         "note": "prints 3 3 [\"e\"]"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing calculations inline in the template where they cannot be tested",
+       "Sharing one module-level ref between all users of a composable by accident",
+       "Mutating arguments inside a helper function",
+       "Calling a composable outside setup (for example inside a click handler)"
+      ],
+      "memory": "Brains in functions, wiring in components: the template is the switchboard, the functions are the engine you can test on the bench.",
+      "docs": [
+       {
+        "title": "Composables",
+        "url": "https://vuejs.org/guide/reusability/composables.html"
+       },
+       {
+        "title": "Testing",
+        "url": "https://vuejs.org/guide/scaling-up/testing.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-clamp",
+        "kind": "predict_output",
+        "prompt": "A table asks for page 9 of a 3-row list at 2 rows per page. What does the pure paging function return?",
+        "language": "javascript",
+        "code": "function paginate(items, page, perPage) {\n  const pages = Math.max(1, Math.ceil(items.length / perPage))\n  const current = Math.min(Math.max(page, 1), pages)\n  const start = (current - 1) * perPage\n  return { pages, current, rows: items.slice(start, start + perPage) }\n}\nconst r = paginate([10, 20, 30], 9, 2)\nconsole.log(r.current, r.rows)",
+        "answer": "2 [30]"
+       },
+       {
+        "id": "fix-page-offset",
+        "kind": "fix_bug",
+        "prompt": "An orders table shows the wrong rows: page 1 skips the first orders. Fix the start index of this paging helper.",
+        "language": "javascript",
+        "code": "function pageRows(items, page, perPage) {\n  const start = page * perPage\n  return items.slice(start, start + perPage)\n}",
+        "solution": "function pageRows(items, page, perPage) {\n  const start = (page - 1) * perPage\n  return items.slice(start, start + perPage)\n}",
+        "tests": [
+         "pageRows([1, 2, 3, 4, 5], 1, 2).join() === '1,2'",
+         "pageRows([1, 2, 3, 4, 5], 3, 2).join() === '5'"
+        ]
+       },
+       {
+        "id": "write-validate-signup",
+        "kind": "write_from_memory",
+        "prompt": "A sign-up form shows an error next to each invalid field. Write validateSignup({ email, password }) returning an array of the invalid field names: 'email' when it has no '@', 'password' when it is shorter than 8 characters.",
+        "language": "javascript",
+        "solution": "function validateSignup({ email, password }) {\n  const errors = []\n  if (!email.includes('@')) errors.push('email')\n  if (password.length < 8) errors.push('password')\n  return errors\n}",
+        "tests": [
+         "validateSignup({ email: 'a@b.co', password: 'longenough' }).length === 0",
+         "validateSignup({ email: 'nope', password: 'longenough' }).join() === 'email'",
+         "validateSignup({ email: 'a@b.co', password: 'short' }).join() === 'password'"
+        ]
+       },
+       {
+        "id": "check-composable-name",
+        "kind": "concept_check",
+        "prompt": "What is the naming convention for composables?",
+        "language": "javascript",
+        "options": [
+         "useSomething, for example useMouse",
+         "SomethingComposable",
+         "$something"
+        ],
+        "correct": 0,
+        "explanation": "The use prefix signals a composable, as in the Vue documentation."
+       },
+       {
+        "id": "compare-react-hook",
+        "kind": "concept_compare",
+        "prompt": "The same counter logic as a Vue composable and a React custom Hook. Which statement is true?",
+        "language": "javascript",
+        "options": [
+         "The composable runs once per component instance during setup; the React Hook runs on every render",
+         "Both run on every render",
+         "Both run only once for the whole application"
+        ],
+        "correct": 0,
+        "explanation": "Vue's setup runs once and reactivity handles updates; React calls the component function, and its Hooks, on each render.",
+        "code": "export function useCounter() {\n  const count = ref(0)\n  const increment = () => count.value++\n  return { count, increment }\n}",
+        "compare_code": "function useCounter() {\n  const [count, setCount] = useState(0)\n  const increment = () => setCount((c) => c + 1)\n  return { count, increment }\n}",
+        "compare_language": "jsx"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What is a composable?",
+        "back": "A function (named useX) that uses Vue's reactivity APIs to hold reusable stateful logic"
+       },
+       {
+        "front": "Where should calculations like paging live?",
+        "back": "In pure functions the component calls, so they can be tested"
+       },
+       {
+        "front": "When is a composable called?",
+        "back": "Once per component instance, during setup"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

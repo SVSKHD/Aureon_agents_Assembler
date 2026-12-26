@@ -18,7 +18,7 @@ def test_catalog_covers_every_area_with_unique_ids() -> None:
     assert {t["category"] for t in techs} == set(catalog.CATEGORIES)
     assert all(str(t["docs"] or "https://").startswith("https://") for t in techs)
     # only what the app can really execute claims to run
-    assert {t["id"] for t in techs if t["run"] != "none"} == {"javascript"}
+    assert {t["id"] for t in techs if t["run"] != "none"} == {"javascript", "typescript"}
     for key in ("mcp", "rust", "kubernetes", "pytorch", "ai-agents"):
         assert catalog.get(key) is not None, key
 

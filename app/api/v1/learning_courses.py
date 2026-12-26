@@ -17,6 +17,10 @@ GET    /courses/{id}/lessons/{lid}      a lesson's content and checks
 POST   /courses/{id}/lessons/{lid}/checks  results of running its JavaScript in the app's sandbox
 POST   /courses/{id}/lessons/{lid}/more    more explanation or examples (AI)
 GET|POST /paths, PUT|DELETE /paths/{id}  learning paths (ordered courses)
+GET    /packs                           prebuilt, checked courses ready to study (no AI)
+POST   /packs/{id}/enroll               add one to your courses (again = the same course)
+POST   /courses/{id}/pack-update        move an enrolled course to the newest pack version
+POST   /courses/jobs/{id}/cancel        stop a running job after the part it is writing
 
 AI routes pass the same gates as the mentor (server switch, consent, pause, configuration,
 model, rate limit) and return 202 with a job; the budget is checked per call by the gateway and
@@ -30,7 +34,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.ui import ui_module
@@ -192,6 +196,32 @@ async def jobs(
     db: DbSession, current: Current, course_id: Annotated[uuid.UUID | None, Query()] = None
 ) -> list[Obj]:
     return await svc.list_jobs(db, current.user.id, course_id)
+
+
+@router.post("/courses/jobs/{jid}/cancel", responses=ERRORS)
+async def cancel(jid: uuid.UUID, db: DbSession, current: CsrfProtected) -> Obj:
+    return await _run(svc.cancel_job(db, current.user.id, jid))
+
+
+@router.get("/packs")
+async def packs(db: DbSession, current: Current) -> list[Obj]:
+    """Prebuilt courses whose every lesson passed the checks and whose code was executed when
+    they were built. Studying them needs no AI."""
+    return await svc.list_packs(db, current.user.id)
+
+
+@router.post("/packs/{pack_id}/enroll", responses=ERRORS)
+async def enroll(
+    pack_id: Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9-]{2,63}$")],
+    db: DbSession,
+    current: CsrfProtected,
+) -> Obj:
+    return await _run(svc.enroll(db, current.user.id, pack_id))
+
+
+@router.post("/courses/{cid}/pack-update", responses=ERRORS)
+async def pack_update(cid: uuid.UUID, db: DbSession, current: CsrfProtected) -> Obj:
+    return await _run(svc.update_from_pack(db, current.user.id, cid))
 
 
 @router.get("/courses/jobs/{jid}", responses=ERRORS)

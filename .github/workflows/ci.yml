@@ -23,6 +23,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # course packs: their JavaScript/TypeScript (Node >= 22.13 strips types) and Go exercises
+      # are executed by tests/test_learning_packs.py (scripts/validate_learning_packs.py)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
