@@ -23,6 +23,10 @@ PUBLIC = {
     # Read-only public data for the frontend, rate-limited per IP (docs/02, D-backend).
     ("GET", "/api/public/shares/{doc_id}"),
     ("GET", "/api/public/forex"),
+    # The published profile, private parts removed server-side (docs/53-profile.md).
+    ("GET", "/api/public/profile"),
+    ("GET", "/api/public/profile/{handle}"),
+    ("GET", "/api/public/profile/{handle}/images/{image_id}"),
     # GitHub webhook receiver: authenticated by its HMAC signature instead (docs/20).
     ("POST", "/api/v1/github/webhooks"),
     # MT5 bot push: machine-to-machine, bearer MT5_INGEST_TOKEN instead (docs/12 §3).
@@ -160,6 +164,15 @@ ADMIN = {
     ("POST", "/api/scheduler/jobs/{job_id}/resume"),
     ("POST", "/api/scheduler/jobs/{job_id}/run"),
     ("GET", "/api/system/status"),
+    # Profile editor (docs/53-profile.md)
+    ("GET", "/api/v1/profile"),
+    ("GET", "/api/v1/profile/{handle}"),
+    ("PUT", "/api/v1/profile/{handle}/draft"),
+    ("POST", "/api/v1/profile/{handle}/publish"),
+    ("POST", "/api/v1/profile/{handle}/unpublish"),
+    ("GET", "/api/v1/profile/{handle}/preview"),
+    ("POST", "/api/v1/profile/{handle}/images"),
+    ("GET", "/api/v1/profile/{handle}/images/{image_id}"),
     # Storage Manager (docs/52-storage.md)
     ("GET", "/api/v1/storage/overview"),
     ("GET", "/api/v1/storage/items"),

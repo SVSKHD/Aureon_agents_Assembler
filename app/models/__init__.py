@@ -80,6 +80,7 @@ from app.models.orch import (
 )
 from app.models.places import Place, SuggestionRun, Trip, TripStop
 from app.models.plugins import Plugin, PluginArtifact, PluginExecution, PluginVersion
+from app.models.profile import Profile, ProfileImage
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 from app.models.runtime import OrchControlRequest
@@ -153,6 +154,8 @@ __all__ = [
     "PluginArtifact",
     "PluginExecution",
     "PluginVersion",
+    "Profile",
+    "ProfileImage",
     "RepairTask",
     "RepoEvent",
     "Review",

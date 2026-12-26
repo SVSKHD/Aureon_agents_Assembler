@@ -41,6 +41,7 @@ from app.api.v1 import (
     paper,
     places,
     plugins,
+    profile,
     public,
     repairs,
     reviews,
@@ -116,6 +117,8 @@ api_router.include_router(learning.router)
 api_router.include_router(learning_ai.router)
 # /api/v1/learning/catalog, /courses, /paths: the course builder (docs/51)
 api_router.include_router(learning_courses.router)
+# /api/v1/profile: the owner's profile editor; the public read is /api/public/profile (docs/53)
+api_router.include_router(profile.router)
 # /api/v1/places: Places to Visit, collections, visits, Maps links (docs/50)
 api_router.include_router(places.router)
 # /api/v1/trips: trips, stops, schedule, route, the Trip Assistant (docs/50)
