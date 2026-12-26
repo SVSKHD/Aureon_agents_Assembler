@@ -142,7 +142,8 @@ def folder(
     if root is None:
         tops = sorted((f for f in every if f["rel"] == ""), key=lambda f: f["name"].lower())
         return {
-            "root": None, "path": "", "current": None, "folders": [public(f) for f in tops],
+            "root": None, "label": None, "path": "", "current": None,
+            "folders": [public(f) for f in tops],
             "items": [], "total": 0, "shortcuts": inv.get("shortcuts", []),
             "truncated": bool(inv["truncated"]),
         }  # fmt: skip
@@ -150,13 +151,15 @@ def folder(
     if current is None:
         raise StorageError(404, "not_found", "no such folder in the last scan")
 
+    label = next((f["name"] for f in every if f["root"] == root and f["rel"] == ""), root)
+
     def here(i: dict[str, Any]) -> bool:
         return bool(i["root"] == root and i["rel"] and i["rel"].rpartition("/")[0] == path)
 
     subs = sorted((f for f in every if here(f)), key=lambda f: f["name"].lower())
     rows = sorted((i for i in inv["items"] if here(i)), key=lambda i: i["name"].lower())
     return {
-        "root": root, "path": path, "current": public(current),
+        "root": root, "label": label, "path": path, "current": public(current),
         "folders": [public(f) for f in subs],
         "items": [public(i) for i in rows[offset : offset + limit]], "total": len(rows),
         "shortcuts": [], "truncated": bool(inv["truncated"]),

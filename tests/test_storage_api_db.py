@@ -184,6 +184,7 @@ async def test_folders_and_ssd_preview(make_env: EnvFactory, agent: Any) -> None
         assert [f["folder"] for f in d["folders"]] == ["out"] and d["total"] == 0
         d = (await env.get("admin", f"{S}/folders?root=reel&path=out")).json()
         assert [i["name"] for i in d["items"]] == ["a.mp4"] and d["current"]["files"] == 1
+        assert d["label"] == "reel"
         for bad in ("root=reel&path=../gen", "root=nope", "root=reel&path=/etc"):
             assert (await env.get("admin", f"{S}/folders?{bad}")).status_code == 404
         r = await env.get("admin", f"{S}/items/{d['items'][0]['id']}/preview")
