@@ -10,6 +10,7 @@ identity are immutable; migration 0058's downgrade keeps data."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import os
 import subprocess
@@ -26,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.artifacts import store
+from app.artifacts.config import StoreConfig, get_artifact_store_settings, store_config
 from app.core.config import Settings
 from app.models.ai import BlobObject
 from app.models.auth import User
@@ -40,17 +42,31 @@ NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def settings(settings: Settings) -> Settings:  # the conftest settings, store switched on
+def cfg(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[StoreConfig]:
+    """The store switched on for the conftest settings' data disk, through the same
+    ARTIFACT_STORE_* environment variables production reads (the API gets them too)."""
     root = settings.DATA_ROOT / "ai-storage" / "artifacts"
     root.mkdir(parents=True)
-    return settings.model_copy(
-        update={
-            "ARTIFACT_STORE_ENABLED": True,
-            "ARTIFACT_STORE_QUOTA_MB_PER_AGENT": 1,
-            "ARTIFACT_STORE_MAX_OBJECT_MB": 1,
-            "ARTIFACT_STORE_MIN_FREE_GB": 0.0,
-        }
-    )
+    for k, v in {
+        "ARTIFACT_STORE_ENABLED": "true",
+        "ARTIFACT_STORE_QUOTA_MB_PER_AGENT": "1",
+        "ARTIFACT_STORE_MAX_OBJECT_MB": "1",
+        "ARTIFACT_STORE_MIN_FREE_GB": "0",
+    }.items():
+        monkeypatch.setenv(k, v)
+    get_artifact_store_settings.cache_clear()
+    try:
+        yield store_config(settings)
+    finally:
+        get_artifact_store_settings.cache_clear()
+
+
+def test_settings_stay_out_of_the_plugin_closure() -> None:
+    """app/core/config.py is in built-in plugin closures; the store's cfg must not be."""
+    from app.core.config import Settings as S
+
+    assert not any(k.startswith("ARTIFACT_STORE") for k in S.model_fields)
+    assert get_artifact_store_settings.__wrapped__().ARTIFACT_STORE_ENABLED in (True, False)
 
 
 @pytest.fixture
@@ -76,12 +92,12 @@ async def _chunks(data: bytes, size: int = 100_000) -> AsyncIterator[bytes]:
         yield data[i : i + size]
 
 
-async def _put(maker: Any, settings: Settings, owner: uuid.UUID, data: bytes, **kw: Any) -> Any:
+async def _put(maker: Any, cfg: StoreConfig, owner: uuid.UUID, data: bytes, **kw: Any) -> Any:
     args: dict[str, Any] = {
         "agent_id": "research", "owner_user_id": owner, "name": "report.bin",
         "content_type": "application/octet-stream", "size": len(data), "now": NOW,
     }  # fmt: skip
-    return await store.put(maker, settings, chunks=_chunks(data), **{**args, **kw})
+    return await store.put(maker, cfg, chunks=_chunks(data), **{**args, **kw})
 
 
 def _files(root: Path) -> list[str]:
@@ -91,22 +107,22 @@ def _files(root: Path) -> list[str]:
 # --- fail closed --------------------------------------------------------------------------------
 
 
-async def test_fail_closed_without_the_hdd(maker: Any, settings: Settings) -> None:
+async def test_fail_closed_without_the_hdd(maker: Any, cfg: StoreConfig) -> None:
     owner = await _user(maker)
-    data_root = settings.DATA_ROOT
+    data_root = cfg.DATA_ROOT
     for setting, code in (
         ({"ARTIFACT_STORE_ENABLED": False}, "disabled"),
         ({"ARTIFACT_STORE_ROOT": Path("/tmp")}, "outside_data_root"),
         ({"ARTIFACT_STORE_ROOT": data_root / "nowhere"}, "root_missing"),
         ({"ARTIFACT_STORE_MIN_FREE_GB": 10_000_000.0}, "low_space"),
     ):
-        s = settings.model_copy(update=setting)
+        s = dataclasses.replace(cfg, **setting)
         with pytest.raises(store.StoreUnavailable) as err:
             await _put(maker, s, owner, b"x" * 10)
         assert err.value.code == code
     (data_root / ".spasta-data-mounted").unlink()  # the HDD is not mounted
     with pytest.raises(store.StoreUnavailable) as err:
-        await _put(maker, settings, owner, b"x" * 10)
+        await _put(maker, cfg, owner, b"x" * 10)
     assert err.value.code == "marker_missing"
     assert _files(data_root) == []  # nothing was written anywhere: no fallback
     async with maker() as db:
@@ -116,7 +132,7 @@ async def test_fail_closed_without_the_hdd(maker: Any, settings: Settings) -> No
 # --- the API ------------------------------------------------------------------------------------
 
 
-async def test_upload_read_verify_delete_with_isolation(make_env: Any, settings: Settings) -> None:
+async def test_upload_read_verify_delete_with_isolation(make_env: Any, cfg: StoreConfig) -> None:
     data = os.urandom(200_000)
     async with make_env() as env:
         up = await env.send(
@@ -147,7 +163,7 @@ async def test_upload_read_verify_delete_with_isolation(make_env: Any, settings:
         mine = (await env.get("a", f"{A}/status")).json()
         assert mine["usage"] == [] and mine["root"] is None and mine["free_bytes"] is None
 
-        root = settings.artifact_store_root
+        root = cfg.artifact_store_root
         h = uuid.UUID(oid).hex
         path = root / "research" / h[:2] / h
         assert oct(path.stat().st_mode & 0o777) == "0o640"
@@ -161,7 +177,7 @@ async def test_upload_read_verify_delete_with_isolation(make_env: Any, settings:
         assert gone.json()["state"] == "deleted" and gone.json()["delete_reason"] == "user"
         assert not path.exists()
         # Unmounted HDD: reads answer 503, never another location.
-        (settings.DATA_ROOT / ".spasta-data-mounted").unlink()
+        (cfg.DATA_ROOT / ".spasta-data-mounted").unlink()
         st = (await env.get("admin", f"{A}/status")).json()
         assert not st["available"] and st["code"] == "marker_missing"
         r = await env.send("admin", "POST", f"{A}/objects?agent_id=research&name=r", content=b"x")
@@ -171,13 +187,13 @@ async def test_upload_read_verify_delete_with_isolation(make_env: Any, settings:
 # --- quotas, failures, retention ----------------------------------------------------------------
 
 
-async def test_concurrent_uploads_respect_the_quota(maker: Any, settings: Settings) -> None:
+async def test_concurrent_uploads_respect_the_quota(maker: Any, cfg: StoreConfig) -> None:
     owner = await _user(maker)
     blob = os.urandom(300_000)  # quota 1 MiB: three fit, a fourth does not
 
     async def one() -> str:
         try:
-            await _put(maker, settings, owner, blob)
+            await _put(maker, cfg, owner, blob)
         except store.StoreRefused as exc:
             return exc.code
         return "stored"
@@ -187,23 +203,23 @@ async def test_concurrent_uploads_respect_the_quota(maker: Any, settings: Settin
     async with maker() as db:
         assert await store.used_bytes(db, "research") == 3 * len(blob)
     # Another agent has its own quota.
-    assert (await _put(maker, settings, owner, blob, agent_id="images")).state == "stored"
+    assert (await _put(maker, cfg, owner, blob, agent_id="images")).state == "stored"
     with pytest.raises(store.StoreRefused) as err:
-        await _put(maker, settings, owner, os.urandom(2 * store.MB), agent_id="big")
+        await _put(maker, cfg, owner, os.urandom(2 * store.MB), agent_id="big")
     assert err.value.code == "too_large"
     with pytest.raises(store.StoreRefused) as err:
-        await _put(maker, settings, owner, b"x", agent_id="../etc")
+        await _put(maker, cfg, owner, b"x", agent_id="../etc")
     assert err.value.code == "bad_agent"
 
 
-async def test_short_body_leaves_nothing(maker: Any, settings: Settings) -> None:
+async def test_short_body_leaves_nothing(maker: Any, cfg: StoreConfig) -> None:
     owner = await _user(maker)
     with pytest.raises(store.StoreRefused):
         await store.put(
-            maker, settings, agent_id="research", owner_user_id=owner, name="r",
+            maker, cfg, agent_id="research", owner_user_id=owner, name="r",
             content_type="x/y", size=1000, chunks=_chunks(b"x" * 10), now=NOW,
         )  # fmt: skip
-    root = settings.artifact_store_root
+    root = cfg.artifact_store_root
     assert _files(root) == []
     async with maker() as db:
         (row,) = (await db.scalars(select(BlobObject))).all()
@@ -211,12 +227,12 @@ async def test_short_body_leaves_nothing(maker: Any, settings: Settings) -> None
         assert await store.used_bytes(db, "research") == 0
 
 
-async def test_sweep_and_orphans(maker: Any, settings: Settings) -> None:
+async def test_sweep_and_orphans(maker: Any, cfg: StoreConfig) -> None:
     owner = await _user(maker)
-    keep = await _put(maker, settings, owner, b"keep")
-    old = await _put(maker, settings, owner, b"old", now=NOW - timedelta(days=400))
+    keep = await _put(maker, cfg, owner, b"keep")
+    old = await _put(maker, cfg, owner, b"old", now=NOW - timedelta(days=400))
     abandoned = await store.reserve(
-        maker, settings, agent_id="research", owner_user_id=owner, name="crash",
+        maker, cfg, agent_id="research", owner_user_id=owner, name="crash",
         content_type="x/y", size=50, now=NOW,
     )  # fmt: skip
     async with maker() as db, db.begin():  # backdate (the guard forbids it to the app)
@@ -228,11 +244,11 @@ async def test_sweep_and_orphans(maker: Any, settings: Settings) -> None:
         await db.execute(text("ALTER TABLE ai.blob_objects ENABLE TRIGGER USER"))
 
     later = datetime.now(UTC)
-    dry = await store.sweep(maker, settings, now=later, dry_run=True)
+    dry = await store.sweep(maker, cfg, now=later, dry_run=True)
     assert (dry.expired, dry.abandoned) == (1, 1)
     async with maker() as db:
         assert await store.used_bytes(db, "research") == 4 + 3 + 50  # nothing changed yet
-    res = await store.sweep(maker, settings, now=later)
+    res = await store.sweep(maker, cfg, now=later)
     assert (res.expired, res.abandoned, res.dry_run) == (1, 1, False)
     async with maker() as db:
         states = {r.id: (r.state, r.delete_reason) for r in await db.scalars(select(BlobObject))}
@@ -240,17 +256,17 @@ async def test_sweep_and_orphans(maker: Any, settings: Settings) -> None:
     assert states[old.id] == ("deleted", "retention")
     assert states[abandoned.id] == ("deleted", "abandoned_write")
 
-    root = settings.artifact_store_root
+    root = cfg.artifact_store_root
     stray = root / "research" / "zz" / "stray"
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"?")
-    assert await store.orphans(maker, settings) == ["research/zz/stray"]
+    assert await store.orphans(maker, cfg) == ["research/zz/stray"]
     assert stray.exists()  # reported, never deleted
 
 
-async def test_identity_and_checksum_are_immutable(maker: Any, settings: Settings) -> None:
+async def test_identity_and_checksum_are_immutable(maker: Any, cfg: StoreConfig) -> None:
     owner = await _user(maker)
-    row = await _put(maker, settings, owner, b"abc")
+    row = await _put(maker, cfg, owner, b"abc")
     for sql in (
         "UPDATE ai.blob_objects SET sha256 = repeat('0', 64)",
         "UPDATE ai.blob_objects SET agent_id = 'other'",
@@ -259,7 +275,7 @@ async def test_identity_and_checksum_are_immutable(maker: Any, settings: Setting
         async with maker() as db:
             with pytest.raises(DBAPIError, match=r"immutable|cannot go"):
                 await db.execute(text(sql))
-    await store.delete(maker, settings, row, reason="user", now=NOW)
+    await store.delete(maker, cfg, row, reason="user", now=NOW)
     async with maker() as db:
         with pytest.raises(DBAPIError, match="cannot go"):
             await db.execute(text("UPDATE ai.blob_objects SET state = 'stored'"))

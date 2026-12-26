@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.artifacts import store
+from app.artifacts.config import store_config
 from app.core.config import get_settings
 from app.db.session import build_engine, build_sessionmaker
 from app.models.ai import BlobObject
@@ -30,22 +31,23 @@ from app.models.ai import BlobObject
 
 async def _run(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     settings = get_settings()
+    cfg = store_config(settings)
     now = datetime.now(UTC)
     if args.status:
-        s = store.root_status(settings)
+        s = store.root_status(cfg)
         return (0 if s.available else 3), {"status": s.__dict__}
     try:
-        store.check_root(settings)
+        store.check_root(cfg)
     except store.StoreUnavailable as exc:
         return 3, {"unavailable": exc.code, "message": str(exc)}
     engine = build_engine(settings)
     maker = build_sessionmaker(engine)
     try:
         if args.sweep:
-            swept = await store.sweep(maker, settings, now=now, dry_run=args.dry_run)
+            swept = await store.sweep(maker, cfg, now=now, dry_run=args.dry_run)
             return 0, {"sweep": swept.__dict__}
         if args.orphans:
-            found = await store.orphans(maker, settings)
+            found = await store.orphans(maker, cfg)
             return (1 if found else 0), {"orphans": found[:1000], "count": len(found)}
         async with maker() as db:
             rows = list(
@@ -59,7 +61,7 @@ async def _run(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         bps = int(args.mbps * store.MB) if args.mbps else None
         failed = []
         for r in rows:
-            if not await store.verify(maker, settings, r, now=now, bytes_per_second=bps):
+            if not await store.verify(maker, cfg, r, now=now, bytes_per_second=bps):
                 failed.append(str(r.id))
         return (1 if failed else 0), {"verified": len(rows), "failed": failed}
     finally:

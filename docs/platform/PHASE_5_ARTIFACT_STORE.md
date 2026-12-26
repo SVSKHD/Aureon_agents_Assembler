@@ -12,7 +12,10 @@ artifact APIs and their limits are unchanged:
 | Metadata | `ai.blob_objects` (migration 0058): owner, agent, name, type, size, sha256, state, retention, verification |
 | Code | `app/artifacts/store.py`, API `/api/v1/artifact-store`, CLI `python -m app.workers.artifact_store`, `scripts/ops/artifact-backup.sh` |
 
-The store is **off by default** (`ARTIFACT_STORE_ENABLED=false`). Production stays off until
+The store is **off by default** (`ARTIFACT_STORE_ENABLED=false`). Its settings are read by
+`app/artifacts/config.py` (environment and `.env`, like every setting), not by
+`app/core/config.py`: that module is in built-in plugins' locked closures, and changing it would
+make published plugin versions non-executable. Production stays off until
 deployment is approved.
 
 ## Requirements and how they are met

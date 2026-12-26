@@ -14,13 +14,14 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.api.ui import ui_meta, ui_module
 from app.artifacts import store
+from app.artifacts.config import StoreConfig, store_config
 from app.auth.deps import CsrfProtected, Current, DbSession, SettingsDep
 from app.models.ai import BlobObject
 from app.schemas.common import Page
@@ -31,6 +32,14 @@ UI_MODULE = ui_module(
     "artifact_store", label="Artifact store", group="platform", icon="hard-drive", order=65
 )
 router = APIRouter(prefix="/v1/artifact-store", tags=["artifact-store"])
+
+
+def get_store_config(settings: SettingsDep) -> StoreConfig:
+    """The store's settings (app/artifacts/config.py) on this process's data disk."""
+    return store_config(settings)
+
+
+StoreCfg = Annotated[StoreConfig, Depends(get_store_config)]
 NOT_FOUND = {"code": "not_found"}
 
 
@@ -105,23 +114,23 @@ async def _visible(db: DbSession, current: Current, oid: uuid.UUID) -> BlobObjec
 
 
 @router.get("/status", response_model=StoreStatusOut)
-async def get_status(current: Current, db: DbSession, settings: SettingsDep) -> StoreStatusOut:
+async def get_status(current: Current, db: DbSession, cfg: StoreCfg) -> StoreStatusOut:
     """Whether the store can be used, free space on the HDD, and usage per agent against its
     quota (a user sees only their own objects)."""
     admin = _admin(current)
-    s = store.root_status(settings)
-    use = await store.usage(db, settings, owner_user_id=None if admin else current.user.id)
+    s = store.root_status(cfg)
+    use = await store.usage(db, cfg, owner_user_id=None if admin else current.user.id)
     return StoreStatusOut(
-        enabled=settings.ARTIFACT_STORE_ENABLED,
+        enabled=cfg.ARTIFACT_STORE_ENABLED,
         available=s.available,
         code=s.code,
         message=s.message if admin else ("available" if s.available else "unavailable"),
         root=s.root if admin else None,
         free_bytes=s.free_bytes if admin else None,
         total_bytes=s.total_bytes if admin else None,
-        max_object_bytes=settings.ARTIFACT_STORE_MAX_OBJECT_MB * store.MB,
-        quota_bytes_per_agent=settings.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * store.MB,
-        retention_days=settings.ARTIFACT_STORE_RETENTION_DAYS,
+        max_object_bytes=cfg.ARTIFACT_STORE_MAX_OBJECT_MB * store.MB,
+        quota_bytes_per_agent=cfg.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * store.MB,
+        retention_days=cfg.ARTIFACT_STORE_RETENTION_DAYS,
         usage=[AgentUsageOut(**u.__dict__) for u in use],
     )
 
@@ -160,12 +169,12 @@ async def get_object(object_id: uuid.UUID, current: Current, db: DbSession) -> B
 
 @router.get("/objects/{object_id}/content")
 async def get_content(
-    object_id: uuid.UUID, current: Current, db: DbSession, settings: SettingsDep
+    object_id: uuid.UUID, current: Current, db: DbSession, cfg: StoreCfg
 ) -> StreamingResponse:
     """The bytes, with their recorded sha256 in `X-Content-SHA256`."""
     row = await _visible(db, current, object_id)
     try:
-        path = store.open_path(settings, row)
+        path = store.open_path(cfg, row)
     except store.StoreUnavailable as exc:
         raise _unavailable(exc) from None
     except FileNotFoundError:
@@ -192,7 +201,7 @@ async def upload(
     request: Request,
     current: CsrfProtected,
     db: DbSession,
-    settings: SettingsDep,
+    cfg: StoreCfg,
     agent_id: Annotated[str, Query(max_length=64)],
     name: Annotated[str, Query(min_length=1, max_length=200)],
     content_type: Annotated[str, Query(max_length=100)] = "application/octet-stream",
@@ -211,7 +220,7 @@ async def upload(
 
     try:
         row = await store.put(
-            request.app.state.sessionmaker, settings, agent_id=agent_id,
+            request.app.state.sessionmaker, cfg, agent_id=agent_id,
             owner_user_id=current.user.id, name=name, content_type=content_type,
             size=int(length), chunks=body(), now=datetime.now(UTC),
         )  # fmt: skip
@@ -235,17 +244,15 @@ async def verify_object(
     request: Request,
     current: CsrfProtected,
     db: DbSession,
-    settings: SettingsDep,
+    cfg: StoreCfg,
 ) -> VerifyOut:
     """Re-hash the file and record whether it still matches its sha256."""
     row = await _visible(db, current, object_id)
     if row.state != "stored":
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "not_stored"})
     try:
-        store.check_root(settings)
-        ok = await store.verify(
-            request.app.state.sessionmaker, settings, row, now=datetime.now(UTC)
-        )
+        store.check_root(cfg)
+        ok = await store.verify(request.app.state.sessionmaker, cfg, row, now=datetime.now(UTC))
     except store.StoreUnavailable as exc:
         raise _unavailable(exc) from None
     return VerifyOut(id=row.id, verify_ok=ok)
@@ -261,7 +268,7 @@ async def delete_object(
     request: Request,
     current: CsrfProtected,
     db: DbSession,
-    settings: SettingsDep,
+    cfg: StoreCfg,
 ) -> BlobOut:
     """Remove the file and keep a tombstone row. Refused while the HDD is unavailable."""
     row = await _visible(db, current, object_id)
@@ -269,7 +276,7 @@ async def delete_object(
         return _out(row)
     try:
         await store.delete(
-            request.app.state.sessionmaker, settings, row, reason="user", now=datetime.now(UTC)
+            request.app.state.sessionmaker, cfg, row, reason="user", now=datetime.now(UTC)
         )
     except store.StoreUnavailable as exc:
         raise _unavailable(exc) from None

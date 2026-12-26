@@ -1,9 +1,9 @@
 """HDD-backed store for large agent artifacts (Phase 5, Workstream E;
 docs/platform/PHASE_5_ARTIFACT_STORE.md).
 
-Bytes live under `Settings.artifact_store_root` (default DATA_ROOT/ai-storage/artifacts on the
-HDD); metadata lives in ai.blob_objects. Existing artifact APIs (plugins.artifacts sandbox
-bundles, ai.artifacts text) are untouched.
+Bytes live under `StoreConfig.artifact_store_root` (app/artifacts/config.py; default
+DATA_ROOT/ai-storage/artifacts on the HDD); metadata lives in ai.blob_objects. Existing
+artifact APIs (plugins.artifacts sandbox bundles, ai.artifacts text) are untouched.
 
 Fail closed. Every operation first runs `check_root`, which refuses with `StoreUnavailable`
 when the store is disabled, the HDD marker (DATA_ROOT/DATA_ROOT_MARKER) is missing (the disk
@@ -44,7 +44,7 @@ from typing import Any
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import Settings
+from app.artifacts.config import StoreConfig
 from app.models.ai import BlobObject
 
 AGENT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -85,20 +85,20 @@ def _resolve(p: Path) -> Path:
     return Path(os.path.realpath(p))
 
 
-def root_status(settings: Settings, *, writing: bool = False) -> RootStatus:
+def root_status(cfg: StoreConfig, *, writing: bool = False) -> RootStatus:
     """Where the store stands, without raising (monitoring)."""
-    root = settings.artifact_store_root
+    root = cfg.artifact_store_root
     shown = str(root)
 
     def no(code: str, msg: str) -> RootStatus:
         return RootStatus(False, code, msg, shown, None, None)
 
-    if not settings.ARTIFACT_STORE_ENABLED:
+    if not cfg.ARTIFACT_STORE_ENABLED:
         return no("disabled", "ARTIFACT_STORE_ENABLED is false")
-    marker = settings.data_marker_path
+    marker = cfg.data_marker_path
     if not marker.is_file():
         return no("marker_missing", f"{marker} is missing: the HDD is not mounted")
-    data_root = _resolve(settings.DATA_ROOT)
+    data_root = _resolve(cfg.DATA_ROOT)
     real = _resolve(root)
     if real == data_root or data_root not in real.parents:
         return no("outside_data_root", f"{root} is not inside DATA_ROOT ({data_root})")
@@ -108,7 +108,7 @@ def root_status(settings: Settings, *, writing: bool = False) -> RootStatus:
         return no("other_filesystem", f"{root} is not on the HDD filesystem of the marker")
     st = os.statvfs(real)
     free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
-    if writing and free < settings.ARTIFACT_STORE_MIN_FREE_GB * 1024**3:
+    if writing and free < cfg.ARTIFACT_STORE_MIN_FREE_GB * 1024**3:
         return RootStatus(
             False, "low_space",
             f"{free // MB} MB free, below ARTIFACT_STORE_MIN_FREE_GB", shown, free, total,
@@ -116,8 +116,8 @@ def root_status(settings: Settings, *, writing: bool = False) -> RootStatus:
     return RootStatus(True, "ok", "available", str(real), free, total)
 
 
-def check_root(settings: Settings, *, writing: bool = False) -> Path:
-    s = root_status(settings, writing=writing)
+def check_root(cfg: StoreConfig, *, writing: bool = False) -> Path:
+    s = root_status(cfg, writing=writing)
     if not s.available:
         raise StoreUnavailable(s.code, s.message)
     return Path(s.root)
@@ -167,7 +167,7 @@ async def used_bytes(db: AsyncSession, agent_id: str) -> int:
 
 async def reserve(
     maker: async_sessionmaker[AsyncSession],
-    settings: Settings,
+    cfg: StoreConfig,
     *,
     agent_id: str,
     owner_user_id: uuid.UUID | None,
@@ -178,11 +178,11 @@ async def reserve(
 ) -> BlobObject:
     if not AGENT_RE.match(agent_id):
         raise StoreRefused("bad_agent", "agent id must match ^[a-z][a-z0-9_.-]{0,63}$")
-    if size < 0 or size > settings.ARTIFACT_STORE_MAX_OBJECT_MB * MB:
+    if size < 0 or size > cfg.ARTIFACT_STORE_MAX_OBJECT_MB * MB:
         raise StoreRefused(
-            "too_large", f"objects are limited to {settings.ARTIFACT_STORE_MAX_OBJECT_MB} MB"
+            "too_large", f"objects are limited to {cfg.ARTIFACT_STORE_MAX_OBJECT_MB} MB"
         )
-    quota = settings.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * MB
+    quota = cfg.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * MB
     async with maker() as db, db.begin():
         await db.execute(QUOTA_LOCK, {"a": agent_id})
         if await used_bytes(db, agent_id) + size > quota:
@@ -195,7 +195,7 @@ async def reserve(
             content_type=(content_type or "application/octet-stream")[:100],
             state="writing",
             reserved_bytes=size,
-            expires_at=now + timedelta(days=settings.ARTIFACT_STORE_RETENTION_DAYS),
+            expires_at=now + timedelta(days=cfg.ARTIFACT_STORE_RETENTION_DAYS),
         )
         db.add(row)
         await db.flush()
@@ -218,7 +218,7 @@ async def _mark_deleted(
 
 async def put(
     maker: async_sessionmaker[AsyncSession],
-    settings: Settings,
+    cfg: StoreConfig,
     *,
     agent_id: str,
     owner_user_id: uuid.UUID | None,
@@ -229,9 +229,9 @@ async def put(
     now: datetime,
 ) -> BlobObject:
     """Store one object of exactly `size` bytes; see the module docstring."""
-    root = check_root(settings, writing=True)
+    root = check_root(cfg, writing=True)
     row = await reserve(
-        maker, settings, agent_id=agent_id, owner_user_id=owner_user_id, name=name,
+        maker, cfg, agent_id=agent_id, owner_user_id=owner_user_id, name=name,
         content_type=content_type, size=size, now=now,
     )  # fmt: skip
     tmp_dir = _mkdirs(root, ".tmp")
@@ -254,7 +254,7 @@ async def put(
             os.close(fd)
         if written != size:
             raise StoreRefused("size_mismatch", f"{written} bytes received, {size} declared")
-        check_root(settings)  # the disk is still the one we started on
+        check_root(cfg)  # the disk is still the one we started on
         final = object_path(root, row)
         _mkdirs(root, row.agent_id, row.id.hex[:2])
         os.replace(tmp, final)
@@ -281,11 +281,11 @@ async def put(
     return stored
 
 
-def open_path(settings: Settings, row: BlobObject) -> Path:
+def open_path(cfg: StoreConfig, row: BlobObject) -> Path:
     """The file of a stored object, or StoreUnavailable / FileNotFoundError."""
     if row.state != "stored":
         raise FileNotFoundError(str(row.id))
-    p = object_path(check_root(settings), row)
+    p = object_path(check_root(cfg), row)
     if not p.is_file():
         raise FileNotFoundError(str(row.id))
     return p
@@ -317,7 +317,7 @@ def file_sha256(path: Path, *, bytes_per_second: int | None = None) -> tuple[str
 
 async def verify(
     maker: async_sessionmaker[AsyncSession],
-    settings: Settings,
+    cfg: StoreConfig,
     row: BlobObject,
     *,
     now: datetime,
@@ -325,7 +325,7 @@ async def verify(
 ) -> bool:
     """Re-hash a stored object and record the result. A missing file is a failure."""
     try:
-        path = open_path(settings, row)
+        path = open_path(cfg, row)
         sha, size = file_sha256(path, bytes_per_second=bytes_per_second)
         ok = sha == row.sha256 and size == row.size_bytes
     except FileNotFoundError:
@@ -341,7 +341,7 @@ async def verify(
 
 async def delete(
     maker: async_sessionmaker[AsyncSession],
-    settings: Settings,
+    cfg: StoreConfig,
     row: BlobObject,
     *,
     reason: str,
@@ -349,7 +349,7 @@ async def delete(
 ) -> None:
     """Remove the file, keep a tombstone. Refuses (fail closed) when the HDD is unavailable,
     so a row is never marked deleted while its file may still exist."""
-    root = check_root(settings)
+    root = check_root(cfg)
     if row.state == "stored":
         object_path(root, row).unlink(missing_ok=True)
     elif row.state == "writing":
@@ -369,7 +369,7 @@ class SweepResult:
 
 async def sweep(
     maker: async_sessionmaker[AsyncSession],
-    settings: Settings,
+    cfg: StoreConfig,
     *,
     now: datetime,
     dry_run: bool = False,
@@ -377,8 +377,8 @@ async def sweep(
 ) -> SweepResult:
     """Retention: delete stored objects past `expires_at`; release uploads abandoned in
     `writing` for longer than ARTIFACT_STORE_STALE_WRITE_HOURS."""
-    check_root(settings)
-    stale = now - timedelta(hours=settings.ARTIFACT_STORE_STALE_WRITE_HOURS)
+    check_root(cfg)
+    stale = now - timedelta(hours=cfg.ARTIFACT_STORE_STALE_WRITE_HOURS)
     async with maker() as db:
         expired = list(
             await db.scalars(
@@ -397,15 +397,15 @@ async def sweep(
     res = SweepResult(len(expired), len(abandoned), dry_run)
     if not dry_run:
         for r in expired:
-            await delete(maker, settings, r, reason="retention", now=now)
+            await delete(maker, cfg, r, reason="retention", now=now)
         for r in abandoned:
-            await delete(maker, settings, r, reason="abandoned_write", now=now)
+            await delete(maker, cfg, r, reason="abandoned_write", now=now)
     return res
 
 
-async def orphans(maker: async_sessionmaker[AsyncSession], settings: Settings) -> list[str]:
+async def orphans(maker: async_sessionmaker[AsyncSession], cfg: StoreConfig) -> list[str]:
     """Files under the root that no stored row accounts for (reported, never deleted here)."""
-    root = check_root(settings)
+    root = check_root(cfg)
     async with maker() as db:
         known = {
             f"{a}/{i.hex[:2]}/{i.hex}"
@@ -437,7 +437,7 @@ class AgentUsage:
 
 
 async def usage(
-    db: AsyncSession, settings: Settings, *, owner_user_id: uuid.UUID | None
+    db: AsyncSession, cfg: StoreConfig, *, owner_user_id: uuid.UUID | None
 ) -> list[AgentUsage]:
     conds: list[Any] = [BlobObject.state.in_(("writing", "stored"))]
     if owner_user_id is not None:
@@ -457,7 +457,7 @@ async def usage(
         .group_by(BlobObject.agent_id)
         .order_by(BlobObject.agent_id)
     )
-    quota = settings.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * MB
+    quota = cfg.ARTIFACT_STORE_QUOTA_MB_PER_AGENT * MB
     return [
         AgentUsage(a, int(n), int(b), int(w), int(r), quota, int(bad))
         for a, n, b, w, r, bad in rows
