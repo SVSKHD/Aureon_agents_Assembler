@@ -246,6 +246,7 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "places",
         "learning",
         "builder",
+        "profile",
     ]
     tables = _inner(dumps[1])
     assert [tables[i + 1] for i, a in enumerate(tables) if a == "-t"] == [
@@ -691,6 +692,28 @@ def test_scripts_are_strict_and_shellcheck_clean() -> None:
 
 
 # --- real round trip (db) -----------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_backup_covers_every_schema_the_migrations_create(migrated: str) -> None:
+    """A new schema must be added to OWNED_SCHEMAS (lib.sh), or nightly backups miss it."""
+    owned = subprocess.run(
+        ["bash", "-c", f'source {OPS / "lib.sh"}; echo "${{OWNED_SCHEMAS[*]}}"'],
+        env={**os.environ, "OPS_ENV_FILE": "/nonexistent"},
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    u = urlsplit(migrated.replace("+asyncpg", ""))
+    env = {**os.environ, "PGPASSWORD": u.password or ""}
+    sql = (
+        "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' "
+        "AND nspname NOT IN ('public', 'information_schema', 'aureon_rollback_kept')"
+    )
+    found = subprocess.run(
+        ["psql", "-At", "-h", u.hostname or "127.0.0.1", "-p", str(u.port or 5432),
+         "-U", u.username or "postgres", "-d", u.path.lstrip("/"), "-c", sql],
+        env=env, capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert sorted(set(found) - set(owned)) == []
 
 
 @pytest.mark.db

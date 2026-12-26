@@ -76,7 +76,7 @@ Ops scripts (`scripts/ops/ops.env`, copied from `ops.env.example`, git-ignored, 
 | `PG_USER` / `PG_DB` | `postgres` / `spasta` | Role used *inside* the container (local socket, no password) and the live DB. |
 | `DATA_ROOT` / `BACKUP_DIR` | `/mnt/spasta-data` / `$DATA_ROOT/backups/aureon` | `BACKUP_DIR` must be under `DATA_ROOT` (the HDD). |
 | `BACKUP_RETENTION_DAYS` | `14` | Backups older than this are deleted after a successful backup. |
-| `BACKUP_DATA_DIRS` | `images finance-attachments` | `DATA_ROOT` subdirs to archive. Missing ones are skipped. |
+| `BACKUP_DATA_DIRS` | `images finance-attachments profile-images` | `DATA_ROOT` subdirs to archive. Missing ones are skipped. |
 | `BACKUP_PUBLIC_FUNCTIONS` | `astra_uid` | Functions used as defaults by the legacy finance tables. Their definitions are saved so a fresh DB can recreate those tables. |
 | `AUREON_DIR` | the checkout | This compose project, for `docker compose run migrate` and `ps`. |
 
