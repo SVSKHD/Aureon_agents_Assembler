@@ -14,12 +14,17 @@ Rules (docs/52-storage.md):
 - "trash" is a rename into a trash folder on the same disk: recoverable, frees space only when
   purged. "move" copies SSD -> HDD (throttled), verifies SHA-256, then leaves a link behind.
 - Nothing is purged automatically, ever. Expired trash is only marked as expired.
+- A folder can be trashed only when every file below it could be trashed on its own.
+- Previews: the API asks for one listed item over a local socket and gets a read-only descriptor.
+  It never sees the SSD's folders.
+- No bulk copying or hashing while a lock in `busy_locks` is held (a reel is being produced).
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import fnmatch
 import glob
 import hashlib
@@ -27,9 +32,12 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import stat
+import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -169,6 +177,9 @@ class Agent:
         self.docker = bool(cfg.get("docker", True))
         self.bps = float(cfg.get("copy_mb_per_s", 10)) * 1e6
         self.items: dict[str, dict[str, Any]] = {}
+        self.folders: dict[str, dict[str, Any]] = {}
+        self.handling = False
+        self.touched: set[str] = set()
         self.docker_items: list[dict[str, Any]] = []
         self.docker_sum: dict[str, Any] | None = None
         self.sizes: dict[str, Any] = {}
@@ -179,6 +190,18 @@ class Agent:
         """Keep the overview fresh during long walks and copies, so the agent never looks dead."""
         if time.monotonic() - self.beat_at > 60:
             self.publish_overview()
+
+    def busy(self) -> bool:
+        """True while another job holds one of `busy_locks`. Looks only; never takes the lock."""
+        held = None
+        for p in self.cfg.get("busy_locks", []):
+            with contextlib.suppress(OSError):
+                ino = os.stat(p).st_ino
+                if held is None:
+                    held = Path("/proc/locks").read_text().splitlines()
+                if any(f":{ino} " in x and "->" not in x for x in held):
+                    return True
+        return False
 
     # --- setup and guards -----------------------------------------------------------------
 
@@ -196,6 +219,11 @@ class Agent:
             d.mkdir(parents=True, exist_ok=True)
         for d in self.trash_dirs.values():
             os.chmod(d, 0o700)
+        self.lock = open(self.base / "agent.lock", "w")  # held until exit
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("another storage agent is already running") from None
         self.sizes = read_json(self.state / "dir-sizes.json", {})
         # An operation interrupted by a crash or reboot is never silently repeated.
         for p in self.ops.glob("*.json"):
@@ -372,66 +400,140 @@ class Agent:
         self.sizes[path] = {"m": st.st_mtime_ns, "at": time.time(), "b": total}
         return total
 
-    def scan_root(
-        self, root: dict[str, Any], links: list[str], opened: set[tuple[int, int]]
-    ) -> None:
-        base, limit = root["path"], int(root.get("limit", 15000))
-        if root.get("listing") == "children":
-            with os.scandir(base) as it:
-                for e in sorted(it, key=lambda x: x.name):
-                    if e.is_symlink() or is_secret(e.name):
-                        continue
-                    st = e.stat(follow_symlinks=False)
-                    isdir = stat.S_ISDIR(st.st_mode)
-                    size = self.tree_size(e.path) if isdir else st.st_size
-                    why = self.protection(root, e.name, st, set(), links, opened)
-                    it2 = self.make_item(root, e.name, st, size, why)
-                    self.items[it2["id"]] = it2
-            return
-        refs = self.references(base) if root.get("project") else set()
-        minimum, n = int(root.get("min_bytes", 100_000)), 0
-        for d, ds, fs in os.walk(base):
-            ds[:] = sorted(
-                x for x in ds
-                if x not in CODE_DIRS and x not in SECRET_DIRS
-                and not os.path.islink(os.path.join(d, x))
-            )  # fmt: skip
-            for f in sorted(fs):
-                rel = os.path.relpath(os.path.join(d, f), base)
-                if is_secret(rel):
+    def scan_children(
+        self, root: dict[str, Any], links: list[str], opened: set[tuple[int, int]],
+        items: dict[str, Any],
+    ) -> tuple[int, int]:  # fmt: skip
+        n = total = 0
+        with os.scandir(root["path"]) as it:
+            for e in sorted(it, key=lambda x: x.name):
+                if e.is_symlink() or is_secret(e.name):
                     continue
-                with contextlib.suppress(OSError):
-                    st = os.lstat(os.path.join(d, f))
-                    if not stat.S_ISREG(st.st_mode) or st.st_size < minimum:
-                        continue
-                    n += 1
-                    if n > limit:
-                        self.truncated = True
-                        return
-                    if n % 2000 == 0:
-                        time.sleep(0.05)
-                    why = self.protection(root, rel, st, refs, links, opened)
-                    it3 = self.make_item(root, rel, st, st.st_size, why)
-                    self.items[it3["id"]] = it3
+                st = e.stat(follow_symlinks=False)
+                isdir = stat.S_ISDIR(st.st_mode)
+                size = self.tree_size(e.path) if isdir else st.st_size
+                why = self.protection(root, e.name, st, set(), links, opened)
+                item = self.make_item(root, e.name, st, size, why)
+                items[item["id"]] = item
+                n, total = n + 1, total + (size or 0)
+        return n, total
 
-    def scan(self) -> None:
-        self.items, self.truncated = {}, False
-        links, opened = self.linked_targets(), self.open_files()
-        for root in self.roots():
-            if root.get("listing") == "none":
+    def walk(
+        self, root: dict[str, Any], rel: str, refs: set[str], links: list[str],
+        opened: set[tuple[int, int]], items: dict[str, Any], folders: dict[str, Any],
+        seen: list[int],
+    ) -> tuple[int, int, str | None]:  # fmt: skip
+        """List one folder and everything below it: (files, bytes, why it cannot be trashed)."""
+        full = os.path.join(root["path"], rel) if rel else root["path"]
+        minimum, limit = int(root.get("min_bytes", 100_000)), int(root.get("limit", 15000))
+        here = os.lstat(full)
+        files = total = 0
+        block: str | None = None
+        with os.scandir(full) as it:
+            entries = sorted(it, key=lambda x: x.name)
+        for e in entries:
+            sub = f"{rel}/{e.name}" if rel else e.name
+            if e.is_symlink():
+                block = block or "Contains a link to another place"
+                continue
+            if e.is_dir(follow_symlinks=False):
+                if e.name in CODE_DIRS:
+                    block = block or "Contains a project's code or packages"
+                elif e.name in SECRET_DIRS:
+                    block = block or "Contains files that are never listed"
+                else:
+                    try:
+                        n, b, why = self.walk(root, sub, refs, links, opened, items, folders, seen)
+                    except OSError:
+                        n, b, why = 0, 0, "Part of it cannot be read"
+                    files, total, block = files + n, total + b, block or why
+                continue
+            if is_secret(sub):
+                block = block or "Contains files that are never listed"
                 continue
             try:
-                self.scan_root(root, links, opened)
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                block = block or "Part of it cannot be read"
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                block = block or "Contains something that is not a regular file"
+                continue
+            files, total = files + 1, total + st.st_size
+            seen[0] += 1
+            if seen[0] % 2000 == 0:
+                time.sleep(0.05)
+                self.beat()
+            if seen[0] > limit:
+                self.truncated, block = True, block or "Too many files to check"
+                continue
+            why = self.protection(root, sub, st, refs, links, opened)
+            if why:
+                block = block or f"Contains a protected file: {e.name} ({why.lower()})"
+            if st.st_size >= minimum:
+                item = self.make_item(root, sub, st, st.st_size, why)
+                items[item["id"]] = item
+        own: str | None = None
+        if root["policy"] != "manage":
+            own = root.get("reason") or "Managed by another service"
+        elif not rel:
+            own = "A library's top folder"
+        elif root.get("project") and any(p in ASSET_DIRS for p in Path(rel).parts):
+            own = "Project source asset"
+        elif here.st_dev != os.lstat(root["path"]).st_dev:
+            own = "It is a different mount"
+        elif any(full == t or full.startswith(t + "/") or t.startswith(full + "/") for t in links):
+            own = "Another folder links to this"
+        elif time.time() - here.st_mtime < float(root.get("min_age_days", 1)) * 86400:
+            own = f"Changed in the last {float(root.get('min_age_days', 1)):g} day(s)"
+        folder = self.make_item(root, rel or ".", here, total, own or block)
+        folder.update(folder=rel, files=files, rel=rel, path=full)
+        if not rel:
+            folder["name"] = root["label"]
+        folders[folder["id"]] = folder
+        return files, total, own if root["policy"] != "manage" else block or (own if rel else None)
+
+    def scan(self, only: set[str] | None = None) -> None:
+        """Look at every library, or again at just the ones an operation touched."""
+        # Built aside and swapped in, so a preview during a scan still finds its item.
+        items: dict[str, dict[str, Any]] = {}
+        folders: dict[str, dict[str, Any]] = {}
+        if only is None:
+            self.truncated = False
+        else:
+            items = {k: v for k, v in self.items.items() if v["root"] not in only}
+            folders = {k: v for k, v in self.folders.items() if v["root"] not in only}
+        links, opened = self.linked_targets(), self.open_files()
+        for root in self.roots():
+            kind = root.get("listing")
+            if kind == "none" or (only is not None and root["id"] not in only):
+                continue
+            try:
+                if kind == "children":
+                    n, size = self.scan_children(root, links, opened, items)
+                    top = self.make_item(root, ".", os.lstat(root["path"]), size, "A library")
+                    top.update(folder="", files=n, rel="", path=root["path"], name=root["label"])
+                    folders[top["id"]] = top
+                else:
+                    refs = self.references(root["path"]) if root.get("project") else set()
+                    self.walk(root, "", refs, links, opened, items, folders, [0])
             except OSError as exc:
                 print(f"scan {root['id']}: {type(exc).__name__}", file=sys.stderr)
+        self.items, self.folders = items, folders
         write_json(self.state / "dir-sizes.json", self.sizes)
         self.publish_items()
+
+    def shortcuts(self) -> list[dict[str, str]]:
+        have = {(f["root"], f["rel"]) for f in self.folders.values()}
+        rows = [c for c in self.cfg.get("shortcuts", []) if (c["root"], c["path"]) in have]
+        return [{k: c[k] for k in ("label", "root", "path")} for c in rows]
 
     def publish_items(self) -> None:
         write_json(
             self.state / "inventory.json",
             {"generated_at": iso(), "truncated": self.truncated,
-             "items": [*self.items.values(), *self.docker_items]},
+             "items": [*self.items.values(), *self.docker_items],
+             "folders": [*self.folders.values()], "shortcuts": self.shortcuts()},
         )  # fmt: skip
 
     # --- Docker (read-only listing) -------------------------------------------------------
@@ -528,6 +630,7 @@ class Agent:
     def consumers(self) -> list[dict[str, Any]]:
         out = []
         for r in self.roots():
+            self.poll()
             size = self.tree_size(r["path"])
             write_json(self.state / "dir-sizes.json", self.sizes)
             out.append({"id": r["id"], "label": r["label"], "service": r["service"],
@@ -578,33 +681,35 @@ class Agent:
             if len(same) < 2:
                 continue
             for i in same:
+                self.poll()  # a person's request never waits for the hashing
                 key = f"{i['path']}|{size}|{i['mtime_ns']}"
                 h = cache.get(key)
                 if h is None:
-                    if budget < size:
+                    if budget < size or self.busy():
                         partial = True
                         continue
                     budget -= size
                     try:
-                        h = self.hash_file(i["path"])
+                        h = self.hash_file(i["path"], 1e8 if i["disk"] == "ssd" else self.bps * 3)
                     except OSError:
                         continue
                 new[key] = h
                 groups.setdefault(h, []).append(i["id"])
         write_json(cache_p, new)
         out = [{"sha256": h, "bytes": self.items[ids[0]]["bytes"], "ids": ids}
-               for h, ids in groups.items() if len(ids) > 1]  # fmt: skip
+               for h, found in groups.items()
+               if len(ids := [x for x in found if x in self.items]) > 1]  # fmt: skip
         out.sort(key=lambda g: -g["bytes"] * (len(g["ids"]) - 1))
         write_json(self.state / "duplicates.json",
                    {"scanned_at": iso(), "partial": partial, "groups": out[:500]})  # fmt: skip
 
-    def hash_file(self, path: str) -> str:
+    def hash_file(self, path: str, bps: float) -> str:
         h, t = hashlib.sha256(), time.monotonic()
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         with open(fd, "rb") as f:
             while x := f.read(CHUNK):
                 h.update(x)
-                t = self.pace(t, len(x), self.bps * 3)
+                t = self.pace(t, len(x), bps)
         return h.hexdigest()
 
     def pace(self, t: float, n: int, bps: float) -> float:
@@ -617,7 +722,7 @@ class Agent:
 
     def recheck(self, iid: str, action: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """The item as it is on disk right now, or Refused."""
-        it = self.items.get(iid)
+        it = self.items.get(iid) or self.folders.get(iid)
         if it is None:
             raise Refused("no longer in the library; scan again")
         root = next((r for r in self.roots() if r["id"] == it["root"]), None)
@@ -637,7 +742,16 @@ class Agent:
         if st.st_mtime_ns != it["mtime_ns"] or (it["kind"] == "file" and st.st_size != it["bytes"]):
             raise Refused("it changed since the scan")
         refs = self.references(root["path"]) if root.get("project") else set()
-        why = self.protection(root, it["rel"], st, refs, self.linked_targets(), self.open_files())
+        links, opened = self.linked_targets(), self.open_files()
+        if "folder" in it:  # look at every file below it again
+            now_there: dict[str, Any] = {}
+            try:
+                self.walk(root, it["rel"], refs, links, opened, {}, now_there, [0])
+                why = now_there[iid]["protect_reason"]
+            except (OSError, KeyError):
+                why = "Part of it cannot be read"
+        else:
+            why = self.protection(root, it["rel"], st, refs, links, opened)
         if why:
             raise Refused(why)
         if action not in self.make_item(root, it["rel"], st, it["bytes"], None)["actions"]:
@@ -661,6 +775,8 @@ class Agent:
             (tdir / f"{tid}.json").unlink()
             raise Refused(f"could not be moved to the trash ({exc.strerror})") from None
         self.items.pop(iid, None)
+        self.folders.pop(iid, None)
+        self.touched.add(root["id"])
         return 0, "in the trash; space is freed when you purge it"
 
     def trash_records(self) -> dict[str, tuple[Path, dict[str, Any]]]:
@@ -698,6 +814,7 @@ class Agent:
             else:
                 raise Refused("something else is at the original location now")
         (d / f"{tid}.json").unlink()
+        self.touched.add(root["id"])
         return 0, "restored"
 
     def do_purge(self, tid: str, _: dict[str, Any]) -> tuple[int, str | None]:
@@ -717,6 +834,8 @@ class Agent:
         return size, "deleted permanently"
 
     def do_move(self, iid: str, _: dict[str, Any]) -> tuple[int, str | None]:
+        if self.busy():
+            raise Refused("a reel is being produced; move it when that has finished")
         it, root = self.recheck(iid, "move")
         self.check_disks()
         s = os.statvfs(self.disks["hdd"])
@@ -776,6 +895,7 @@ class Agent:
             os.symlink(str(dest_root / it["rel"]), link, dir_fd=sfd)
             os.replace(link, name, src_dir_fd=sfd, dst_dir_fd=sfd)
         self.items.pop(iid, None)
+        self.touched.update((root["id"], "moved"))
         return st.st_blocks * 512, "moved to the HDD; a link keeps the old path working"
 
     def do_remove_image(self, iid: str, _: dict[str, Any]) -> tuple[int | None, str | None]:
@@ -787,6 +907,7 @@ class Agent:
             raise Refused(it["protect_reason"] or "not a valid image id")
         if run("docker", "image", "rm", it["path"], timeout=120) is None:  # never --force
             raise Refused("Docker refused to remove it")
+        self.docker_items = [i for i in self.docker_items if i["id"] != iid]
         return None, "removed"
 
     # --- requests -------------------------------------------------------------------------
@@ -848,16 +969,72 @@ class Agent:
         states = {r["state"] for r in op["items"]}
         op["state"] = "done" if states == {"done"} else "partial" if "done" in states else "failed"
         op.update(finished_at=iso(), actual_bytes=freed)
+        # The lists first: whoever sees "done" and reads them again must find the change.
+        self.publish_trash()
+        self.scan(self.touched)
+        self.touched = set()
         write_json(out, op)
         with open(self.state / "audit.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(op) + "\n")
-        self.publish_trash()
-        self.scan()
         self.publish_overview()
 
     def poll(self) -> None:
-        for p in sorted(self.inbox.glob("*.json"), key=lambda x: x.name):
-            self.handle(p)
+        if self.handling:
+            return
+        self.handling = True
+        try:
+            for p in sorted(self.inbox.glob("*.json"), key=lambda x: x.name):
+                self.handle(p)
+        finally:
+            self.handling = False
+
+    # --- previews -------------------------------------------------------------------------
+
+    def open_item(self, iid: str) -> int:
+        """A read-only descriptor of one listed, previewable file."""
+        it = self.items.get(iid)
+        root = next((r for r in self.roots() if it and r["id"] == it["root"]), None)
+        if it is None or root is None or not it["preview"] or is_secret(it["rel"]):
+            raise Refused("not available")
+        with parent_fd(root["path"], it["rel"]) as (fd, name):
+            out = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                          dir_fd=fd)  # fmt: skip
+        if not stat.S_ISREG(os.fstat(out).st_mode):
+            os.close(out)
+            raise Refused("not a regular file")
+        return out
+
+    def answer(self, c: socket.socket) -> None:
+        c.settimeout(5)
+        cred = c.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        if struct.unpack("3i", cred)[1] not in self.cfg["request_uids"]:
+            return
+        iid = c.recv(64).decode("ascii", "replace").strip()
+        try:
+            fd = self.open_item(iid)
+        except (OSError, Refused):
+            c.sendall(b"no")
+            return
+        try:
+            socket.send_fds(c, [b"ok"], [fd])
+        finally:
+            os.close(fd)
+
+    def serve_previews(self) -> None:
+        path = self.base / "preview.sock"
+        path.unlink(missing_ok=True)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(path))
+        os.chmod(path, 0o666)  # noqa: S103 - who may use it is checked by account, in answer()
+        srv.listen(16)
+
+        def loop() -> None:
+            while True:
+                c, _ = srv.accept()
+                with c, contextlib.suppress(OSError):
+                    self.answer(c)
+
+        threading.Thread(target=loop, daemon=True, name="previews").start()
 
     def refresh(self) -> None:
         self.publish_overview()  # disks first: sizing every folder can take many minutes
@@ -868,6 +1045,7 @@ class Agent:
         self.duplicates()
 
     def daemon(self) -> None:
+        self.serve_previews()
         beat = scan = 0.0
         while True:
             self.check_disks()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -265,3 +266,98 @@ def test_overview_is_published_before_and_during_long_scans(
     a.beat_at = -1e9
     a.pace(time.monotonic(), 1, 1e9)
     assert (a.state / "overview.json").exists()
+
+
+def folder(a: Any, rel: str) -> dict[str, Any]:
+    out: dict[str, Any] = next(f for f in a.folders.values() if f["rel"] == rel)
+    return out
+
+
+def age(path: Path, days: float = 30) -> None:
+    t = time.time() - days * 86400
+    os.utime(path, (t, t))
+
+
+def test_folder_is_trashed_and_restored_whole(env: Any) -> None:
+    a, ssd, _ = env
+    d = ssd / "reel/out"
+    put(d / "one.mp4", b"1" * 3000)
+    put(d / "deep/two.mp4", b"2" * 3000)
+    age(d / "deep")
+    age(d)
+    a.setup()
+    a.scan()
+    f = folder(a, "out")
+    assert (f["files"], f["bytes"], f["protected"]) == (2, 6000, False)
+    assert ask(a, "trash", f["id"])["state"] == "done" and not d.exists()
+    listed = sa.read_json(a.state / "inventory.json")
+    assert not [i for i in listed["items"] if i["rel"].startswith("out/")]
+    assert not [i for i in listed["folders"] if i["rel"].startswith("out")]
+    t = sa.read_json(a.state / "trash.json")["items"][0]
+    assert ask(a, "restore", t["id"])["state"] == "done"
+    assert (d / "deep/two.mp4").read_bytes() == b"2" * 3000
+    assert {"one.mp4", "two.mp4"} <= set(by_name(a))
+
+
+@pytest.mark.parametrize("name", [".env", "node_modules/x.js", "used.mp4", "link", "new.mp4"])
+def test_folder_is_protected_by_anything_inside(env: Any, name: str) -> None:
+    a, ssd, _ = env
+    d = ssd / "reel/out"
+    put(d / "one.mp4")
+    put(ssd / "reel/src/film.py", b"open('used.mp4')")
+    if name == "link":
+        (d / "link").symlink_to(ssd)
+    else:
+        put(d / name, days=0 if name == "new.mp4" else 30)
+    age(d)
+    a.setup()
+    a.scan()
+    f = folder(a, "out")
+    assert f["protected"] and f["actions"] == []
+    assert ask(a, "trash", f["id"])["items"][0]["state"] == "skipped" and d.exists()
+
+
+def test_folder_that_gained_a_file_after_the_scan_is_kept(env: Any) -> None:
+    a, ssd, _ = env
+    d = ssd / "reel/out"
+    put(d / "deep/one.mp4")
+    age(d / "deep")
+    age(d)
+    a.setup()
+    a.scan()
+    put(d / "deep/new.mp4", days=0)
+    assert ask(a, "trash", folder(a, "out")["id"])["items"][0]["state"] == "skipped"
+    assert d.exists()
+
+
+def test_library_top_and_protected_roots_cannot_be_trashed(env: Any) -> None:
+    a, _, hdd = env
+    put(hdd / "db/x/base.bin")
+    age(hdd / "db/x")
+    a.setup()
+    a.scan()
+    assert all(f["protected"] for f in a.folders.values() if f["rel"] in ("", "x"))
+
+
+def test_moves_wait_for_a_reel(env: Any, tmp_path: Path) -> None:
+    a, ssd, _ = env
+    p = put(ssd / "reel/out/a.mp4")
+    lock = tmp_path / "produce.lock"
+    lock.touch()
+    a.cfg["busy_locks"] = [str(lock)]
+    a.setup()
+    a.scan()
+    with open(lock) as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert a.busy()
+        op = ask(a, "move", by_name(a)["a.mp4"]["id"])
+        assert "reel" in op["items"][0]["message"] and not p.is_symlink()
+    assert not a.busy()
+    assert ask(a, "move", by_name(a)["a.mp4"]["id"])["state"] == "done" and p.is_symlink()
+
+
+def test_a_second_agent_does_not_start(env: Any) -> None:
+    a, _, _ = env
+    a.setup()
+    with pytest.raises(SystemExit, match="already running"):
+        sa.Agent(a.cfg).setup()

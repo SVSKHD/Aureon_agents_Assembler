@@ -19,6 +19,19 @@ Contract: [storage-api.md](storage-api.md). Admin only. No database tables and n
 - Audit: `audit.audit_events` (`storage_*`), committed before the request is filed, and the
   agent's own `state/audit.jsonl`.
 
+- A folder can be trashed only when every file below it could be. Restore never overwrites.
+- SSD previews: the agent opens the file and passes a read-only descriptor over `preview.sock`.
+  The API container has no mount of the SSD.
+- Moves and hashing wait while a reel is produced (`busy_locks`); HDD copies run at 2 MB/s because
+  faster ones made OpenSEO restart.
+
+## Where data lives
+
+- SSD: the system, code, Docker's images and build cache, and projects being worked on.
+- HDD (`/mnt/spasta-data`): every database, Redis, OpenSEO, backups, and all finished or shared
+  media. New application data goes to a bind mount here, never to a Docker volume on the SSD.
+- Spasta Studio: `/mnt/spasta-data/ai-storage/spasta-studio/`.
+
 ## Install (once, needs sudo)
 
     sudo install -m 644 deploy/storage-agent/aureon-storage-agent.service /etc/systemd/system/
