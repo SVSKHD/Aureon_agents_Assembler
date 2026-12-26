@@ -295,6 +295,7 @@ $$;
 --     plugins.artifacts             SELECT INSERT          0045 (immutable artifacts)
 --     plugins.lifecycle_requests    SELECT INSERT          0047 (append-only requests)
 --     orch.control_requests         SELECT INSERT          0049 (append-only operator commands)
+--     orch.workflow_ai_policies     SELECT INSERT UPDATE   0057 (no DELETE: no silent AI re-enable)
 -- ---------------------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -306,7 +307,8 @@ BEGIN
       ('orch.side_effects', 'DELETE'),
       ('plugins.artifacts', 'UPDATE, DELETE'),
       ('plugins.lifecycle_requests', 'UPDATE, DELETE'),
-      ('orch.control_requests', 'UPDATE, DELETE')
+      ('orch.control_requests', 'UPDATE, DELETE'),
+      ('orch.workflow_ai_policies', 'DELETE')
     ) AS v(tbl, revoked)
   LOOP
     CONTINUE WHEN to_regclass(r.tbl) IS NULL;

@@ -268,6 +268,28 @@ class OrchWorkflow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class OrchWorkflowAiPolicy(Base):
+    """An owner's per-workflow AI switch (Phase 5 Observatory, migration 0057). `ai_enabled =
+    false` makes every NEW graph run of the workflow Python-only (`orch.tasks.python_only`),
+    so the compile-time policy refuses AI plugins and `python_only_scope` blocks any model
+    call. It only ever tightens: `true` (or no row) leaves the version's own setting."""
+
+    __tablename__ = "workflow_ai_policies"
+    __table_args__ = ({"schema": "orch"},)
+
+    workflow_id: Mapped[str] = mapped_column(
+        String(100), ForeignKey("orch.workflows.id", ondelete="CASCADE"), primary_key=True
+    )
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reason: Mapped[str] = mapped_column(String(200), nullable=False, server_default=text("''"))
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("core.users.id", ondelete="SET NULL")
+    )
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class OrchWorkflowVersion(Base):
     """An immutable workflow version: its definition pins exact plugin versions, so a run never
     switches to a newer plugin silently (trigger orch.forbid_workflow_version_mutation)."""
