@@ -18,7 +18,7 @@ DATA_ROOT_MARKER="${DATA_ROOT_MARKER:-.spasta-data-mounted}"
 BACKUP_DIR="${BACKUP_DIR:-$DATA_ROOT/backups/aureon}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 # DATA_ROOT subdirectories archived with each backup (missing ones are skipped).
-BACKUP_DATA_DIRS="${BACKUP_DATA_DIRS:-images finance-attachments}"
+BACKUP_DATA_DIRS="${BACKUP_DATA_DIRS:-images finance-attachments profile-images}"
 # Functions the legacy finance tables use as column defaults (dumped so a restore into a
 # fresh database can recreate those tables).
 BACKUP_PUBLIC_FUNCTIONS="${BACKUP_PUBLIC_FUNCTIONS:-astra_uid}"
@@ -39,7 +39,7 @@ PG_DB="${PG_DB:-spasta}"
 # which nightly backups had missed: aureon devops orch music plugins fitness places learning
 # builder. pg_dump -n skips a schema that does not exist yet (builder before migration 0052).
 OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta aureon devops orch music
-  plugins fitness places learning builder)
+  plugins fitness places learning builder profile)
 PUBLIC_TABLES=(trades expenses secured astra_documents portfolio_profiles aureon_alembic_version)
 
 # Status of the last backup run (read by the scheduler's alerts_dispatch task; no secrets).

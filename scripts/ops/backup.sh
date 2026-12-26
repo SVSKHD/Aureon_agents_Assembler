@@ -7,10 +7,10 @@
 # Writes ${BACKUP_DIR}/aureon-<UTC stamp>/ on the HDD:
 #   db-schemas.dump       pg_dump -Fc of the schemas this app owns (OWNED_SCHEMAS in lib.sh:
 #                         core audit ai agents trading dhan mt5 github spasta aureon devops
-#                         orch music plugins fitness places learning builder)
+#                         orch music plugins fitness places learning builder profile)
 #   db-public.dump        pg_dump -Fc of the public finance tables + aureon_alembic_version
 #   public-functions.sql  definitions of the functions those tables use as defaults
-#   data.tar              DATA_ROOT subdirs (BACKUP_DATA_DIRS: images finance-attachments)
+#   data.tar              DATA_ROOT subdirs (BACKUP_DATA_DIRS; default in lib.sh / ops.env)
 #   MANIFEST.json         row counts, alembic revision, sizes, checksums
 #   SHA256SUMS            sha256 of every file above
 # pg_dump runs inside the Postgres container (`docker compose exec -T`), so no port is needed.
