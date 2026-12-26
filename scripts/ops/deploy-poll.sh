@@ -270,7 +270,9 @@ for t in "${TARGETS[@]}"; do
     fi
   else
     # deploy.sh: 1 = failed and rolled back healthy; 2 = the rollback is unhealthy too;
-    # 3 = failed before anything changed. Only a healthy rollback is recorded as rolled back.
+    # 3 = failed before anything changed; 4 = failed after migrations that cannot be undone
+    # automatically: rollback blocked, the owner decides (the SHA is not retried).
+    # Only a healthy rollback is recorded as rolled back.
     rolled=()
     case "$drc" in
       1)
@@ -279,6 +281,7 @@ for t in "${TARGETS[@]}"; do
         ;;
       2) what="ROLLBACK UNHEALTHY, needs a human" ;;
       3) what="nothing changed, the previous release is still live" ;;
+      4) what="ROLLBACK BLOCKED after a database migration, needs the owner" ;;
       *) what="exit $drc" ;;
     esac
     log "$name: deploy FAILED for ${remote:0:12}, $what (exit $drc; see $LOG_FILE)"

@@ -381,8 +381,9 @@ def test_deploy_writes_health_ok_only_after_readiness(dep: Deploy) -> None:
     r = dep.run([f"200|{READY}"])
     assert r.returncode == 0, r.stdout
     p = _phases(dep)
-    assert list(p) == ["sha", "build_started", "build_finished", "migrate_finished",
-                       "deploy_started", "deploy_finished", "health_ok"]  # fmt: skip
+    assert list(p) == ["sha", "build_started", "build_finished", "db_revision_before",
+                       "migrate_finished", "deploy_started", "deploy_finished",
+                       "health_ok"]  # fmt: skip
     assert p["sha"] == dep.new
     assert _stages(dep) == [
         (n, st) for n in ("pulling", "validating", "building", "migrating", "restarting",
