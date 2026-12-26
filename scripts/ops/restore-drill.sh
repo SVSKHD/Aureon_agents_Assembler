@@ -4,13 +4,20 @@
 #   scripts/ops/restore-drill.sh            # the latest backup
 #   scripts/ops/restore-drill.sh aureon-20261102T013000Z
 #
-# 1. restores the backup into a scratch database spasta_drill_<ts> (restore.sh, checksums
-#    verified first);
-# 2. runs `alembic current` against it (inside the migrate container) and compares the
-#    revision with the manifest;
-# 3. compares exact row counts of every owned table with the counts taken at backup time;
-# 4. writes a JSON report to BACKUP_DIR/drills/ and prints a summary;
-# 5. drops ONLY the scratch database it created (even on failure). Never touches the live DB.
+# DRILL_MODE=isolated (default) never touches the production Postgres server:
+# 1. starts a throwaway Postgres container (same image as production, --network none,
+#    memory/CPU limits, reads from the backup disk capped at DRILL_READ_MBPS, data in an
+#    anonymous volume removed with the container);
+# 2. verifies SHA256SUMS inside it (so the checksum read is throttled too);
+# 3. creates the roles the manifest names (NOLOGIN), the recorded extensions and the public
+#    helper functions, then pg_restore WITH owners and privileges; any restore error fails;
+# 4. compares the alembic revision (and that this checkout knows it), the exact row count of
+#    every table (missing and extra tables fail), and the catalog fingerprint (constraints,
+#    indexes, triggers, functions, policies, owners, privileges, roles) with the manifest;
+# 5. writes a JSON report to BACKUP_DIR/drills/ and removes ONLY the container it started.
+# DRILL_MODE=server is the old drill: a scratch spasta_drill_<ts> database on the production
+# server (restore.sh, no owners/privileges), alembic current via the migrate container, row
+# counts; it drops only the scratch database it created.
 # Exit 0 = drill passed.
 set -euo pipefail
 umask 077
@@ -18,11 +25,19 @@ umask 077
 # shellcheck source=scripts/ops/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+DRILL_MODE="${DRILL_MODE:-isolated}"
+case "$DRILL_MODE" in
+  isolated | server) ;;
+  *) die "DRILL_MODE must be isolated or server" 2 ;;
+esac
 SRC="${1:-latest}"
 [[ $# -le 1 ]] || die "usage: restore-drill.sh [backup]" 2
 require_cmd docker python3 realpath
 
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
+if [[ "$DRILL_MODE" == isolated ]]; then
+  exec "$OPS_DIR/restore-drill-isolated.sh" "$SRC"
+fi
 DRILL_DB="spasta_drill_$STAMP"
 valid_db_name "$DRILL_DB" || die "invalid drill database name" 2
 [[ "$DRILL_DB" != "$PG_DB" ]] || die "drill database must differ from the live one" 2
