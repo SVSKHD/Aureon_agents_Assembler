@@ -70,6 +70,7 @@ from app.models.music import (
     MusicTrack,
     MusicTrackUsage,
 )
+from app.models.profile import Profile, ProfileImage
 from app.models.orch import (
     OrchEvent,
     OrchSideEffect,
@@ -130,6 +131,8 @@ __all__ = [
     "LearningCourseLesson",
     "LearningEvidence",
     "LearningPath",
+    "Profile",
+    "ProfileImage",
     "LearningPreferences",
     "Message",
     "ModelCall",
