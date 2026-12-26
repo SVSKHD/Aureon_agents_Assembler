@@ -193,7 +193,18 @@ async def list_courses(
     cs = (await db.scalars(q.order_by(LearningCourse.updated_at.desc()))).all()
     out = []
     for c in cs:
-        out.append(course_out(c, await _lessons(db, c.id)))
+        ls = await _lessons(db, c.id)
+        live = [x for x in ls if x.published]
+        states = await _states(db, uid, [x.concept_id for x in live])
+        out.append(course_out(c, ls))
+        # measured progress over the studiable lessons (from recorded answers only)
+        out[-1]["progress"] = {
+            "lessons": len(live),
+            "practised": sum(1 for x in live if x.concept_id in states),
+            "mastered": sum(
+                1 for x in live if states.get(x.concept_id, {}).get("level") == "mastered"
+            ),
+        }
         out[-1].pop("lessons", None)
         out[-1].pop("plan", None)
         out[-1].pop("pending_plan", None)

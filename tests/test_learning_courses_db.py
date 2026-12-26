@@ -314,7 +314,8 @@ async def test_revision_keeps_ids_and_progress(make_env: EnvFactory) -> None:  #
         ).status_code == 422
         await env.send("a", "POST", f"{L}/courses/{cid}/archive", json={"archived": True})
         assert (await env.get("a", f"{L}/courses")).json() == []
-        assert len((await env.get("a", f"{L}/courses?archived=true")).json()) == 1
+        archived = (await env.get("a", f"{L}/courses?archived=true")).json()
+        assert len(archived) == 1 and archived[0]["progress"]["lessons"] == 0
 
 
 async def test_budget_fails_the_job(make_env: EnvFactory) -> None:  # noqa: F811
