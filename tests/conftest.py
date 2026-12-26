@@ -32,7 +32,7 @@ DB_CLEAN_TRUNCATE = (
     "fitness.ai_preferences, fitness.tombstones, "
     "places.suggestion_runs, places.trip_stops, places.place_visits, "
     "places.collection_places, places.collections, places.trips, places.places, "
-    "places.ai_preferences, builder.ai_calls, builder.ai_reservations, "
+    "places.ai_preferences, builder.ai_calls, builder.ai_reservations, ai.blob_objects, "
     "builder.requirement_mappings, "
     "builder.write_requests, builder.plugin_proposals, builder.workflow_proposals, "
     "builder.requirements, profile.images, profile.profiles, "

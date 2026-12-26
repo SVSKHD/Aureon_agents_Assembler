@@ -296,6 +296,7 @@ $$;
 --     plugins.lifecycle_requests    SELECT INSERT          0047 (append-only requests)
 --     orch.control_requests         SELECT INSERT          0049 (append-only operator commands)
 --     orch.workflow_ai_policies     SELECT INSERT UPDATE   0057 (no DELETE: no silent AI re-enable)
+--     ai.blob_objects               SELECT INSERT UPDATE   0058 (tombstones: files stay accounted)
 -- ---------------------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -308,7 +309,8 @@ BEGIN
       ('plugins.artifacts', 'UPDATE, DELETE'),
       ('plugins.lifecycle_requests', 'UPDATE, DELETE'),
       ('orch.control_requests', 'UPDATE, DELETE'),
-      ('orch.workflow_ai_policies', 'DELETE')
+      ('orch.workflow_ai_policies', 'DELETE'),
+      ('ai.blob_objects', 'DELETE')
     ) AS v(tbl, revoked)
   LOOP
     CONTINUE WHEN to_regclass(r.tbl) IS NULL;

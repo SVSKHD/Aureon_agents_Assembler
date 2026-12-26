@@ -104,6 +104,17 @@ class Settings(BaseSettings):
     DATA_ROOT: Path = Path("/mnt/spasta-data")
     # File that must exist on the HDD; proves the 2 TB disk is mounted, not an empty mountpoint.
     DATA_ROOT_MARKER: str = ".spasta-data-mounted"
+    # Phase 5, Workstream E: large agent artifacts on the HDD (docs/platform/
+    # PHASE_5_ARTIFACT_STORE.md). Metadata in Postgres (ai.blob_objects), bytes under the root.
+    # Off by default; with the HDD marker missing every read and write is refused (no fallback).
+    ARTIFACT_STORE_ENABLED: bool = False
+    ARTIFACT_STORE_ROOT: Path | None = None  # None: DATA_ROOT/ai-storage/artifacts
+    ARTIFACT_STORE_QUOTA_MB_PER_AGENT: int = Field(default=5120, ge=1, le=10_000_000)
+    ARTIFACT_STORE_MAX_OBJECT_MB: int = Field(default=512, ge=1, le=100_000)
+    ARTIFACT_STORE_RETENTION_DAYS: int = Field(default=90, ge=1, le=3650)
+    ARTIFACT_STORE_MIN_FREE_GB: float = Field(default=20.0, ge=0.0)
+    # An upload still `writing` after this long is abandoned (its reservation is released).
+    ARTIFACT_STORE_STALE_WRITE_HOURS: int = Field(default=6, ge=1, le=168)
 
     SECRET_KEY: SecretStr
     # Fernet key(s) for core.app_settings (docs/settings.md). Comma-separated: the FIRST key
@@ -1491,6 +1502,12 @@ class Settings(BaseSettings):
     @property
     def data_marker_path(self) -> Path:
         return self.DATA_ROOT / self.DATA_ROOT_MARKER
+
+    @property
+    def artifact_store_root(self) -> Path:
+        """Large agent artifacts (Phase 5 E): ARTIFACT_STORE_ROOT, else
+        DATA_ROOT/ai-storage/artifacts. Always on the HDD; see app/artifacts/store.py."""
+        return self.ARTIFACT_STORE_ROOT or (self.DATA_ROOT / "ai-storage" / "artifacts")
 
     @property
     def session_cookie_name(self) -> str:
