@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import re
 import time
 import uuid
@@ -28,6 +29,7 @@ from app.ai.gateway import BudgetRefused, CallResult, ClaudeGateway, GatewayErro
 from app.core.logging import get_logger
 from app.learning import catalog, mastery
 from app.learning import courses as cz
+from app.learning import packs as pk
 from app.learning.settings import LearningSettings
 from app.models.learning import (
     LearningAiInvocation,
@@ -40,7 +42,10 @@ from app.models.learning import (
 from app.services.learning import LearningError, _ev
 
 log = get_logger("learning.courses")
-STALE = timedelta(minutes=10)
+STALE = timedelta(minutes=3)  # a running job beats every 30 s; silence this long = its process died
+HEARTBEAT_S = 30
+CORE_TOKENS = 4000
+EXERCISE_TOKENS = 4000
 MAX_LESSONS_PER_JOB = 10
 _RUNNING: set[asyncio.Task[None]] = set()
 
@@ -114,6 +119,10 @@ def course_out(
         "pending_plan": c.pending_plan,
         "review": c.review or {},
         "last_concept": c.last_concept,
+        "source": c.source,
+        "pack_id": c.pack_id,
+        "pack_version": c.pack_version,
+        "pack_update": _pack_update(c),
         "published_at": c.published_at,
         "archived_at": c.archived_at,
         "created_at": c.created_at,
@@ -184,7 +193,18 @@ async def list_courses(
     cs = (await db.scalars(q.order_by(LearningCourse.updated_at.desc()))).all()
     out = []
     for c in cs:
-        out.append(course_out(c, await _lessons(db, c.id)))
+        ls = await _lessons(db, c.id)
+        live = [x for x in ls if x.published]
+        states = await _states(db, uid, [x.concept_id for x in live])
+        out.append(course_out(c, ls))
+        # measured progress over the studiable lessons (from recorded answers only)
+        out[-1]["progress"] = {
+            "lessons": len(live),
+            "practised": sum(1 for x in live if x.concept_id in states),
+            "mastered": sum(
+                1 for x in live if states.get(x.concept_id, {}).get("level") == "mastered"
+            ),
+        }
         out[-1].pop("lessons", None)
         out[-1].pop("plan", None)
         out[-1].pop("pending_plan", None)
@@ -192,6 +212,7 @@ async def list_courses(
 
 
 async def get_course(db: AsyncSession, uid: uuid.UUID, cid: uuid.UUID) -> dict[str, Any]:
+    await recover(db, uid, cid)
     c = await _course(db, uid, cid)
     ls = await _lessons(db, cid)
     return course_out(c, ls, await _states(db, uid, [lesson.concept_id for lesson in ls]))
@@ -293,23 +314,28 @@ def job_out(j: LearningCourseJob) -> dict[str, Any]:
         "request": j.request,
         "steps": j.steps or [],
         "error": j.error,
+        "cancel_requested": bool(j.cancel_requested),
         "created_at": j.created_at,
         "updated_at": j.updated_at,
     }
 
 
-async def get_job(db: AsyncSession, uid: uuid.UUID, jid: uuid.UUID) -> dict[str, Any]:
-    j = await db.scalar(
-        select(LearningCourseJob).where(
-            LearningCourseJob.id == jid, LearningCourseJob.user_id == uid
-        )
+async def recover(db: AsyncSession, uid: uuid.UUID, course_id: uuid.UUID | None = None) -> int:
+    """Jobs whose process is gone (no heartbeat for STALE: a restart or a crash) end as
+    `interrupted`, and their lessons that were being written go back to `failed` with that reason,
+    so "retry" resumes exactly those (parts already saved are reused)."""
+    q = select(LearningCourseJob).where(
+        LearningCourseJob.user_id == uid,
+        LearningCourseJob.status == "running",
+        LearningCourseJob.updated_at < _now() - STALE,
     )
-    if j is None:
-        raise _nf("job")
-    if j.status == "running" and _now() - j.updated_at > STALE:
+    if course_id is not None:
+        q = q.where(LearningCourseJob.course_id == course_id)
+    dead = (await db.scalars(q.with_for_update(skip_locked=True))).all()
+    for j in dead:
         j.status, j.error = (
             "failed",
-            "interrupted: the server restarted while this ran; start it again",
+            "interrupted: the server stopped while this ran; retry to resume",
         )
         j.steps = [
             *(j.steps or []),
@@ -321,13 +347,57 @@ async def get_job(db: AsyncSession, uid: uuid.UUID, jid: uuid.UUID) -> dict[str,
                 "at": _now().isoformat(),
             },
         ]
+        if j.course_id is not None and j.kind == "lessons":
+            for row in await _lessons(db, j.course_id):
+                if row.status == "generating":
+                    row.status, row.error = "failed", "interrupted; retry to resume"
+    if dead:
+        await db.commit()
+    return len(dead)
+
+
+async def get_job(db: AsyncSession, uid: uuid.UUID, jid: uuid.UUID) -> dict[str, Any]:
+    await recover(db, uid)
+    j = await db.scalar(
+        select(LearningCourseJob).where(
+            LearningCourseJob.id == jid, LearningCourseJob.user_id == uid
+        )
+    )
+    if j is None:
+        raise _nf("job")
+    return job_out(j)
+
+
+async def cancel_job(db: AsyncSession, uid: uuid.UUID, jid: uuid.UUID) -> dict[str, Any]:
+    """Asks a running job to stop after the part it is writing (that call is already paid for and
+    its result is kept). Lessons it had not reached go back to planned."""
+    j = await db.scalar(
+        select(LearningCourseJob)
+        .where(LearningCourseJob.id == jid, LearningCourseJob.user_id == uid)
+        .with_for_update()
+    )
+    if j is None:
+        raise _nf("job")
+    if j.status == "running":
+        j.cancel_requested = True
         await db.commit()
     return job_out(j)
+
+
+async def _active(db: AsyncSession, course_id: uuid.UUID) -> LearningCourseJob | None:
+    return await db.scalar(
+        select(LearningCourseJob).where(
+            LearningCourseJob.course_id == course_id,
+            LearningCourseJob.status == "running",
+            LearningCourseJob.kind.in_(("lessons", "revise", "more")),
+        )
+    )
 
 
 async def list_jobs(
     db: AsyncSession, uid: uuid.UUID, course_id: uuid.UUID | None
 ) -> list[dict[str, Any]]:
+    await recover(db, uid, course_id)
     q = select(LearningCourseJob).where(LearningCourseJob.user_id == uid)
     if course_id:
         q = q.where(LearningCourseJob.course_id == course_id)
@@ -406,12 +476,29 @@ class Runner:
                 j.course_id = course_id
             await s.commit()
 
+    async def cancelled(self) -> bool:
+        async with self.maker() as s:
+            j = await s.get(LearningCourseJob, self.job_id)
+            return bool(j and j.cancel_requested)
+
+    async def _beat(self) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_S)
+            async with self.maker() as s:
+                j = await s.get(LearningCourseJob, self.job_id)
+                if j is None or j.status != "running":
+                    return
+                j.updated_at = _now()
+                await s.commit()
+
     async def ai(
         self, purpose: str, reason: str, concept: str | None, prompt: str, max_tokens: int
     ) -> tuple[str, dict[str, Any]]:
-        """One model call; always recorded as an invocation (never its content)."""
+        """One model call; always recorded as an invocation (never its content). The job's
+        heartbeat runs while it waits, and `info["truncated"]` says the output limit cut it off."""
         t0 = time.monotonic()
         call: CallResult | None = None
+        beat = asyncio.ensure_future(self._beat())
         try:
             call = await self.gw.call(
                 agent="learning:course",
@@ -422,9 +509,18 @@ class Runner:
                 max_tokens=min(max_tokens, self.max_out),
                 cache_conversation=False,
             )
+            truncated = call.message.stop_reason == "max_tokens"
             info = await self._record(
-                purpose, reason, concept, "ok", int((time.monotonic() - t0) * 1000), call, None
+                purpose,
+                reason,
+                concept,
+                "invalid_output" if truncated else "ok",
+                int((time.monotonic() - t0) * 1000),
+                call,
+                "max_tokens" if truncated else None,
             )
+            info["truncated"] = truncated
+            info["max_tokens"] = min(max_tokens, self.max_out)
             return call.text, info
         except GatewayError as exc:
             await self._record(
@@ -437,6 +533,46 @@ class Runner:
                 exc.code,
             )
             raise
+        finally:
+            beat.cancel()
+
+    async def ask_json(
+        self,
+        purpose: str,
+        reason: str,
+        concept: str | None,
+        prompt: str,
+        max_tokens: int,
+        check: Callable[[Any], Any],
+        on_retry: Callable[[str, dict[str, Any]], Awaitable[None]],
+        attempts: int = 2,
+    ) -> tuple[Any, list[dict[str, Any]], str]:
+        """A bounded repair loop: the answer must parse and pass `check`; a cut-off or rejected
+        answer is asked for again (shorter, with the reason) at most `attempts - 1` times.
+        Returns (checked value or None, every call's accounting, the last error)."""
+        infos: list[dict[str, Any]] = []
+        err = ""
+        for attempt in range(1, attempts + 1):
+            text, info = await self.ai(purpose, reason, concept, prompt, max_tokens)
+            infos.append(info)
+            try:
+                if info.get("truncated"):
+                    raise cz.Bad(f"{cz.TRUNCATED} ({info['max_tokens']} tokens)")
+                return check(cz.read_json(text)), infos, ""
+            except cz.Bad as exc:
+                err = str(exc)
+                if attempt < attempts:
+                    await on_retry(err, info)
+                    prompt += (
+                        f"\n\nYour previous answer was rejected: {err}. "
+                        + (
+                            "Return a SHORTER complete JSON object: fewer and shorter items. "
+                            if info.get("truncated")
+                            else ""
+                        )
+                        + "Return the corrected JSON only."
+                    )
+        return None, infos, err
 
     async def _record(
         self,
@@ -709,6 +845,12 @@ async def edit_plan(
     title or level. Checked like a generated plan; lesson rows follow (progress is by concept id,
     so nothing recorded is lost)."""
     c = await _course(db, uid, cid, lock=True)
+    if c.source == "pack":
+        raise LearningError(
+            409,
+            "prebuilt_course",
+            "a prebuilt course can't be edited; create your own course instead",
+        )
     plan = copy.deepcopy(c.plan)
     mods = {m["key"]: m for m in plan["modules"]}
     if "modules" in body:  # full order: [{key, lessons: [concept ids]}]
@@ -799,6 +941,29 @@ async def approve_plan(
     return await start_lessons(db, uid, cid, mk, module=first)
 
 
+def lesson_checks(
+    lesson: cz.Lesson, problems: dict[str, list[str]], run: str
+) -> tuple[dict[str, Any], int]:
+    """Each exercise's state after the deterministic checks: passed (structure-only kinds),
+    needs_run (code the app can execute), not_runnable (shown as a worked example) or failed."""
+    checks: dict[str, Any] = {}
+    needs_run = 0
+    for e in lesson.exercises:
+        if problems.get(e.id):
+            checks[e.id] = {"status": "failed", "detail": "; ".join(problems[e.id])}
+        elif e.kind in ("concept_check", "concept_compare"):
+            checks[e.id] = {"status": "passed", "detail": "structure checked"}
+        elif cz.runnable(e.language) and run != "none":
+            checks[e.id] = {"status": "needs_run", "detail": "to be run in the app's sandbox"}
+            needs_run += 1
+        else:
+            checks[e.id] = {
+                "status": "not_runnable",
+                "detail": f"{e.language or 'this language'} can't be run here yet: shown as a worked example",
+            }
+    return checks, needs_run
+
+
 async def start_lessons(
     db: AsyncSession,
     uid: uuid.UUID,
@@ -808,10 +973,22 @@ async def start_lessons(
     concepts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Generate planned (or failed) lessons: one module, or the given concepts; at most
-    MAX_LESSONS_PER_JOB per job so no request is larger than needed."""
+    MAX_LESSONS_PER_JOB per job. One writing job per course at a time. Each lesson is two calls
+    (core, then exercises), each part saved as soon as it passes, so a retry only writes what is
+    missing; published lessons stay studiable throughout."""
+    await recover(db, uid, cid)
     c = await _course(db, uid, cid)
     if c.status == "draft":
         raise LearningError(409, "not_approved", "approve the syllabus first")
+    if c.source == "pack":
+        raise LearningError(409, "prebuilt_course", "this course is prebuilt; nothing to write")
+    if (busy := await _active(db, cid)) is not None:
+        raise LearningError(
+            409,
+            "job_running",
+            "lessons for this course are being written",
+            {"job_id": str(busy.id)},
+        )
     ls = await _lessons(db, cid)
     todo = [
         lesson
@@ -832,97 +1009,159 @@ async def start_lessons(
     job = await _new_job(db, uid, "lessons", ", ".join(lesson.title for lesson in todo), cid)
     r = mk(job.id)
     course = {"title": c.title, "level": c.level, "language": c.language, "objective": c.objective}
+    run, version = c.run, c.version
     work_items = [
         (
             lesson.id,
-            lesson.concept_id,
-            lesson.title,
-            lesson.summary,
+            {"concept_id": lesson.concept_id, "title": lesson.title, "summary": lesson.summary},
             [x.title for x in ls if x.module_key == lesson.module_key and x.id != lesson.id],
+            (lesson.content or {}) if (lesson.content or {}).get("_partial") else None,
         )
         for lesson in todo
     ]
 
+    async def save(lid: uuid.UUID, **kw: Any) -> None:
+        async with r.maker() as s:
+            row = await s.get(LearningCourseLesson, lid, with_for_update=True)
+            assert row is not None
+            for k, v in kw.items():
+                setattr(row, k, v)
+            row.updated_at = _now()
+            await s.commit()
+
+    async def release(rest: list[uuid.UUID]) -> None:
+        async with r.maker() as s:
+            for lid in rest:
+                row = await s.get(LearningCourseLesson, lid, with_for_update=True)
+                if row is not None and row.status == "generating":
+                    row.status = "planned"
+            await s.commit()
+
     async def work() -> None:
         ok = 0
-        for lid, concept, title, summary, neighbours in work_items:
+        ids = [w[0] for w in work_items]
+        for i, (lid, item, neighbours, partial) in enumerate(work_items):
+            title, concept = item["title"], item["concept_id"]
             key = f"lesson:{concept}"
-            await r.step(key, f"Writing “{title}”", "running", "One AI call for this lesson")
-            prompt = cz.lesson_prompt(
-                course, {"concept_id": concept, "title": title, "summary": summary}, neighbours
-            )
-            result: tuple[cz.Lesson, dict[str, list[str]]] | None = None
-            info: dict[str, Any] = {}
-            err = ""
-            for attempt in (1, 2):
-                text, info = await r.ai(
-                    "course_lesson", f"Writing the lesson “{title}”", concept, prompt, 6000
+            label = f"Writing “{title}”"
+            if await r.cancelled():
+                await release(ids[i:])
+                await r.step(
+                    "cancelled",
+                    "Stopped",
+                    "done",
+                    f"Stopped by you; {len(ids) - i} lesson(s) left as planned",
                 )
-                try:
-                    result = cz.check_lesson(cz.read_json(text), concept)
-                    break
-                except cz.Bad as exc:
-                    err = str(exc)
-                    if attempt == 1:
-                        await r.step(
-                            key, f"Writing “{title}”", "running", f"{exc}; asking again once", info
-                        )
-                        prompt += f"\n\nYour previous answer was rejected: {exc}. Return the corrected JSON only."
-            async with r.maker() as s:
-                row = await s.get(LearningCourseLesson, lid, with_for_update=True)
-                assert row is not None
-                if result is None:
-                    row.status, row.error = "failed", err[:400]
-                    await s.commit()
-                    await r.step(key, f"Writing “{title}”", "failed", err, info)
+                await r.finish("cancelled")
+                return
+
+            async def retry(
+                err: str, info: dict[str, Any], what: str = "", key: str = key, label: str = label
+            ) -> None:
+                await r.step(key, label, "running", f"{what}{err}; asking again once", info)
+
+            # 1. the core (reused when an earlier run already saved it)
+            core: dict[str, Any] | None = None
+            spent: list[dict[str, Any]] = []
+            reused = partial is not None
+            if partial is not None:
+                core = {k: v for k, v in partial.items() if k not in ("_partial", "exercises")}
+                await r.step(
+                    key,
+                    label,
+                    "running",
+                    "Explanation saved earlier is reused; writing the exercises",
+                )
+            else:
+                await r.step(key, label, "running", "Writing the explanation (1 of 2 calls)")
+                got, info, err = await r.ask_json(
+                    "course_lesson", f"Writing the lesson “{title}”", concept,
+                    cz.core_prompt(course, item, neighbours), CORE_TOKENS, cz.check_core,
+                    lambda e, i: retry(e, i, "Explanation: "),
+                )  # fmt: skip
+                spent.extend(info)
+                if got is None:
+                    await save(lid, status="failed", error=f"explanation: {err}"[:400])
+                    await r.step(key, label, "failed", f"Explanation: {err}", _sum(spent))
                     continue
-                lesson, problems = result
-                checks: dict[str, Any] = {}
-                needs_run = 0
-                for e in lesson.exercises:
-                    if problems.get(e.id):
-                        checks[e.id] = {"status": "failed", "detail": "; ".join(problems[e.id])}
-                    elif e.kind in ("concept_check", "concept_compare"):
-                        checks[e.id] = {"status": "passed", "detail": "structure checked"}
-                    elif cz.runnable(e.language) and c.run == "javascript":
-                        checks[e.id] = {
-                            "status": "needs_run",
-                            "detail": "to be run in the app's sandbox",
-                        }
-                        needs_run += 1
-                    else:
-                        checks[e.id] = {
-                            "status": "not_runnable",
-                            "detail": f"{e.language or 'this language'} can't be run here yet: shown as a worked example",
-                        }
-                row.content, row.checks, row.updated_at, row.version = (
-                    lesson.model_dump(),
-                    checks,
-                    _now(),
-                    c.version,
+                core = got.model_dump()
+                await save(lid, content={**core, "exercises": [], "_partial": True})
+            if await r.cancelled():
+                await release(ids[i:])
+                await r.step(
+                    key,
+                    label,
+                    "done",
+                    "Stopped by you after the explanation (saved; resume writes only the exercises)",
+                    _sum(spent),
                 )
-                usable = sum(1 for v in checks.values() if v["status"] == "passed")
-                row.status = (
-                    "generated" if needs_run else ("validated" if usable >= 2 else "failed")
+                await r.finish("cancelled")
+                return
+            # 2. the exercises
+            await r.step(
+                key, label, "running", "Writing the exercises (2 of 2 calls)", _sum(spent) or None
+            )
+            got2, info2, err2 = await r.ask_json(
+                "course_lesson", f"Writing exercises for “{title}”", concept,
+                cz.exercises_prompt(course, item, core), EXERCISE_TOKENS,
+                functools.partial(_check_ex, core=core or {}, concept=concept),
+                lambda e, i: retry(e, i, "Exercises: "),
+            )  # fmt: skip
+            spent.extend(info2)
+            if got2 is None:
+                await save(
+                    lid, status="failed", error=f"exercises: {err2} (explanation kept)"[:400]
                 )
-                row.error = (
-                    None if row.status != "failed" else "fewer than two exercises passed the checks"
+                await r.step(
+                    key,
+                    label,
+                    "failed",
+                    f"Exercises: {err2}. The explanation is saved; retry writes only the exercises.",
+                    _sum(spent),
                 )
-                await s.commit()
-                ok += row.status != "failed"
+                continue
+            lesson, problems = got2
+            checks, needs_run = lesson_checks(lesson, problems, run)
+            usable = sum(1 for v in checks.values() if v["status"] == "passed")
+            status = "generated" if needs_run else ("validated" if usable >= 2 else "failed")
+            await save(
+                lid, content=lesson.model_dump(), checks=checks, version=version, status=status,
+                error=None if status != "failed" else "fewer than two exercises passed the checks",
+            )  # fmt: skip
+            ok += status != "failed"
             failed = sum(1 for v in checks.values() if v["status"] == "failed")
             await r.step(
-                key,
-                f"Writing “{title}”",
-                "done" if row.status != "failed" else "failed",
-                f"{len(lesson.exercises)} exercises: {sum(1 for v in checks.values() if v['status'] == 'passed')} checked, {needs_run} to run in the app, {failed} rejected"
-                + (", visual: " + lesson.visual.kind if lesson.visual.kind != "none" else ""),
-                info,
-            )
+                key, label, "done" if status != "failed" else "failed",
+                f"{len(lesson.exercises)} exercises: {usable} checked, {needs_run} to run in the app, {failed} rejected"
+                + (", visual: " + lesson.visual.kind if lesson.visual.kind != "none" else "")
+                + ("; the explanation written earlier was reused" if reused else ""),
+                _sum(spent),
+            )  # fmt: skip
         await r.finish("done" if ok else "failed", None if ok else "no lesson passed the checks")
 
     _spawn(_guarded(r, work), "learning-lessons")
     return job_out(job)
+
+
+def _check_ex(d: Any, core: dict[str, Any], concept: str) -> tuple[cz.Lesson, dict[str, list[str]]]:
+    return cz.check_exercises(d, core, concept)
+
+
+def _sum(infos: list[dict[str, Any]]) -> dict[str, Any]:
+    """One step's accounting over its calls (tokens, cost and time add up)."""
+    infos = [i for i in infos if i]
+    if not infos:
+        return {}
+
+    def add(k: str) -> int:
+        return sum(int(i.get(k) or 0) for i in infos)
+
+    cost = [float(i["cost_usd"]) for i in infos if i.get("cost_usd") is not None]
+    return {
+        "provider": infos[-1]["provider"], "model": infos[-1]["model"], "calls": len(infos),
+        "input_tokens": add("input_tokens"), "output_tokens": add("output_tokens"),
+        "cost_usd": round(sum(cost), 6) if cost else None, "duration_ms": add("duration_ms"),
+    }  # fmt: skip
 
 
 async def submit_checks(
@@ -1029,6 +1268,12 @@ async def start_revise(
     request: str,
 ) -> dict[str, Any]:
     c = await _course(db, uid, cid)
+    if c.source == "pack":
+        raise LearningError(
+            409,
+            "prebuilt_course",
+            "a prebuilt course can't be revised; create your own course instead",
+        )
     existing = await existing_index(db, uid, exclude=cid)
     job = await _new_job(db, uid, "revise", request, cid)
     r = mk(job.id)
@@ -1260,3 +1505,145 @@ async def counts(db: AsyncSession, uid: uuid.UUID) -> dict[str, int]:
         select(func.count()).select_from(LearningCourse).where(LearningCourse.user_id == uid)
     )
     return {"courses": int(n or 0)}
+
+
+# --- prebuilt packs -------------------------------------------------------------------------
+
+
+def _pack_update(c: LearningCourse) -> str | None:
+    """The newer version of the pack this course follows, if one shipped."""
+    if c.source != "pack" or not c.pack_id:
+        return None
+    p = pk.all_packs().get(c.pack_id)
+    return p.version if p is not None and p.version != c.pack_version else None
+
+
+async def list_packs(db: AsyncSession, uid: uuid.UUID) -> list[dict[str, Any]]:
+    mine = {
+        c.pack_id: c
+        for c in (
+            await db.scalars(
+                select(LearningCourse).where(
+                    LearningCourse.user_id == uid, LearningCourse.pack_id.is_not(None)
+                )
+            )
+        ).all()
+    }
+    out = []
+    for p in pk.all_packs().values():
+        c = mine.get(p.id)
+        out.append(
+            {
+                **pk.summary(p),
+                "course_id": str(c.id) if c else None,
+                "archived": bool(c and c.archived_at),
+                "update": _pack_update(c) if c else None,
+            }
+        )
+    return out
+
+
+def _pack_rows(c: LearningCourse, p: pk.Pack) -> list[tuple[str, int, Any, Any]]:
+    lang = p.language.lower()
+    pos = 0
+    rows = []
+    for m in p.modules:
+        for x in m.lessons:
+            pos += 1
+            rows.append((m.key, pos, x, pk.checks_for(x.content, lang)))
+    return rows
+
+
+async def enroll(db: AsyncSession, uid: uuid.UUID, pack_id: str) -> dict[str, Any]:
+    """Adds a prebuilt course to the person's courses: every lesson is already checked and
+    published, so studying starts at once and no AI is used. Enrolling again returns it."""
+    p = pk.all_packs().get(pack_id)
+    if p is None:
+        raise _nf("course pack")
+    old = await db.scalar(
+        select(LearningCourse).where(
+            LearningCourse.user_id == uid, LearningCourse.pack_id == pack_id
+        )
+    )
+    if old is not None:
+        if old.archived_at is not None:
+            old.archived_at, old.updated_at = None, _now()
+            await db.commit()
+        return await get_course(db, uid, old.id)
+    lang = p.language.lower()
+    tech = catalog.get(p.technology)
+    c = LearningCourse(
+        user_id=uid, technology=p.technology, technology_name=p.technology_name,
+        category=p.category if p.category in catalog.CATEGORIES else (tech.category if tech else "programming"),
+        level=p.level, title=p.title, objective=p.objective, language=lang,
+        run=lang if lang in pk.BROWSER else "none", status="published", version=1,
+        request=f"Enrolled in the prebuilt course {p.id} {p.version}", plan=pk.plan_of(p),
+        review={"sources": [s.model_dump() for s in p.sources], "prerequisites": [{"text": t, "course_id": None, "course": None} for t in p.prerequisites]},
+        source="pack", pack_id=p.id, pack_version=p.version, published_at=_now(),
+    )  # fmt: skip
+    db.add(c)
+    await db.flush()
+    for key, pos, x, checks in _pack_rows(c, p):
+        db.add(LearningCourseLesson(
+            user_id=uid, course_id=c.id, concept_id=x.concept_id, module_key=key, position=pos,
+            title=x.title, summary=x.summary, status="validated", published=True,
+            content=x.content.model_dump(), checks=checks, version=1,
+        ))  # fmt: skip
+    await db.commit()
+    return await get_course(db, uid, c.id)
+
+
+async def update_from_pack(db: AsyncSession, uid: uuid.UUID, cid: uuid.UUID) -> dict[str, Any]:
+    """Moves an enrolled course to the newest pack version. Lessons are matched by concept id,
+    so progress stays; lessons the new version dropped are removed (their answers are kept)."""
+    c = await _course(db, uid, cid, lock=True)
+    p = pk.all_packs().get(c.pack_id or "")
+    if c.source != "pack" or p is None:
+        raise LearningError(409, "not_a_pack", "this course does not follow a prebuilt pack")
+    if p.version == c.pack_version:
+        return await get_course(db, uid, cid)
+    rows = {r.concept_id: r for r in await _lessons(db, cid)}
+    keep = set()
+    for key, pos, x, checks in _pack_rows(c, p):
+        keep.add(x.concept_id)
+        r = rows.get(x.concept_id)
+        if r is None:
+            db.add(
+                LearningCourseLesson(
+                    user_id=uid,
+                    course_id=c.id,
+                    concept_id=x.concept_id,
+                    module_key=key,
+                    position=pos,
+                    title=x.title,
+                    summary=x.summary,
+                    status="validated",
+                    published=True,
+                    content=x.content.model_dump(),
+                    checks=checks,
+                    version=c.version + 1,
+                )
+            )
+        else:
+            r.module_key, r.position, r.title, r.summary = key, pos, x.title, x.summary
+            r.status, r.published, r.content, r.checks, r.version, r.updated_at = (
+                "validated",
+                True,
+                x.content.model_dump(),
+                checks,
+                c.version + 1,
+                _now(),
+            )
+    for cid_, r in rows.items():
+        if cid_ not in keep:
+            r.status, r.published = "removed", False
+    c.plan, c.pack_version, c.version, c.title, c.objective, c.updated_at = (
+        pk.plan_of(p),
+        p.version,
+        c.version + 1,
+        p.title,
+        p.objective,
+        _now(),
+    )
+    await db.commit()
+    return await get_course(db, uid, cid)

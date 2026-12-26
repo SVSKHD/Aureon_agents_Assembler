@@ -1,0 +1,1124 @@
+{
+ "id": "react-foundations",
+ "version": "1.0.0",
+ "title": "React Foundations",
+ "summary": "Learn how React really works: components as functions of props, JSX, lists and keys, state snapshots and immutable updates, derived values, Effects and reducers.",
+ "technology": "react",
+ "technology_name": "React",
+ "category": "frontend",
+ "level": "beginner",
+ "objective": "Understand React's mental model well enough to build small interactive components with confidence. You will write the pure logic behind components (props in, output out; reducers; immutable updates) and know exactly when React re-renders and when an Effect runs.",
+ "language": "javascript",
+ "prerequisites": [
+  "JavaScript fundamentals: functions, arrays, objects",
+  "Arrow functions, destructuring and spread syntax",
+  "Basic HTML"
+ ],
+ "sources": [
+  {
+   "title": "React: Learn",
+   "url": "https://react.dev/learn"
+  },
+  {
+   "title": "React API reference",
+   "url": "https://react.dev/reference/react"
+  }
+ ],
+ "modules": [
+  {
+   "key": "components",
+   "title": "Components and JSX",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "react.components.components-props",
+     "title": "Components are functions of props",
+     "summary": "A component is a JavaScript function that takes a props object and returns markup.",
+     "content": {
+      "explanation": "A React component is an ordinary JavaScript function that returns markup, usually written in JSX. Its name must start with a capital letter, because JSX treats lowercase tags such as <div> as built-in HTML elements and capitalised tags such as <Greeting> as your components.\n\nA parent passes data to a child through props: attributes on the JSX tag that arrive in the child as ONE object argument. Most code destructures it in the parameter list: function Greeting({ name }). Props are read-only snapshots. A component must not change them; when something has to change over time, that is state (next module).\n\nReact expects components to be pure: given the same props (and state) they return the same markup and change nothing outside themselves while rendering. That is why you can reason about, reuse and test a component like a function. In the exercises of this course the framework is not installed, so components are modelled as plain JavaScript functions that return strings instead of JSX; the rule \"output depends only on props\" is exactly the same.",
+      "syntax": "function Name({ propA, propB }) {\n  return <tag>{propA}</tag>\n}\n\n<Name propA=\"text\" propB={expression} />",
+      "example": "function Greeting({ name, unread }) {\n  return <h1>Hello, {name}! You have {unread} messages.</h1>\n}\n\nexport default function App() {\n  return <Greeting name=\"Ada\" unread={3} />\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "How props flow",
+       "steps": [
+        {
+         "line": 1,
+         "note": "Greeting is a component: a capitalised function that receives one props object, destructured into name and unread"
+        },
+        {
+         "line": 2,
+         "note": "It returns JSX; {name} and {unread} insert the prop values"
+        },
+        {
+         "line": 5,
+         "note": "App is another component; it renders Greeting"
+        },
+        {
+         "line": 6,
+         "note": "name=\"Ada\" passes a string; unread={3} passes the number 3 (curly braces = a JavaScript value)"
+        }
+       ]
+      },
+      "mistakes": [
+       "Naming a component in lowercase (<greeting />), so React treats it as an unknown HTML tag",
+       "Changing a prop inside the child (props.name = ...) instead of asking the parent to change it",
+       "Forgetting the braces when destructuring: function Greeting(name) receives the whole props object, not the name",
+       "Defining a component inside another component, which creates a new component type on every render"
+      ],
+      "memory": "Props are a sealed envelope from the parent: the child may read the letter, never rewrite it. Same envelope in, same picture out.",
+      "docs": [
+       {
+        "title": "Your First Component",
+        "url": "https://react.dev/learn/your-first-component"
+       },
+       {
+        "title": "Passing Props to a Component",
+        "url": "https://react.dev/learn/passing-props-to-a-component"
+       },
+       {
+        "title": "Keeping Components Pure",
+        "url": "https://react.dev/learn/keeping-components-pure"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-badge",
+        "kind": "predict_output",
+        "prompt": "A notification badge, modelled as a plain function of its props (it returns a string instead of JSX). What does this print?",
+        "language": "javascript",
+        "code": "function Badge({ label, count }) {\n  return label + ': ' + (count > 99 ? '99+' : count)\n}\nconsole.log(Badge({ label: 'Inbox', count: 3 }))\nconsole.log(Badge({ label: 'Alerts', count: 120 }))",
+        "answer": "Inbox: 3\nAlerts: 99+"
+       },
+       {
+        "id": "fix-mutating-props",
+        "kind": "fix_bug",
+        "prompt": "A user list shows each name in capitals, but after rendering, the original user objects are changed too, and other screens now show capitals. Make formatUser pure: same output, no change to its props.",
+        "language": "javascript",
+        "code": "function formatUser(props) {\n  props.name = props.name.toUpperCase()\n  return props.name + ' (' + props.role + ')'\n}",
+        "solution": "function formatUser(props) {\n  return props.name.toUpperCase() + ' (' + props.role + ')'\n}",
+        "tests": [
+         "(() => { const p = { name: 'ada', role: 'admin' }; return formatUser(p) === 'ADA (admin)' && p.name === 'ada' })()",
+         "formatUser({ name: 'linus', role: 'dev' }) === 'LINUS (dev)'"
+        ],
+        "explanation": "Rendering must not change its inputs. Compute the new value and return it."
+       },
+       {
+        "id": "write-price-label",
+        "kind": "write_from_memory",
+        "prompt": "A product card shows a price such as \"12.50 EUR\". Write a pure function priceLabel({ amount, currency }) that returns the amount with exactly two decimals, a space and the currency.",
+        "language": "javascript",
+        "solution": "function priceLabel({ amount, currency }) {\n  return amount.toFixed(2) + ' ' + currency\n}",
+        "tests": [
+         "priceLabel({ amount: 12.5, currency: 'EUR' }) === '12.50 EUR'",
+         "priceLabel({ amount: 3, currency: 'USD' }) === '3.00 USD'"
+        ]
+       },
+       {
+        "id": "check-capital",
+        "kind": "concept_check",
+        "prompt": "Why must <ProductCard /> start with a capital letter?",
+        "language": "javascript",
+        "options": [
+         "JSX treats lowercase tags as built-in HTML elements and capitalised tags as components",
+         "Capital letters make the component render faster",
+         "It is only a style convention with no effect"
+        ],
+        "correct": 0,
+        "explanation": "<productcard /> would be emitted as an unknown HTML element; React only calls your function for capitalised names."
+       },
+       {
+        "id": "check-readonly",
+        "kind": "concept_check",
+        "prompt": "A child component receives a count prop and wants to show count + 1. What should it do?",
+        "language": "javascript",
+        "options": [
+         "Assign props.count = props.count + 1 and render it",
+         "Render {count + 1}; the prop itself stays unchanged",
+         "Call a setter that React generates for every prop"
+        ],
+        "correct": 1,
+        "explanation": "Props are read-only. Computing a new value from them during render is fine."
+       },
+       {
+        "id": "compare-vue-props",
+        "kind": "concept_compare",
+        "prompt": "Both snippets render a greeting from a name passed by the parent. What do they have in common?",
+        "language": "jsx",
+        "options": [
+         "In both, the parent passes data down and the child treats it as read-only input",
+         "In both, the child owns the name and can reassign it freely",
+         "Vue components cannot receive data from a parent"
+        ],
+        "correct": 0,
+        "explanation": "React props and Vue props are both one-way: data flows from parent to child.",
+        "code": "function Greeting({ name }) {\n  return <h1>Hello, {name}!</h1>\n}",
+        "compare_code": "<script setup>\nconst props = defineProps({ name: String })\n</script>\n\n<template>\n  <h1>Hello, {{ name }}!</h1>\n</template>",
+        "compare_language": "vue"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What is a React component?",
+        "back": "A JavaScript function (capitalised name) that returns markup, usually JSX"
+       },
+       {
+        "front": "How does a component receive props?",
+        "back": "As one object argument, often destructured: function Card({ title })"
+       },
+       {
+        "front": "May a component change its props?",
+        "back": "No. Props are read-only; changing data over time is state"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "react.components.jsx-rules",
+     "title": "The rules of JSX",
+     "summary": "JSX looks like HTML but is JavaScript, with a few strict rules.",
+     "content": {
+      "explanation": "JSX is a syntax extension that lets you write markup inside JavaScript. A build tool compiles each tag into a function call (with the modern JSX transform, calls into react/jsx-runtime), so JSX is JavaScript, not HTML, and follows a few rules.\n\n1. Return one root element. To group siblings without an extra <div>, wrap them in a Fragment: <>...</>. 2. Close every tag, including self-closing ones like <img /> and <br />. 3. Use camelCase for most attributes: className instead of class, htmlFor instead of for, onClick instead of onclick, and style takes an object: style={{ color: 'red' }}.\n\nCurly braces switch back to JavaScript. Inside them you can put any EXPRESSION (a variable, a call, a ternary a ? b : c, a && b), but not a statement such as if or for. For conditional rendering use a ternary, &&, or an if statement before the return.\n\nWatch out with &&: {count && <Badge />} renders the number 0 when count is 0, because React renders numbers. Write {count > 0 && <Badge />} so the left side is a boolean; React renders nothing for false, null, undefined and true.",
+      "syntax": "<>\n  <h1 className=\"title\">{heading}</h1>\n  <img src={url} alt=\"\" />\n  {isOpen ? <Panel /> : null}\n  {count > 0 && <Badge count={count} />}\n</>",
+      "example": "function TodoItem({ text, done }) {\n  return (\n    <>\n      <li className={done ? 'done' : 'open'}>{text}</li>\n      {done && <small>completed</small>}\n    </>\n  )\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "Reading the JSX",
+       "steps": [
+        {
+         "line": 2,
+         "note": "return ( ... ) wraps multi-line JSX so it is one expression"
+        },
+        {
+         "line": 3,
+         "note": "<> opens a Fragment: one root without an extra DOM element"
+        },
+        {
+         "line": 4,
+         "note": "className (not class); the braces hold a ternary expression"
+        },
+        {
+         "line": 5,
+         "note": "done && ... renders <small> only when done is true; false renders nothing"
+        },
+        {
+         "line": 6,
+         "note": "</> closes the Fragment"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing class=\"...\" instead of className",
+       "Returning two sibling elements without a wrapper or Fragment",
+       "Putting an if statement inside { } (only expressions are allowed)",
+       "Using {count && ...} with a number, which renders a stray 0"
+      ],
+      "memory": "JSX = HTML in JavaScript's clothes: one root, every tag closed, camelCase names, and { } is a window back into JavaScript that only lets expressions through.",
+      "docs": [
+       {
+        "title": "Writing Markup with JSX",
+        "url": "https://react.dev/learn/writing-markup-with-jsx"
+       },
+       {
+        "title": "JavaScript in JSX with Curly Braces",
+        "url": "https://react.dev/learn/javascript-in-jsx-with-curly-braces"
+       },
+       {
+        "title": "Conditional Rendering",
+        "url": "https://react.dev/learn/conditional-rendering"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "fill-classname",
+        "kind": "fill_missing",
+        "prompt": "A card needs the CSS class \"card\". Fill in the JSX attribute name.",
+        "language": "jsx",
+        "code": "<div ___=\"card\">Hello</div>",
+        "answer": "className",
+        "solution": "<div className=\"card\">Hello</div>",
+        "explanation": "class is a reserved word in JavaScript, so JSX uses className."
+       },
+       {
+        "id": "fill-self-close",
+        "kind": "fill_missing",
+        "prompt": "In JSX every tag must be closed. Fill in what closes this image tag.",
+        "language": "jsx",
+        "code": "<img src={logoUrl} alt=\"Logo\" ___>",
+        "answer": "/",
+        "solution": "<img src={logoUrl} alt=\"Logo\" />"
+       },
+       {
+        "id": "predict-and-zero",
+        "kind": "predict_output",
+        "prompt": "This is why {count && <Badge />} misbehaves: && returns its left side when that side is falsy. What does plain JavaScript print here?",
+        "language": "javascript",
+        "code": "const count = 0\nconsole.log(count > 0 && 'Badge')\nconsole.log(count && 'Badge')",
+        "answer": "false\n0"
+       },
+       {
+        "id": "fix-class-precedence",
+        "kind": "fix_bug",
+        "prompt": "cardClass should return \"card active\" for an active card and \"card\" otherwise, for use in className={cardClass(active)}. It returns the wrong string. Fix it.",
+        "language": "javascript",
+        "code": "function cardClass(active) {\n  return 'card' + active ? ' active' : ''\n}",
+        "solution": "function cardClass(active) {\n  return 'card' + (active ? ' active' : '')\n}",
+        "tests": [
+         "cardClass(true) === 'card active'",
+         "cardClass(false) === 'card'"
+        ],
+        "explanation": "+ binds tighter than ?:, so 'card' + active is evaluated first and is always truthy. Parenthesise the ternary."
+       },
+       {
+        "id": "check-braces",
+        "kind": "concept_check",
+        "prompt": "Which of these is allowed inside JSX curly braces?",
+        "language": "javascript",
+        "options": [
+         "{isAdmin ? <AdminMenu /> : <UserMenu />}",
+         "{if (isAdmin) { <AdminMenu /> }}",
+         "{for (const u of users) <Row />}"
+        ],
+        "correct": 0,
+        "explanation": "Curly braces accept expressions only. A ternary is an expression; if and for are statements."
+       },
+       {
+        "id": "check-zero",
+        "kind": "concept_check",
+        "prompt": "items is an empty array. What does {items.length && <List items={items} />} show on screen?",
+        "language": "javascript",
+        "options": [
+         "Nothing",
+         "The number 0",
+         "The text \"false\"",
+         "An error"
+        ],
+        "correct": 1,
+        "explanation": "items.length is 0, && returns 0, and React renders numbers. Use items.length > 0 && ..."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "JSX attribute for a CSS class?",
+        "back": "className"
+       },
+       {
+        "front": "How do you return two siblings without an extra div?",
+        "back": "Wrap them in a Fragment: <>...</>"
+       },
+       {
+        "front": "What can go inside { } in JSX?",
+        "back": "Any JavaScript expression, but no statements (if, for)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "react.components.lists-keys",
+     "title": "Lists and keys",
+     "summary": "Render arrays with map and give every item a stable key.",
+     "content": {
+      "explanation": "To render a list, transform an array of data into an array of JSX elements with map, usually after a filter. JSX can render an array of elements directly inside braces.\n\nEvery element in such an array needs a key prop that is unique among its siblings and stable over time. React uses keys to match items between renders: when an item is inserted, removed or reordered, the key tells React which existing element (and its state, such as an input's text) belongs to which data item.\n\nTake keys from your data: a database id or another unique field. Avoid the array index when the list can be reordered, filtered or have items inserted, because the index then points at a different item. Never generate keys during render (Math.random() or crypto.randomUUID() inside map), because every render would produce new keys and React would recreate every item. The key is not passed to your component as a prop; pass the id separately if the child needs it.",
+      "syntax": "<ul>\n  {items.map((item) => (\n    <li key={item.id}>{item.name}</li>\n  ))}\n</ul>",
+      "example": "const people = [\n  { id: 7, name: 'Ada', active: true },\n  { id: 9, name: 'Linus', active: false },\n]\n\nfunction PeopleList() {\n  const active = people.filter((p) => p.active)\n  return <ul>{active.map((p) => <li key={p.id}>{p.name}</li>)}</ul>\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "From data to list items",
+       "steps": [
+        {
+         "line": 1,
+         "note": "plain data, each item with a stable id"
+        },
+        {
+         "line": 7,
+         "note": "filter first: keep only active people"
+        },
+        {
+         "line": 8,
+         "note": "map each person to an <li>; key={p.id} identifies it across renders"
+        }
+       ]
+      },
+      "mistakes": [
+       "Forgetting the key, which triggers a warning and can mix up item state",
+       "Using the index as key in a list that can be reordered or filtered",
+       "Generating keys with Math.random() during render",
+       "Expecting props.key inside the child (key is reserved for React)"
+      ],
+      "memory": "A key is a name tag at a party: React greets each guest by the tag, not by where they stand. Swap places and everyone is still recognised; give everyone a new tag each time and nobody is.",
+      "docs": [
+       {
+        "title": "Rendering Lists",
+        "url": "https://react.dev/learn/rendering-lists"
+       },
+       {
+        "title": "Array.prototype.map() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-open-tasks",
+        "kind": "predict_output",
+        "prompt": "A task board shows only open tasks, labelled id:title. What does the data step print?",
+        "language": "javascript",
+        "code": "const tasks = [\n  { id: 1, title: 'Write', done: true },\n  { id: 2, title: 'Test', done: false },\n  { id: 3, title: 'Ship', done: false },\n]\nconst open = tasks.filter((t) => !t.done).map((t) => t.id + ':' + t.title)\nconsole.log(open)",
+        "answer": "[\"2:Test\",\"3:Ship\"]"
+       },
+       {
+        "id": "fix-index-keys",
+        "kind": "fix_bug",
+        "prompt": "withKeys prepares rows for a sortable table: each row gets a key that must stay attached to the same item when the table is re-sorted. The keys move to other items after sorting. Fix it.",
+        "language": "javascript",
+        "code": "function withKeys(items) {\n  return items.map((item, index) => ({ key: index, label: item.title }))\n}",
+        "solution": "function withKeys(items) {\n  return items.map((item) => ({ key: item.id, label: item.title }))\n}",
+        "tests": [
+         "(() => { const a = withKeys([{ id: 'x', title: 'A' }, { id: 'y', title: 'B' }]); const b = withKeys([{ id: 'y', title: 'B' }, { id: 'x', title: 'A' }]); return a[0].key === b[1].key && a[0].label === b[1].label })()",
+         "withKeys([{ id: 'x', title: 'A' }])[0].key === 'x'"
+        ]
+       },
+       {
+        "id": "write-to-items",
+        "kind": "write_from_memory",
+        "prompt": "A team page lists only active members. Write toItems(users) that returns an array of { key, label } objects, using user.id as key and user.name as label, for active users only.",
+        "language": "javascript",
+        "solution": "function toItems(users) {\n  return users.filter((u) => u.active).map((u) => ({ key: u.id, label: u.name }))\n}",
+        "tests": [
+         "JSON.stringify(toItems([{ id: 1, name: 'Ada', active: true }, { id: 2, name: 'Bob', active: false }])) === JSON.stringify([{ key: 1, label: 'Ada' }])",
+         "toItems([]).length === 0"
+        ]
+       },
+       {
+        "id": "fill-key",
+        "kind": "fill_missing",
+        "prompt": "Give each list item the identity React needs. Fill in the attribute.",
+        "language": "jsx",
+        "code": "{people.map((p) => <li ___={p.id}>{p.name}</li>)}",
+        "answer": "key",
+        "solution": "{people.map((p) => <li key={p.id}>{p.name}</li>)}"
+       },
+       {
+        "id": "check-random-key",
+        "kind": "concept_check",
+        "prompt": "Why is key={Math.random()} a bad idea?",
+        "language": "javascript",
+        "options": [
+         "Keys change on every render, so React recreates every item and loses their state",
+         "Math.random() is not allowed inside JSX",
+         "Keys must be strings, and Math.random() returns a number"
+        ],
+        "correct": 0,
+        "explanation": "Keys must be stable. Numbers are allowed as keys; random ones are not stable."
+       },
+       {
+        "id": "check-key-prop",
+        "kind": "concept_check",
+        "prompt": "Inside <Row key={user.id} /> can Row read props.key?",
+        "language": "javascript",
+        "options": [
+         "Yes, like any other prop",
+         "No, key is used by React and not passed; pass id={user.id} as well"
+        ],
+        "correct": 1,
+        "explanation": "key and ref are special: React consumes them."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What must a key be?",
+        "back": "Unique among siblings and stable between renders, ideally an id from the data"
+       },
+       {
+        "front": "When is the index an acceptable key?",
+        "back": "Only for a static list that is never reordered, filtered or inserted into"
+       },
+       {
+        "front": "Does the child receive key as a prop?",
+        "back": "No"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "state",
+   "title": "State",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "react.state.use-state",
+     "title": "useState: a component's memory",
+     "summary": "useState keeps a value between renders and re-renders when you set it.",
+     "content": {
+      "explanation": "Local variables are reset on every render, and changing them does not update the screen. State does both: const [count, setCount] = useState(0) gives you the current value and a setter. Calling the setter stores the next value and asks React to render the component again.\n\nState behaves like a snapshot. During one render, count is a constant. setCount(count + 1) does not change count in the code that is running; the new value appears in the NEXT render. That is why calling setCount(count + 1) three times in one click handler adds only 1: each call says \"set it to 0 + 1\".\n\nWhen the next value depends on the previous one, pass an updater function: setCount((c) => c + 1). React queues the updaters and runs them in order during the next render, each receiving the result of the previous one, so three of them add 3.\n\nHooks have rules: call useState only at the top level of a component or of your own custom Hook, never inside conditions, loops or nested functions, so React can match each call to its stored state by call order.",
+      "syntax": "const [value, setValue] = useState(initialValue)\nsetValue(nextValue)\nsetValue((previous) => nextValue)",
+      "example": "import { useState } from 'react'\n\nfunction Counter() {\n  const [count, setCount] = useState(0)\n  function addThree() {\n    setCount((c) => c + 1)\n    setCount((c) => c + 1)\n    setCount((c) => c + 1)\n  }\n  return <button onClick={addThree}>Clicked {count} times</button>\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "One click",
+       "steps": [
+        {
+         "line": 4,
+         "note": "first render: count is 0, setCount is the setter"
+        },
+        {
+         "line": 6,
+         "note": "the click queues an updater c => c + 1"
+        },
+        {
+         "line": 8,
+         "note": "three updaters are queued in total"
+        },
+        {
+         "line": 10,
+         "note": "React re-renders: 0 -> 1 -> 2 -> 3, so the button shows 3"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting the state variable to change right after calling the setter",
+       "Using setCount(count + 1) several times when the update depends on the previous value",
+       "Calling useState inside an if or a loop",
+       "Storing values in ordinary variables and expecting the screen to update"
+      ],
+      "memory": "State is a photo, not a live camera: inside one render you look at the same photo. The setter orders a new photo for the next render. An updater function is a note that says 'take whatever the latest photo is and add one'.",
+      "docs": [
+       {
+        "title": "useState reference",
+        "url": "https://react.dev/reference/react/useState"
+       },
+       {
+        "title": "State: A Component's Memory",
+        "url": "https://react.dev/learn/state-a-components-memory"
+       },
+       {
+        "title": "Queueing a Series of State Updates",
+        "url": "https://react.dev/learn/queueing-a-series-of-state-updates"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-queue",
+        "kind": "predict_output",
+        "prompt": "processQueue models React's update queue. A click handler calls setCount(count + 1) three times, another calls setCount(c => c + 1) three times. What is printed?",
+        "language": "javascript",
+        "code": "// A plain-JS model of how React processes queued state updates\n// (not React itself): a value replaces the state, a function receives it.\nfunction processQueue(base, queue) {\n  let state = base\n  for (const update of queue) {\n    state = typeof update === 'function' ? update(state) : update\n  }\n  return state\n}\n\nconst count = 0\nconsole.log(processQueue(count, [count + 1, count + 1, count + 1]))\nconsole.log(processQueue(count, [(c) => c + 1, (c) => c + 1, (c) => c + 1]))",
+        "answer": "1\n3"
+       },
+       {
+        "id": "predict-mixed",
+        "kind": "predict_output",
+        "prompt": "A handler calls setNumber(5), then setNumber(n => n + 1), then setNumber(42). Using the same model, what is the state on the next render?",
+        "language": "javascript",
+        "code": "// A plain-JS model of how React processes queued state updates\n// (not React itself): a value replaces the state, a function receives it.\nfunction processQueue(base, queue) {\n  let state = base\n  for (const update of queue) {\n    state = typeof update === 'function' ? update(state) : update\n  }\n  return state\n}\n\nconsole.log(processQueue(0, [5, (n) => n + 1]))\nconsole.log(processQueue(0, [5, (n) => n + 1, 42]))",
+        "answer": "6\n42"
+       },
+       {
+        "id": "fix-double-add",
+        "kind": "fix_bug",
+        "prompt": "A \"+2\" button should add 2 to the score. clickUpdates returns the updates its handler queues, but the score only goes up by 1. Fix clickUpdates so it queues updater functions.",
+        "language": "javascript",
+        "code": "// A plain-JS model of how React processes queued state updates\n// (not React itself): a value replaces the state, a function receives it.\nfunction processQueue(base, queue) {\n  let state = base\n  for (const update of queue) {\n    state = typeof update === 'function' ? update(state) : update\n  }\n  return state\n}\n\nfunction clickUpdates(score) {\n  return [score + 1, score + 1]\n}",
+        "solution": "// A plain-JS model of how React processes queued state updates\n// (not React itself): a value replaces the state, a function receives it.\nfunction processQueue(base, queue) {\n  let state = base\n  for (const update of queue) {\n    state = typeof update === 'function' ? update(state) : update\n  }\n  return state\n}\n\nfunction clickUpdates(score) {\n  return [(s) => s + 1, (s) => s + 1]\n}",
+        "tests": [
+         "processQueue(0, clickUpdates(0)) === 2",
+         "processQueue(5, clickUpdates(5)) === 7"
+        ]
+       },
+       {
+        "id": "check-snapshot",
+        "kind": "concept_check",
+        "prompt": "In a click handler you call setCount(count + 1) and then console.log(count). count was 4 before. What is logged?",
+        "language": "javascript",
+        "options": [
+         "4",
+         "5",
+         "undefined"
+        ],
+        "correct": 0,
+        "explanation": "State is a snapshot for this render. The new value (5) is available on the next render."
+       },
+       {
+        "id": "check-hook-rules",
+        "kind": "concept_check",
+        "prompt": "Where may you call useState?",
+        "language": "javascript",
+        "options": [
+         "At the top level of a component or custom Hook",
+         "Inside an if block, as long as the condition rarely changes",
+         "Inside a loop, once per item"
+        ],
+        "correct": 0,
+        "explanation": "React identifies each Hook by call order, so the calls must be the same on every render."
+       },
+       {
+        "id": "compare-vue-ref",
+        "kind": "concept_compare",
+        "prompt": "Both counters store a number. What is the main difference in how they update?",
+        "language": "jsx",
+        "options": [
+         "React replaces the value through a setter and re-renders the component; Vue writes to a reactive ref and updates whatever read it",
+         "There is no difference; both mutate the variable directly",
+         "Vue needs a setter function and React does not"
+        ],
+        "correct": 0,
+        "explanation": "useState gives an immutable snapshot plus a setter; a Vue ref is a mutable reactive container (.value).",
+        "code": "const [count, setCount] = useState(0)\nsetCount((c) => c + 1)",
+        "compare_code": "const count = ref(0)\ncount.value++",
+        "compare_language": "javascript"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does useState return?",
+        "back": "An array: [current value, setter function]"
+       },
+       {
+        "front": "Why does setCount(count + 1) three times add only 1?",
+        "back": "count is a snapshot; each call sets 'old value + 1'"
+       },
+       {
+        "front": "How do you base the next state on the previous one?",
+        "back": "Pass an updater: setCount(c => c + 1)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "react.state.immutable-updates",
+     "title": "Updating objects and arrays immutably",
+     "summary": "Never mutate state; create a new object or array with the change.",
+     "content": {
+      "explanation": "React decides whether state changed by comparing the old and new value with Object.is. If you mutate an object or array in state and pass the SAME reference to the setter, React may see no change and skip the re-render, and other code holding the old reference sees the change unexpectedly. Treat everything in state as read-only.\n\nFor objects, copy with spread and override the changed fields: { ...user, name: 'Ada' }. Spread is shallow, so nested objects must be copied at every level you change: { ...user, address: { ...user.address, city: 'Paris' } }.\n\nFor arrays, prefer methods that return a new array: add with [...items, item], remove with filter, replace or edit an item with map, insert with slice. Avoid push, pop, splice, reverse and sort on state, because they mutate; copy first ([...items].sort()) or use the non-mutating toSorted and toReversed (ES2023). Unchanged items can be reused as they are.",
+      "syntax": "setUser({ ...user, name: 'Ada' })\nsetItems([...items, newItem])\nsetItems(items.filter((i) => i.id !== id))\nsetItems(items.map((i) => (i.id === id ? { ...i, done: true } : i)))",
+      "example": "const user = { name: 'Ada', address: { city: 'London' } }\nconst moved = { ...user, address: { ...user.address, city: 'Paris' } }\nconsole.log(user.address.city)\nconsole.log(moved.address.city)\nconsole.log(user === moved, user.address === moved.address)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Copy on write",
+       "steps": [
+        {
+         "line": 1,
+         "note": "the current state object"
+        },
+        {
+         "line": 2,
+         "note": "a new outer object AND a new address object; name is copied over"
+        },
+        {
+         "line": 3,
+         "note": "the original is untouched: London"
+        },
+        {
+         "line": 4,
+         "note": "the copy has the change: Paris"
+        },
+        {
+         "line": 5,
+         "note": "different references, so React sees a change: false false"
+        }
+       ]
+      },
+      "mistakes": [
+       "Calling items.push(x) and then setItems(items)",
+       "Copying only the outer object when changing a nested field",
+       "Sorting the state array in place with sort()",
+       "Assuming spread makes a deep copy"
+      ],
+      "memory": "Copy on write: never scribble on the original drawing; trace a new one with your change. React notices new paper, not new ink.",
+      "docs": [
+       {
+        "title": "Updating Objects in State",
+        "url": "https://react.dev/learn/updating-objects-in-state"
+       },
+       {
+        "title": "Updating Arrays in State",
+        "url": "https://react.dev/learn/updating-arrays-in-state"
+       },
+       {
+        "title": "Spread syntax on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-same-ref",
+        "kind": "predict_output",
+        "prompt": "A to-do app pushes onto its state array and then calls setTodos(same). Why would React skip the render? Predict what this prints.",
+        "language": "javascript",
+        "code": "const todos = [{ id: 1, done: false }]\nconst same = todos\nsame.push({ id: 2, done: false })\nconsole.log(Object.is(todos, same), todos.length)",
+        "answer": "true 2"
+       },
+       {
+        "id": "fix-toggle",
+        "kind": "fix_bug",
+        "prompt": "toggleTodo is used as setTodos(toggleTodo(todos, id)), but checking a box does not re-render. Return a NEW array with a NEW object for the toggled item, and keep the other items as they are.",
+        "language": "javascript",
+        "code": "function toggleTodo(todos, id) {\n  const todo = todos.find((t) => t.id === id)\n  todo.done = !todo.done\n  return todos\n}",
+        "solution": "function toggleTodo(todos, id) {\n  return todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t))\n}",
+        "tests": [
+         "(() => { const a = [{ id: 1, done: false }, { id: 2, done: false }]; const b = toggleTodo(a, 1); return b !== a && b[0].done === true && a[0].done === false && b[1] === a[1] })()",
+         "toggleTodo([{ id: 3, done: true }], 3)[0].done === false"
+        ]
+       },
+       {
+        "id": "write-add-remove",
+        "kind": "write_from_memory",
+        "prompt": "A shopping cart keeps its items in state. Write addItem(items, item) and removeItem(items, id) so that both return new arrays and never change the array they receive.",
+        "language": "javascript",
+        "solution": "function addItem(items, item) {\n  return [...items, item]\n}\nfunction removeItem(items, id) {\n  return items.filter((i) => i.id !== id)\n}",
+        "tests": [
+         "(() => { const a = [{ id: 1 }]; const b = addItem(a, { id: 2 }); return b.length === 2 && a.length === 1 && b !== a })()",
+         "(() => { const a = [{ id: 1 }, { id: 2 }]; const b = removeItem(a, 1); return b.length === 1 && b[0].id === 2 && a.length === 2 })()"
+        ]
+       },
+       {
+        "id": "fill-spread",
+        "kind": "fill_missing",
+        "prompt": "Create the next profile state with a new city and everything else copied. Fill in the blank.",
+        "language": "javascript",
+        "code": "const prev = { name: 'Ada', city: 'Paris' }\nconst next = { ___, city: 'Oslo' }\nconsole.log(next, prev.city)",
+        "answer": "...prev",
+        "solution": "const prev = { name: 'Ada', city: 'Paris' }\nconst next = { ...prev, city: 'Oslo' }\nconsole.log(next, prev.city)"
+       },
+       {
+        "id": "check-mutating-methods",
+        "kind": "concept_check",
+        "prompt": "Which group of array methods MUTATES the array and should not be used directly on state?",
+        "language": "javascript",
+        "options": [
+         "push, splice, sort, reverse",
+         "map, filter, slice, concat",
+         "toSorted, toReversed, with"
+        ],
+        "correct": 0,
+        "explanation": "The second and third groups return new arrays."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How does React detect a state change?",
+        "back": "Object.is comparison of old and new value: a new reference is needed"
+       },
+       {
+        "front": "Add an item to an array in state?",
+        "back": "setItems([...items, item])"
+       },
+       {
+        "front": "Is { ...obj } a deep copy?",
+        "back": "No, it is shallow; copy each nested level you change"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "react.state.derived-state",
+     "title": "Derived values: don't store what you can compute",
+     "summary": "Compute values from props and state during render instead of keeping copies in state.",
+     "content": {
+      "explanation": "Every piece of state is something you must keep in sync. If a value can be computed from props or other state, such as a full name from first and last name, a filtered list, a total or a count, compute it during render instead of storing it: const remaining = todos.filter((t) => !t.done).length. It is always correct and there is nothing to update.\n\nAvoid duplicating data in state. A classic bug is storing the selected item OBJECT next to the list: when the item is edited in the list, the stored copy goes stale. Store the selectedId and look the item up during render.\n\nDo not use an Effect to copy one state into another (\"when items change, set count\"): it renders twice and can be wrong in between. If a calculation is truly expensive, wrap it in useMemo(() => compute(a, b), [a, b]); that is an optimisation, and the code should work the same without it.",
+      "syntax": "const [todos, setTodos] = useState(initial)\nconst remaining = todos.filter((t) => !t.done).length\nconst visible = useMemo(() => expensiveFilter(todos, query), [todos, query])",
+      "example": "function TodoSummary({ todos }) {\n  const [showDone, setShowDone] = useState(true)\n  const visible = showDone ? todos : todos.filter((t) => !t.done)\n  const remaining = todos.filter((t) => !t.done).length\n  return (\n    <p onClick={() => setShowDone(!showDone)}>\n      {remaining} left, showing {visible.length}\n    </p>\n  )\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "Only the minimum is state",
+       "steps": [
+        {
+         "line": 1,
+         "note": "todos comes from props"
+        },
+        {
+         "line": 2,
+         "note": "showDone is the only real state here"
+        },
+        {
+         "line": 3,
+         "note": "visible is derived on every render"
+        },
+        {
+         "line": 4,
+         "note": "remaining is derived too; no setter, never stale"
+        }
+       ]
+      },
+      "mistakes": [
+       "Keeping count, total or a filtered list in state next to the data they come from",
+       "Storing a copy of the selected object instead of its id",
+       "Using useEffect to keep one state in sync with another",
+       "Reaching for useMemo before measuring that the calculation is slow"
+      ],
+      "memory": "Store the ingredients, cook the dish fresh: state holds raw facts; totals, counts and filters are cooked during each render.",
+      "docs": [
+       {
+        "title": "Choosing the State Structure",
+        "url": "https://react.dev/learn/choosing-the-state-structure"
+       },
+       {
+        "title": "You Might Not Need an Effect",
+        "url": "https://react.dev/learn/you-might-not-need-an-effect"
+       },
+       {
+        "title": "useMemo reference",
+        "url": "https://react.dev/reference/react/useMemo"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-remaining",
+        "kind": "predict_output",
+        "prompt": "A to-do footer derives its text from the list. What does this print?",
+        "language": "javascript",
+        "code": "const todos = [\n  { text: 'a', done: true },\n  { text: 'b', done: false },\n  { text: 'c', done: false },\n]\nconst remaining = todos.filter((t) => !t.done).length\nconst allDone = remaining === 0\nconsole.log(remaining, allDone)",
+        "answer": "2 false"
+       },
+       {
+        "id": "fix-stale-selection",
+        "kind": "fix_bug",
+        "prompt": "A file browser stores the selected file and lets you rename files. After renaming the selected file, the header still shows the old name. Store the selected id instead and derive the selected file.",
+        "language": "javascript",
+        "code": "function createBrowser(files) {\n  let state = { files, selected: files[0] }\n  return {\n    select(id) {\n      state = { ...state, selected: state.files.find((f) => f.id === id) }\n    },\n    rename(id, title) {\n      state = { ...state, files: state.files.map((f) => (f.id === id ? { ...f, title } : f)) }\n    },\n    selectedTitle() {\n      return state.selected.title\n    },\n  }\n}",
+        "solution": "function createBrowser(files) {\n  let state = { files, selectedId: files[0].id }\n  return {\n    select(id) {\n      state = { ...state, selectedId: id }\n    },\n    rename(id, title) {\n      state = { ...state, files: state.files.map((f) => (f.id === id ? { ...f, title } : f)) }\n    },\n    selectedTitle() {\n      return state.files.find((f) => f.id === state.selectedId).title\n    },\n  }\n}",
+        "tests": [
+         "(() => { const b = createBrowser([{ id: 1, title: 'a.txt' }, { id: 2, title: 'b.txt' }]); b.select(2); b.rename(2, 'notes.txt'); return b.selectedTitle() === 'notes.txt' })()",
+         "createBrowser([{ id: 1, title: 'a.txt' }]).selectedTitle() === 'a.txt'"
+        ]
+       },
+       {
+        "id": "write-summary",
+        "kind": "write_from_memory",
+        "prompt": "A checkout page shows the number of items and the total. Write summarize(cart) that derives { count, total } from items shaped { price, qty } (count = sum of qty, total = sum of price * qty).",
+        "language": "javascript",
+        "solution": "function summarize(cart) {\n  let count = 0\n  let total = 0\n  for (const item of cart) {\n    count += item.qty\n    total += item.price * item.qty\n  }\n  return { count, total }\n}",
+        "tests": [
+         "JSON.stringify(summarize([{ price: 2, qty: 3 }, { price: 10, qty: 1 }])) === JSON.stringify({ count: 4, total: 16 })",
+         "summarize([]).total === 0 && summarize([]).count === 0"
+        ]
+       },
+       {
+        "id": "check-redundant",
+        "kind": "concept_check",
+        "prompt": "A component keeps both items and itemCount in state. What is the better design?",
+        "language": "javascript",
+        "options": [
+         "Remove itemCount and use items.length during render",
+         "Add a useEffect that sets itemCount whenever items changes",
+         "Store itemCount in a ref"
+        ],
+        "correct": 0,
+        "explanation": "itemCount is derivable; keeping it in state invites bugs and extra renders."
+       },
+       {
+        "id": "check-usememo",
+        "kind": "concept_check",
+        "prompt": "When should you use useMemo for a derived value?",
+        "language": "javascript",
+        "options": [
+         "Always, for every derived value",
+         "When the calculation is measurably expensive; it is a performance optimisation",
+         "Whenever the value is an array"
+        ],
+        "correct": 1,
+        "explanation": "Plain computation during render is the default; useMemo only caches between renders."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Should a filtered list live in state?",
+        "back": "No, derive it from the list and the filter during render"
+       },
+       {
+        "front": "Select an item: store the object or the id?",
+        "back": "The id; look the object up during render"
+       },
+       {
+        "front": "What is useMemo for?",
+        "back": "Caching an expensive calculation between renders"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "effects",
+   "title": "Effects and reducers",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "react.effects.use-effect",
+     "title": "useEffect: synchronising with the outside world",
+     "summary": "Effects connect a component to external systems after it renders, and clean up after themselves.",
+     "content": {
+      "explanation": "Rendering must stay pure, but components sometimes have to talk to systems outside React: a chat connection, a timer, a browser API, a third-party widget, a network subscription. useEffect(setup, dependencies) runs setup AFTER React has updated the screen.\n\nThe dependency array lists every reactive value (props, state, values computed from them) that setup reads. React compares each dependency with its previous value using Object.is and re-runs the Effect only when one changed. An empty array means \"after the first render only\". No array at all means \"after every render\". A new object or function created during render is a new value each time, so it re-runs the Effect.\n\nIf setup returns a function, that is the cleanup: React calls it before running the Effect again with new dependencies, and when the component is removed. A subscription or timer without cleanup leaks. In development, Strict Mode runs setup, cleanup, setup once more on mount to reveal missing cleanups.\n\nMany things need no Effect: values derived from props or state (compute them during render) and logic caused by a specific user action (put it in the event handler).",
+      "syntax": "useEffect(() => {\n  // connect to something outside React\n  return () => {\n    // disconnect\n  }\n}, [dep1, dep2])",
+      "example": "import { useEffect, useState } from 'react'\n\nfunction Clock() {\n  const [now, setNow] = useState(() => new Date())\n  useEffect(() => {\n    const id = setInterval(() => setNow(new Date()), 1000)\n    return () => clearInterval(id)\n  }, [])\n  return <p>{now.toLocaleTimeString()}</p>\n}",
+      "example_language": "jsx",
+      "visual": {
+       "kind": "trace",
+       "title": "Lifecycle of the Effect",
+       "steps": [
+        {
+         "line": 5,
+         "note": "after the first render, setup runs"
+        },
+        {
+         "line": 6,
+         "note": "starts a timer: an external system"
+        },
+        {
+         "line": 7,
+         "note": "cleanup stops the timer when the component is removed"
+        },
+        {
+         "line": 8,
+         "note": "[] = no reactive dependencies, so setup runs once"
+        },
+        {
+         "line": 9,
+         "note": "every tick sets state and re-renders, but the Effect does not re-run"
+        }
+       ]
+      },
+      "mistakes": [
+       "Leaving out a dependency the Effect reads, so it uses stale values",
+       "Forgetting to return a cleanup for subscriptions, timers or connections",
+       "Using an Effect to compute derived state",
+       "Putting an object or function created during render in the dependency array without memoising it"
+      ],
+      "memory": "An Effect is a plug: plug in after render (setup), unplug before re-plugging or leaving (cleanup). The dependency list says when to re-plug.",
+      "docs": [
+       {
+        "title": "useEffect reference",
+        "url": "https://react.dev/reference/react/useEffect"
+       },
+       {
+        "title": "Synchronizing with Effects",
+        "url": "https://react.dev/learn/synchronizing-with-effects"
+       },
+       {
+        "title": "You Might Not Need an Effect",
+        "url": "https://react.dev/learn/you-might-not-need-an-effect"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-deps",
+        "kind": "predict_output",
+        "prompt": "depsChanged models how React decides whether to re-run an Effect (not React itself). The second call compares an object created in two different renders. What is printed?",
+        "language": "javascript",
+        "code": "function depsChanged(prev, next) {\n  if (prev === undefined) return true\n  return next.some((value, i) => !Object.is(value, prev[i]))\n}\nconsole.log(depsChanged([1, 'room-a'], [1, 'room-a']))\nconsole.log(depsChanged([{ id: 1 }], [{ id: 1 }]))\nconsole.log(depsChanged(undefined, []))",
+        "answer": "false\ntrue\ntrue"
+       },
+       {
+        "id": "fix-cleanup",
+        "kind": "fix_bug",
+        "prompt": "A chat component subscribes to new messages in an Effect. React calls whatever the setup returns as cleanup, and Strict Mode runs setup, cleanup, setup in development. Listeners pile up because there is no cleanup. Make setupEffect return one.",
+        "language": "javascript",
+        "code": "const listeners = new Set()\nfunction subscribe(fn) {\n  listeners.add(fn)\n  return () => listeners.delete(fn)\n}\nfunction setupEffect(onMessage) {\n  subscribe(onMessage)\n}",
+        "solution": "const listeners = new Set()\nfunction subscribe(fn) {\n  listeners.add(fn)\n  return () => listeners.delete(fn)\n}\nfunction setupEffect(onMessage) {\n  return subscribe(onMessage)\n}",
+        "tests": [
+         "(() => { listeners.clear(); const cleanup = setupEffect(() => {}); if (typeof cleanup === 'function') cleanup(); setupEffect(() => {}); return listeners.size === 1 })()",
+         "(() => { listeners.clear(); return typeof setupEffect(() => {}) === 'function' })()"
+        ]
+       },
+       {
+        "id": "fill-deps",
+        "kind": "fill_missing",
+        "prompt": "The document title must follow the title prop. Fill in the dependency.",
+        "language": "jsx",
+        "code": "useEffect(() => {\n  document.title = title\n}, [___])",
+        "answer": "title",
+        "solution": "useEffect(() => {\n  document.title = title\n}, [title])"
+       },
+       {
+        "id": "check-empty-deps",
+        "kind": "concept_check",
+        "prompt": "What does an empty dependency array [] mean?",
+        "language": "javascript",
+        "options": [
+         "Run the Effect after every render",
+         "Run the Effect after the first render only (cleanup when the component is removed)",
+         "Never run the Effect"
+        ],
+        "correct": 1,
+        "explanation": "No dependencies can change, so setup runs once after mounting."
+       },
+       {
+        "id": "check-belongs",
+        "kind": "concept_check",
+        "prompt": "Which of these belongs in an Effect?",
+        "language": "javascript",
+        "options": [
+         "Connecting to a chat server while the component is on screen",
+         "Computing a filtered list from props",
+         "Sending an order when the user clicks Buy"
+        ],
+        "correct": 0,
+        "explanation": "Derived data belongs in render; a click's consequence belongs in its event handler."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "When does an Effect run?",
+        "back": "After React commits the render to the screen, and again when a dependency changes"
+       },
+       {
+        "front": "What is the cleanup function for?",
+        "back": "Undoing the setup (unsubscribe, clear timer) before re-running and on unmount"
+       },
+       {
+        "front": "How does React compare dependencies?",
+        "back": "With Object.is, one by one"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "react.effects.reducers-lifting-state",
+     "title": "Reducers and lifting state up",
+     "summary": "Move update logic into a pure reducer, and move shared state to the closest common parent.",
+     "content": {
+      "explanation": "When a component has many event handlers that update the same state in related ways, move that logic into a reducer: a pure function (state, action) => nextState. Handlers then only describe what happened, dispatch({ type: 'added', id }), and useReducer(reducer, initialState) returns [state, dispatch].\n\nA reducer must be pure: no mutation (return new objects and arrays, as in the immutable-updates lesson), no side effects such as requests or timers, and the same output for the same inputs. Because it is plain JavaScript you can test it without React, and it works like the callback of Array.prototype.reduce, which is where the name comes from.\n\nLifting state up answers a different question: WHERE state lives. When two components must show or change the same data, for example two panels that must agree on the active tab, remove the state from both and keep it in their closest common parent. The parent passes the value down as props and passes a callback (or dispatch) down so children can ask for changes. There is then one source of truth.",
+      "syntax": "const [state, dispatch] = useReducer(reducer, initialState)\ndispatch({ type: 'added', id: 'pen' })\n\nfunction reducer(state, action) {\n  switch (action.type) {\n    case 'added': return [...state, action.id]\n    default: throw new Error('Unknown action: ' + action.type)\n  }\n}",
+      "example": "function cartReducer(state, action) {\n  switch (action.type) {\n    case 'added':\n      return [...state, { id: action.id, qty: 1 }]\n    case 'removed':\n      return state.filter((item) => item.id !== action.id)\n    default:\n      throw new Error('Unknown action: ' + action.type)\n  }\n}\nlet cart = []\ncart = cartReducer(cart, { type: 'added', id: 'pen' })\ncart = cartReducer(cart, { type: 'added', id: 'ink' })\ncart = cartReducer(cart, { type: 'removed', id: 'pen' })\nconsole.log(cart)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Actions in, state out",
+       "steps": [
+        {
+         "line": 1,
+         "note": "a pure function of (state, action)"
+        },
+        {
+         "line": 4,
+         "note": "'added' returns a new array with one more item"
+        },
+        {
+         "line": 6,
+         "note": "'removed' returns a new array without the item"
+        },
+        {
+         "line": 8,
+         "note": "unknown actions are programming errors"
+        },
+        {
+         "line": 12,
+         "note": "dispatching is just calling the reducer with the current state"
+        },
+        {
+         "line": 15,
+         "note": "prints [{\"id\":\"ink\",\"qty\":1}]"
+        }
+       ]
+      },
+      "mistakes": [
+       "Mutating state inside the reducer (state.count++) and returning it",
+       "Making requests or setting timers inside a reducer",
+       "Keeping the same data in two sibling components instead of lifting it to the parent",
+       "Reading state right after dispatch and expecting the new value (it is a snapshot, like useState)"
+      ],
+      "memory": "A reducer is a cashier: hand it the till (state) and a receipt (action), it hands back a NEW till. Lifting state up is moving the till to the shop counter both clerks can reach.",
+      "docs": [
+       {
+        "title": "useReducer reference",
+        "url": "https://react.dev/reference/react/useReducer"
+       },
+       {
+        "title": "Extracting State Logic into a Reducer",
+        "url": "https://react.dev/learn/extracting-state-logic-into-a-reducer"
+       },
+       {
+        "title": "Sharing State Between Components",
+        "url": "https://react.dev/learn/sharing-state-between-components"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-reduce-actions",
+        "kind": "predict_output",
+        "prompt": "Replaying a list of actions through a reducer is exactly Array.prototype.reduce. What does this print?",
+        "language": "javascript",
+        "code": "function counterReducer(state, action) {\n  if (action.type === 'add') return { count: state.count + action.by }\n  if (action.type === 'reset') return { count: 0 }\n  return state\n}\nconst actions = [{ type: 'add', by: 2 }, { type: 'add', by: 5 }, { type: 'reset' }, { type: 'add', by: 1 }]\nconsole.log(actions.reduce(counterReducer, { count: 0 }))",
+        "answer": "{\"count\":1}"
+       },
+       {
+        "id": "fix-mutating-reducer",
+        "kind": "fix_bug",
+        "prompt": "A like-counter dispatches { type: 'incremented' }, but the screen does not update because the reducer returns the same object. Make it pure.",
+        "language": "javascript",
+        "code": "function likesReducer(state, action) {\n  switch (action.type) {\n    case 'incremented':\n      state.count++\n      return state\n    case 'reset':\n      return { count: 0 }\n    default:\n      return state\n  }\n}",
+        "solution": "function likesReducer(state, action) {\n  switch (action.type) {\n    case 'incremented':\n      return { ...state, count: state.count + 1 }\n    case 'reset':\n      return { count: 0 }\n    default:\n      return state\n  }\n}",
+        "tests": [
+         "(() => { const s = { count: 1 }; const n = likesReducer(s, { type: 'incremented' }); return n.count === 2 && s.count === 1 && n !== s })()",
+         "likesReducer({ count: 9 }, { type: 'reset' }).count === 0"
+        ]
+       },
+       {
+        "id": "write-todos-reducer",
+        "kind": "write_from_memory",
+        "prompt": "Write todosReducer(state, action) for a to-do list (state is an array). 'added' carries { id, text } and appends { id, text, done: false }; 'toggled' carries { id } and flips done of that item. Return new arrays; return state for unknown actions.",
+        "language": "javascript",
+        "solution": "function todosReducer(state, action) {\n  switch (action.type) {\n    case 'added':\n      return [...state, { id: action.id, text: action.text, done: false }]\n    case 'toggled':\n      return state.map((t) => (t.id === action.id ? { ...t, done: !t.done } : t))\n    default:\n      return state\n  }\n}",
+        "tests": [
+         "(() => { const a = todosReducer([], { type: 'added', id: 1, text: 'Ship' }); return a.length === 1 && a[0].done === false && a[0].text === 'Ship' })()",
+         "(() => { const s = [{ id: 1, text: 'x', done: false }]; const n = todosReducer(s, { type: 'toggled', id: 1 }); return n[0].done === true && s[0].done === false })()",
+         "(() => { const s = []; return todosReducer(s, { type: 'nope' }) === s })()"
+        ]
+       },
+       {
+        "id": "check-lift",
+        "kind": "concept_check",
+        "prompt": "A sidebar and a header must always highlight the same active project. Where should activeProjectId live?",
+        "language": "javascript",
+        "options": [
+         "In the closest common parent, passed down as a prop with a callback to change it",
+         "In both components, kept in sync with Effects",
+         "In a global variable outside React"
+        ],
+        "correct": 0,
+        "explanation": "One source of truth in the common parent; children receive the value and a way to request a change."
+       },
+       {
+        "id": "compare-reduce",
+        "kind": "concept_compare",
+        "prompt": "Why is the Hook called useReducer?",
+        "language": "javascript",
+        "options": [
+         "Like reduce, it folds a sequence of actions into one state with a (state, action) => next function",
+         "It reduces the number of renders to one",
+         "It removes unused state automatically"
+        ],
+        "correct": 0,
+        "explanation": "Array.prototype.reduce in JavaScript and functools.reduce in Python fold a list with an accumulator function, just as a reducer folds actions into state.",
+        "code": "[2, 5, 1].reduce((total, n) => total + n, 0)",
+        "compare_code": "functools.reduce(lambda total, n: total + n, [2, 5, 1], 0)",
+        "compare_language": "python"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Signature of a reducer?",
+        "back": "(state, action) => nextState, pure, no mutation"
+       },
+       {
+        "front": "What does useReducer return?",
+        "back": "[state, dispatch]"
+       },
+       {
+        "front": "Two siblings need the same state. Where does it go?",
+        "back": "Their closest common parent (lifting state up)"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

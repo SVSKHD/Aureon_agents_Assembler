@@ -69,3 +69,37 @@ Every model call goes through the gateway with agent `learning:course`, budget `
 same gates as the mentor, and an `ai_invocations` row (purposes `course_plan`, `course_revise`,
 `course_lesson`, `course_more`). A job left `running` for 10 minutes (a restart) reads as failed.
 Export and delete-all include courses, jobs and paths.
+
+## Reliable lesson generation and the job queue (migration 0054)
+
+Lessons used to be one model call whose long answer hit the output limit and was cut off mid-JSON
+("Expecting ',' delimiter" at exactly the token limit). Now:
+
+- **Two smaller calls per lesson**: the core (explanation, syntax, example, visual, mistakes,
+  memory, docs, flashcards; ≤ 4000 output tokens) and then the exercises, written against that
+  core (≤ 4000). Each part is checked and **saved as soon as it passes**; a lesson whose exercises
+  failed keeps its core (`content._partial`), so a retry writes only the exercises.
+- **Truncation is detected** (`stop_reason == "max_tokens"`, recorded as invocation outcome
+  `invalid_output`, error `max_tokens`) and the **bounded repair** asks once more for a shorter
+  answer with the reason. The plan job keeps its own single retry.
+- **One writing job per course** (`409 job_running` with the running job's id). Jobs beat every
+  30 s; a job silent for 3 minutes (its process died: a restart, a crash) reads as `failed`
+  ("interrupted"), and its lessons that were being written become `failed` with that reason, so
+  Retry resumes them. `POST /courses/jobs/{id}/cancel` stops after the part being written
+  (`cancelled`; lessons not reached go back to `planned`).
+- Step accounting adds up every call of a step (retries included): calls, tokens, cost, time.
+- Published lessons stay studiable while other lessons are written.
+
+## Course packs (app/learning/packs/, migration 0054)
+
+Prebuilt, versioned courses that can be studied at once without AI. See the module docstring of
+`app/learning/packs.py` for the format and rules. `scripts/validate_learning_packs.py` checks a
+pack's structure and **executes** its exercises (JavaScript / TypeScript with Node, types
+stripped; Python; Go; SQL on SQLite); `tests/test_learning_packs.py` runs it in CI (Node 22 and
+Go are set up there). `GET /packs` lists them with what can be graded in the browser;
+`POST /packs/{id}/enroll` copies one into the person's courses (published, checks recorded,
+`source = 'pack'`, one per person); `POST /courses/{id}/pack-update` moves to a newer version,
+matching lessons by concept id so progress stays. Prebuilt courses cannot be edited or revised.
+
+Shipped (beginner level, 8 lessons each, 525 exercises in total): javascript, typescript, python,
+go, react, vue, nodejs, sql, docker, jenkins, system-design, ai-engineering.

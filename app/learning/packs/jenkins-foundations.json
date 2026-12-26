@@ -1,0 +1,1154 @@
+{
+ "id": "jenkins-foundations",
+ "version": "1.0.0",
+ "title": "Jenkins Foundations",
+ "summary": "Understand how Jenkins runs builds, write Declarative Pipelines in a Jenkinsfile, and build a real CI pipeline for a Node.js app.",
+ "technology": "jenkins",
+ "technology_name": "Jenkins",
+ "category": "devops",
+ "level": "beginner",
+ "objective": "Explain the controller, agents and executors and why pipelines belong in a Jenkinsfile. Write Declarative Pipelines with agents, stages, environment variables, credentials and post conditions. Build a CI pipeline for a Node.js app with tests, artifacts, parallel stages and conditional deployment.",
+ "language": "groovy",
+ "prerequisites": [
+  "Basic Git (commits and branches)",
+  "Basic command-line use",
+  "A general idea of npm scripts"
+ ],
+ "sources": [
+  {
+   "title": "Jenkins User Documentation",
+   "url": "https://www.jenkins.io/doc/"
+  },
+  {
+   "title": "Pipeline",
+   "url": "https://www.jenkins.io/doc/book/pipeline/"
+  },
+  {
+   "title": "Pipeline Syntax",
+   "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+  },
+  {
+   "title": "Using a Jenkinsfile",
+   "url": "https://www.jenkins.io/doc/book/pipeline/jenkinsfile/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "concepts",
+   "title": "Jenkins concepts",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "jenkins.concepts.controller-agents",
+     "title": "Controller, agents and executors",
+     "summary": "How a Jenkins installation is split between the controller and the machines that run builds.",
+     "content": {
+      "explanation": "A Jenkins installation has one controller: the server that serves the web UI, stores configuration, schedules builds and records results. Builds run on nodes. A node is any machine (or container) that Jenkins can run work on; agents are the nodes other than the controller, connected over SSH, an inbound (JNLP/WebSocket) connection or provisioned on demand by a cloud plugin such as Kubernetes or Docker.\n\nEach node has a number of executors, the slots that run one build (or one Pipeline node block) at a time. Labels such as linux, docker or node20 describe what an agent offers, and a pipeline asks for a label instead of a specific machine, so Jenkins can pick any free agent that matches.\n\nThe Jenkins documentation recommends running builds on agents rather than on the built-in node of the controller, for security (builds on the controller can read its files) and for performance. A common setup sets the controller's executors to 0.",
+      "syntax": "",
+      "example": "",
+      "example_language": "none",
+      "visual": {
+       "kind": "parts",
+       "title": "Parts of a Jenkins installation",
+       "parts": [
+        {
+         "id": "controller",
+         "label": "Controller",
+         "explain": "The central server: UI, configuration, scheduling, build history and plugins."
+        },
+        {
+         "id": "agent",
+         "label": "Agent",
+         "explain": "A machine or container connected to the controller that runs build work."
+        },
+        {
+         "id": "executor",
+         "label": "Executor",
+         "explain": "A slot on a node that runs one build or Pipeline block at a time."
+        },
+        {
+         "id": "label",
+         "label": "Label",
+         "explain": "A tag such as linux or docker that a pipeline uses to request a suitable agent."
+        }
+       ]
+      },
+      "mistakes": [
+       "Running all builds on the controller's built-in node",
+       "Hard-coding an agent's name in pipelines instead of a label, so builds wait when that one machine is busy",
+       "Confusing executors (parallel slots) with agents (machines)"
+      ],
+      "memory": "The controller is an airport control tower: it never flies a plane. Agents are runways, executors are the planes that can take off at the same time, labels say which runways fit which planes.",
+      "docs": [
+       {
+        "title": "Managing Nodes",
+        "url": "https://www.jenkins.io/doc/book/managing/nodes/"
+       },
+       {
+        "title": "Using Jenkins agents",
+        "url": "https://www.jenkins.io/doc/book/using/using-agents/"
+       },
+       {
+        "title": "Glossary",
+        "url": "https://www.jenkins.io/doc/book/glossary/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "role",
+        "kind": "concept_check",
+        "prompt": "Which component stores job configuration and schedules builds?",
+        "language": "none",
+        "options": [
+         "An agent",
+         "The controller",
+         "An executor"
+        ],
+        "correct": 1,
+        "explanation": "The controller is the central coordinating server."
+       },
+       {
+        "id": "label",
+        "kind": "concept_check",
+        "prompt": "Your team has three Linux agents with Docker installed. How should a pipeline ask for one of them?",
+        "language": "none",
+        "options": [
+         "By a label such as docker that all three carry",
+         "By the hostname of the fastest one",
+         "By IP address"
+        ],
+        "correct": 0,
+        "explanation": "A label lets Jenkins pick any free matching agent."
+       },
+       {
+        "id": "executors",
+        "kind": "concept_check",
+        "prompt": "An agent has 2 executors. How many builds can run on it at the same time?",
+        "language": "none",
+        "options": [
+         "1",
+         "2",
+         "Unlimited"
+        ],
+        "correct": 1,
+        "explanation": "Each executor runs one build or Pipeline node block at a time."
+       },
+       {
+        "id": "security",
+        "kind": "concept_check",
+        "prompt": "Why does the Jenkins documentation recommend not building on the controller?",
+        "language": "none",
+        "options": [
+         "Builds there could access the controller's files and configuration, and they compete with the UI for resources",
+         "The controller cannot run shell commands",
+         "Builds there are not logged"
+        ],
+        "correct": 0,
+        "explanation": "Isolating builds on agents protects the controller."
+       },
+       {
+        "id": "agent-label",
+        "kind": "fill_missing",
+        "prompt": "Run the whole pipeline on any agent labelled linux.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent { ___ 'linux' }\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "answer": "label",
+        "solution": "pipeline {\n  agent { label 'linux' }\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Controller?",
+        "back": "The central Jenkins server: UI, config, scheduling, results."
+       },
+       {
+        "front": "Agent?",
+        "back": "A node (machine or container) that runs builds for the controller."
+       },
+       {
+        "front": "Executor?",
+        "back": "A slot on a node that runs one build at a time."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "jenkins.concepts.jobs-vs-pipelines",
+     "title": "Freestyle jobs vs Pipelines",
+     "summary": "Why modern Jenkins uses Pipelines defined as code.",
+     "content": {
+      "explanation": "Jenkins work is organised as jobs (also called items or projects). A Freestyle job is configured through web forms: you pick an SCM, triggers and a list of build steps in the UI. It is simple, but the configuration lives only in Jenkins, is hard to review and does not model multi-stage delivery well.\n\nA Pipeline job describes the whole process (build, test, deploy) as code in a Groovy-based DSL. Pipelines survive controller restarts, can pause for input, run stages in parallel and show each stage in the UI. There are two syntaxes: Declarative (pipeline { ... }, structured and recommended for most teams) and Scripted (node { ... }, plain Groovy with more freedom and fewer guard rails).\n\nA Multibranch Pipeline job scans a repository and creates one Pipeline per branch (and pull request) that contains a Jenkinsfile, so every branch is built automatically.",
+      "syntax": "",
+      "example": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps {\n        sh 'make'\n      }\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "The smallest Declarative Pipeline",
+       "steps": [
+        {
+         "line": 1,
+         "note": "Declarative Pipelines start with a pipeline block"
+        },
+        {
+         "line": 2,
+         "note": "run on any available agent"
+        },
+        {
+         "line": 3,
+         "note": "stages holds one or more stage blocks"
+        },
+        {
+         "line": 4,
+         "note": "a named stage, shown as a column in the UI"
+        },
+        {
+         "line": 6,
+         "note": "a step: run a shell command on the agent"
+        }
+       ]
+      },
+      "mistakes": [
+       "Keeping critical build logic only in Freestyle UI forms that nobody can review",
+       "Mixing Declarative and Scripted syntax without a script { } block",
+       "Creating one job per branch by hand instead of a Multibranch Pipeline"
+      ],
+      "memory": "Freestyle = a recipe told by phone; Pipeline = a recipe written down in the cookbook (the repository) that everyone can read and change by review.",
+      "docs": [
+       {
+        "title": "Pipeline",
+        "url": "https://www.jenkins.io/doc/book/pipeline/"
+       },
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       },
+       {
+        "title": "Branches and Pull Requests (Multibranch)",
+        "url": "https://www.jenkins.io/doc/book/pipeline/multibranch/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "why-pipeline",
+        "kind": "concept_check",
+        "prompt": "Your team wants build changes reviewed in pull requests. Which job type fits?",
+        "language": "none",
+        "options": [
+         "Freestyle job configured in the UI",
+         "A Pipeline defined in a Jenkinsfile in the repository"
+        ],
+        "correct": 1,
+        "explanation": "Pipeline as code lives with the source, so changes go through review."
+       },
+       {
+        "id": "multibranch",
+        "kind": "concept_check",
+        "prompt": "What does a Multibranch Pipeline do?",
+        "language": "none",
+        "options": [
+         "Creates a Pipeline for each branch and pull request that contains a Jenkinsfile",
+         "Runs one branch on several agents",
+         "Merges branches automatically"
+        ],
+        "correct": 0,
+        "explanation": "It scans the repository and builds every branch with a Jenkinsfile."
+       },
+       {
+        "id": "decl-vs-scripted",
+        "kind": "concept_compare",
+        "prompt": "Both pipelines run make. Which statement is right?",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "compare_language": "groovy",
+        "compare_code": "node {\n  stage('Build') {\n    sh 'make'\n  }\n}",
+        "options": [
+         "The first is Declarative (structured, validated), the second is Scripted (plain Groovy)",
+         "Both are Declarative",
+         "The second cannot run shell commands"
+        ],
+        "correct": 0,
+        "explanation": "Declarative starts with pipeline { }; Scripted starts with node { }."
+       },
+       {
+        "id": "stages",
+        "kind": "fill_missing",
+        "prompt": "Complete the Declarative structure.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  ___ {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "answer": "stages",
+        "solution": "pipeline {\n  agent any\n  stages {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "agent-any",
+        "kind": "fill_missing",
+        "prompt": "Let Jenkins use any available agent.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent ___\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "answer": "any",
+        "solution": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Two Pipeline syntaxes?",
+        "back": "Declarative (pipeline { }) and Scripted (node { })."
+       },
+       {
+        "front": "Multibranch Pipeline?",
+        "back": "One Pipeline per branch/PR that contains a Jenkinsfile, discovered automatically."
+       },
+       {
+        "front": "Main drawback of Freestyle jobs?",
+        "back": "Configuration lives only in the Jenkins UI, not in version control."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "jenkins.concepts.jenkinsfile-scm",
+     "title": "Jenkinsfile in source control",
+     "summary": "Store the pipeline next to the code it builds.",
+     "content": {
+      "explanation": "A Jenkinsfile is a text file, usually named Jenkinsfile at the repository root, that contains the Pipeline definition. Configuring a Pipeline job with Pipeline script from SCM (or using a Multibranch Pipeline) tells Jenkins to check out the repository and read the Jenkinsfile from it.\n\nBenefits: the pipeline is versioned with the code, reviewed in pull requests, and each branch can carry its own version. The Pipeline checks out the same revision it was loaded from, available as the checkout scm step (Declarative does this automatically at the start unless you set options { skipDefaultCheckout() }).\n\nJenkins notices new commits through a webhook from the Git server (preferred) or by polling SCM on a schedule, for example triggers { pollSCM('H/5 * * * *') }. The H symbol spreads load by hashing the job name into the time slot.",
+      "syntax": "Jenkinsfile at the repository root\ntriggers { pollSCM('H/5 * * * *') }",
+      "example": "my-app/\n  Jenkinsfile\n  package.json\n  src/\n  test/",
+      "example_language": "none",
+      "visual": {
+       "kind": "trace",
+       "title": "Repository layout",
+       "steps": [
+        {
+         "line": 1,
+         "note": "the repository root"
+        },
+        {
+         "line": 2,
+         "note": "the pipeline definition, versioned with the code"
+        },
+        {
+         "line": 3,
+         "note": "the app it builds"
+        }
+       ]
+      },
+      "mistakes": [
+       "Pasting the pipeline into the job's UI script box, so it is not versioned",
+       "Polling SCM every minute when a webhook could trigger builds instantly",
+       "Naming the file jenkinsfile.groovy without updating the job's Script Path"
+      ],
+      "memory": "The Jenkinsfile travels with the code like a care label sewn into a shirt: wherever the shirt (branch) goes, the washing instructions go too.",
+      "docs": [
+       {
+        "title": "Using a Jenkinsfile",
+        "url": "https://www.jenkins.io/doc/book/pipeline/jenkinsfile/"
+       },
+       {
+        "title": "Branches and Pull Requests (Multibranch)",
+        "url": "https://www.jenkins.io/doc/book/pipeline/multibranch/"
+       },
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "where",
+        "kind": "concept_check",
+        "prompt": "Where does a Multibranch Pipeline look for the pipeline definition by default?",
+        "language": "none",
+        "options": [
+         "A file named Jenkinsfile at the root of each branch",
+         "The job's configuration page",
+         "The controller's home directory"
+        ],
+        "correct": 0,
+        "explanation": "The default Script Path is Jenkinsfile."
+       },
+       {
+        "id": "branch",
+        "kind": "concept_check",
+        "prompt": "A feature branch changes its Jenkinsfile to add a lint stage. Does main get the lint stage too?",
+        "language": "none",
+        "options": [
+         "Yes, immediately",
+         "No, each branch is built with its own Jenkinsfile until the change is merged"
+        ],
+        "correct": 1,
+        "explanation": "The pipeline is versioned with the branch."
+       },
+       {
+        "id": "trigger",
+        "kind": "concept_check",
+        "prompt": "Which is the more efficient way for Jenkins to learn about new commits?",
+        "language": "none",
+        "options": [
+         "A webhook from the Git server",
+         "Polling SCM every minute"
+        ],
+        "correct": 0,
+        "explanation": "A webhook notifies Jenkins immediately; polling repeatedly asks the server."
+       },
+       {
+        "id": "poll",
+        "kind": "fill_missing",
+        "prompt": "Poll the repository roughly every 5 minutes, spreading load with H.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  triggers { ___('H/5 * * * *') }\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "answer": "pollSCM",
+        "solution": "pipeline {\n  agent any\n  triggers { pollSCM('H/5 * * * *') }\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "checkout",
+        "kind": "fill_missing",
+        "prompt": "In Scripted Pipeline, check out the revision the Jenkinsfile came from.",
+        "language": "groovy",
+        "code": "node {\n  stage('Checkout') {\n    checkout ___\n  }\n}",
+        "answer": "scm",
+        "solution": "node {\n  stage('Checkout') {\n    checkout scm\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Default Jenkinsfile location?",
+        "back": "Jenkinsfile at the repository root."
+       },
+       {
+        "front": "What does H mean in a cron spec?",
+        "back": "A hashed value based on the job name, to spread load across the time range."
+       },
+       {
+        "front": "Webhook vs pollSCM?",
+        "back": "Webhook: the Git server notifies Jenkins at once. pollSCM: Jenkins asks on a schedule."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "declarative",
+   "title": "Declarative Pipeline",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "jenkins.declarative.structure",
+     "title": "pipeline, agent, stages and steps",
+     "summary": "The required sections of a Declarative Pipeline.",
+     "content": {
+      "explanation": "Every Declarative Pipeline is one pipeline { } block. Inside it, agent says where to run (agent any, agent { label 'linux' }, agent { docker { image 'node:20-alpine' } } with the Docker Pipeline plugin, or agent none to choose per stage). stages contains one or more stage('Name') blocks, and each stage has steps with the actual work, such as sh 'npm ci' on Linux agents or bat on Windows.\n\nStages run in order and stop at the first failure (unless you handle it). Each stage appears as a separate column in the build view, so name them after what they do: Install, Test, Build, Deploy.\n\nOptional directives sit next to stages: options (timeout, retry, buildDiscarder, timestamps), environment, parameters, triggers, tools and post. Steps such as echo, sh, dir and archiveArtifacts are documented in the Pipeline Steps reference.",
+      "syntax": "pipeline {\n  agent <any | none | { label '...' } | { docker { image '...' } }>\n  options { ... }\n  stages {\n    stage('Name') {\n      steps { ... }\n    }\n  }\n}",
+      "example": "pipeline {\n  agent { docker { image 'node:20-alpine' } }\n  options { timeout(time: 15, unit: 'MINUTES') }\n  stages {\n    stage('Install') {\n      steps {\n        sh 'npm ci'\n      }\n    }\n    stage('Test') {\n      steps {\n        sh 'npm test'\n      }\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "A Node pipeline inside a container",
+       "steps": [
+        {
+         "line": 2,
+         "note": "every stage runs in a node:20-alpine container on an agent (Docker Pipeline plugin)"
+        },
+        {
+         "line": 3,
+         "note": "abort the build if it takes longer than 15 minutes"
+        },
+        {
+         "line": 5,
+         "note": "first stage"
+        },
+        {
+         "line": 7,
+         "note": "a shell step: reproducible install"
+        },
+        {
+         "line": 10,
+         "note": "runs only if Install succeeded"
+        }
+       ]
+      },
+      "mistakes": [
+       "Putting sh directly inside stage without a steps block",
+       "Using sh on a Windows agent (use bat or powershell)",
+       "Forgetting a timeout, so a hanging test blocks an executor for hours"
+      ],
+      "memory": "P-A-S-S: Pipeline, Agent, Stages, Steps. Each one nests inside the one before.",
+      "docs": [
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       },
+       {
+        "title": "Pipeline",
+        "url": "https://www.jenkins.io/doc/book/pipeline/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "nesting",
+        "kind": "concept_check",
+        "prompt": "Where must sh 'npm test' go in Declarative syntax?",
+        "language": "none",
+        "options": [
+         "Directly inside pipeline",
+         "Inside steps, inside a stage",
+         "Inside agent"
+        ],
+        "correct": 1,
+        "explanation": "Steps live in a steps block of a stage."
+       },
+       {
+        "id": "agent-none",
+        "kind": "concept_check",
+        "prompt": "What does agent none at the top level mean?",
+        "language": "none",
+        "options": [
+         "The build never runs",
+         "No global agent; each stage declares its own agent",
+         "Run on the controller"
+        ],
+        "correct": 1,
+        "explanation": "With agent none, stages pick their own agents."
+       },
+       {
+        "id": "failure",
+        "kind": "concept_check",
+        "prompt": "The Install stage fails. What happens to the Test stage by default?",
+        "language": "none",
+        "options": [
+         "It runs anyway",
+         "It is skipped and the build fails"
+        ],
+        "correct": 1,
+        "explanation": "Stages run in order and the pipeline stops at the first failing step unless the failure is handled."
+       },
+       {
+        "id": "sh-vs-bat",
+        "kind": "concept_compare",
+        "prompt": "Both stages run the tests. Which agents do they suit?",
+        "language": "groovy",
+        "code": "stage('Test') {\n  steps { sh 'npm test' }\n}",
+        "compare_language": "groovy",
+        "compare_code": "stage('Test') {\n  steps { bat 'npm test' }\n}",
+        "options": [
+         "sh for Linux/macOS agents, bat for Windows agents",
+         "Both work everywhere",
+         "bat is for Docker agents"
+        ],
+        "correct": 0,
+        "explanation": "sh runs a Unix shell; bat runs a Windows batch command."
+       },
+       {
+        "id": "steps",
+        "kind": "fill_missing",
+        "prompt": "Add the block that holds the work of the stage.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      ___ {\n        sh 'npm run build'\n      }\n    }\n  }\n}",
+        "answer": "steps",
+        "solution": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps {\n        sh 'npm run build'\n      }\n    }\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "timeout",
+        "kind": "fill_missing",
+        "prompt": "Abort the whole pipeline after 15 minutes.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  options { ___(time: 15, unit: 'MINUTES') }\n  stages {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "answer": "timeout",
+        "solution": "pipeline {\n  agent any\n  options { timeout(time: 15, unit: 'MINUTES') }\n  stages {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Required Declarative sections?",
+        "back": "pipeline, agent, stages with stage blocks, steps."
+       },
+       {
+        "front": "Run all stages in a container?",
+        "back": "agent { docker { image 'node:20-alpine' } } (Docker Pipeline plugin)."
+       },
+       {
+        "front": "Shell step on Windows?",
+        "back": "bat (or powershell)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "jenkins.declarative.environment-credentials",
+     "title": "Environment variables and credentials",
+     "summary": "Set variables for steps and inject secrets without writing them in the Jenkinsfile.",
+     "content": {
+      "explanation": "The environment directive defines variables available to steps as environment variables. At the pipeline level they apply to every stage; inside a stage, only to that stage. Jenkins also provides built-in variables such as BUILD_NUMBER, BRANCH_NAME (in multibranch pipelines), WORKSPACE and JOB_NAME, all readable as env.NAME in Groovy or $NAME in a shell step.\n\nSecrets are stored once in Jenkins (Manage Jenkins > Credentials) and referenced by ID. In environment, credentials('id') binds them: a Secret text credential becomes the variable itself; a Username with password credential sets VAR to user:password plus VAR_USR and VAR_PSW. Inside steps, withCredentials binds them for a block, for example usernamePassword(credentialsId: 'docker-hub', usernameVariable: 'USER', passwordVariable: 'PASS').\n\nJenkins masks bound secrets in the console log. Keep them masked: use single quotes in sh so the SHELL expands $TOKEN (Groovy string interpolation with double quotes puts the secret into the command text and Jenkins warns about it).",
+      "syntax": "environment {\n  NAME = 'value'\n  SECRET = credentials('credential-id')\n}\nwithCredentials([string(credentialsId: 'id', variable: 'TOKEN')]) { ... }",
+      "example": "pipeline {\n  agent any\n  environment {\n    CI = 'true'\n    REGISTRY = 'registry.example.com'\n    NPM_TOKEN = credentials('npm-publish-token')\n  }\n  stages {\n    stage('Publish') {\n      steps {\n        sh 'echo \"//registry.npmjs.org/:_authToken=${NPM_TOKEN}\" > .npmrc'\n        sh 'npm publish'\n      }\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "Publishing a package with a secret token",
+       "steps": [
+        {
+         "line": 3,
+         "note": "variables for every stage"
+        },
+        {
+         "line": 4,
+         "note": "a plain value; many tools change behaviour when CI is set"
+        },
+        {
+         "line": 6,
+         "note": "a Secret text credential bound by ID; masked in the log"
+        },
+        {
+         "line": 11,
+         "note": "single-quoted Groovy string: the shell, not Groovy, expands ${NPM_TOKEN}"
+        },
+        {
+         "line": 12,
+         "note": "the publish step reads the generated .npmrc"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing a password or token literally in the Jenkinsfile",
+       "Interpolating secrets with Groovy double quotes (sh \"... ${TOKEN}\"), which leaks the value into the command and process list",
+       "Expecting BRANCH_NAME to exist in a plain (non-multibranch) Pipeline job"
+      ],
+      "memory": "Credentials are a hotel safe: the Jenkinsfile only knows the safe's number (the ID), never the contents.",
+      "docs": [
+       {
+        "title": "Using credentials",
+        "url": "https://www.jenkins.io/doc/book/using/using-credentials/"
+       },
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       },
+       {
+        "title": "Using a Jenkinsfile",
+        "url": "https://www.jenkins.io/doc/book/pipeline/jenkinsfile/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "secret",
+        "kind": "concept_check",
+        "prompt": "Your pipeline needs a Docker Hub password. Where should it live?",
+        "language": "none",
+        "options": [
+         "In the Jenkinsfile",
+         "In Jenkins credentials, referenced by ID",
+         "In a comment in the README"
+        ],
+        "correct": 1,
+        "explanation": "Store it as a credential and bind it with credentials() or withCredentials."
+       },
+       {
+        "id": "usr-psw",
+        "kind": "concept_check",
+        "prompt": "NAME = credentials('docker-hub') binds a Username with password credential. Which variables exist?",
+        "language": "none",
+        "options": [
+         "Only NAME",
+         "NAME, NAME_USR and NAME_PSW",
+         "USER and PASS"
+        ],
+        "correct": 1,
+        "explanation": "Declarative creates NAME (user:password), NAME_USR and NAME_PSW."
+       },
+       {
+        "id": "quotes",
+        "kind": "concept_check",
+        "prompt": "Which step keeps a secret out of Groovy string interpolation?",
+        "language": "none",
+        "options": [
+         "sh 'curl -H \"Authorization: Bearer $TOKEN\" https://api.example.com'",
+         "sh \"curl -H 'Authorization: Bearer ${TOKEN}' https://api.example.com\""
+        ],
+        "correct": 0,
+        "explanation": "In single quotes the shell expands $TOKEN at run time; Groovy never builds a string containing the secret."
+       },
+       {
+        "id": "credentials",
+        "kind": "fill_missing",
+        "prompt": "Bind the Secret text credential with ID sonar-token.",
+        "language": "groovy",
+        "code": "environment {\n  SONAR_TOKEN = ___('sonar-token')\n}",
+        "answer": "credentials",
+        "solution": "environment {\n  SONAR_TOKEN = credentials('sonar-token')\n}",
+        "explanation": ""
+       },
+       {
+        "id": "with-creds",
+        "kind": "fill_missing",
+        "prompt": "Bind a username/password credential for one block.",
+        "language": "groovy",
+        "code": "withCredentials([___(credentialsId: 'docker-hub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {\n  sh 'echo \"$PASS\" | docker login -u \"$USER\" --password-stdin'\n}",
+        "answer": "usernamePassword",
+        "solution": "withCredentials([usernamePassword(credentialsId: 'docker-hub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {\n  sh 'echo \"$PASS\" | docker login -u \"$USER\" --password-stdin'\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Bind a credential in environment?",
+        "back": "VAR = credentials('credential-id')"
+       },
+       {
+        "front": "Username/password binding variables?",
+        "back": "VAR, VAR_USR, VAR_PSW"
+       },
+       {
+        "front": "Why single quotes in sh with secrets?",
+        "back": "The shell expands the variable, so Groovy never interpolates the secret into the command."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "jenkins.declarative.post-conditions",
+     "title": "post conditions",
+     "summary": "Run steps after a stage or pipeline depending on how it finished.",
+     "content": {
+      "explanation": "The post section runs after the pipeline (or after a single stage, if placed inside it). Its blocks are conditions: always runs every time; success, failure and unstable run for that result; changed runs when the result differs from the previous build; fixed runs when a build succeeds after a failing or unstable one; regression is the opposite; aborted runs when the build was stopped; cleanup runs last, after every other post condition.\n\nTypical uses: always publish test reports with junit so failures are visible even when tests fail; on failure send a notification; on cleanup delete the workspace with cleanWs() (Workspace Cleanup plugin) or deleteDir().\n\nA build is UNSTABLE (yellow) rather than FAILED when, for example, the junit step records failing tests: the steps ran, but quality checks did not pass.",
+      "syntax": "post {\n  always { ... }\n  success { ... }\n  failure { ... }\n  unstable { ... }\n  changed { ... }\n  fixed { ... }\n  cleanup { ... }\n}",
+      "example": "pipeline {\n  agent any\n  stages {\n    stage('Test') {\n      steps {\n        sh 'npm test -- --reporter=junit --reporter-option output=reports/junit.xml'\n      }\n    }\n  }\n  post {\n    always {\n      junit 'reports/*.xml'\n    }\n    failure {\n      echo \"Build ${env.BUILD_NUMBER} failed\"\n    }\n    cleanup {\n      cleanWs()\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "Always publish results, clean up last",
+       "steps": [
+        {
+         "line": 6,
+         "note": "the test run writes a JUnit XML report"
+        },
+        {
+         "line": 10,
+         "note": "post at pipeline level runs after all stages"
+        },
+        {
+         "line": 12,
+         "note": "always: publish the report even when tests failed"
+        },
+        {
+         "line": 15,
+         "note": "only for failed builds"
+        },
+        {
+         "line": 18,
+         "note": "cleanup runs after every other post condition"
+        }
+       ]
+      },
+      "mistakes": [
+       "Publishing test reports only in success, so failing tests are never shown",
+       "Expecting cleanup to run before always (it runs last)",
+       "Confusing unstable (tests failed, recorded by junit) with failure (a step errored)"
+      ],
+      "memory": "post is the debrief after the mission: always file the report, celebrate on success, alert on failure, and clean the room last.",
+      "docs": [
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       },
+       {
+        "title": "Pipeline",
+        "url": "https://www.jenkins.io/doc/book/pipeline/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "always",
+        "kind": "concept_check",
+        "prompt": "Tests failed, and you still want their report published. Which post condition?",
+        "language": "none",
+        "options": [
+         "success",
+         "always",
+         "fixed"
+        ],
+        "correct": 1,
+        "explanation": "always runs whatever the result."
+       },
+       {
+        "id": "fixed",
+        "kind": "concept_check",
+        "prompt": "Which condition runs when the build succeeds right after a failed build?",
+        "language": "none",
+        "options": [
+         "fixed",
+         "regression",
+         "changed only"
+        ],
+        "correct": 0,
+        "explanation": "fixed: success after a failure or unstable build (changed also runs)."
+       },
+       {
+        "id": "order",
+        "kind": "concept_check",
+        "prompt": "Which post condition runs after all the others?",
+        "language": "none",
+        "options": [
+         "always",
+         "cleanup",
+         "failure"
+        ],
+        "correct": 1,
+        "explanation": "cleanup is evaluated last."
+       },
+       {
+        "id": "unstable",
+        "kind": "concept_check",
+        "prompt": "junit records 3 failing tests but every step exits successfully. What is the build result?",
+        "language": "none",
+        "options": [
+         "SUCCESS",
+         "UNSTABLE",
+         "ABORTED"
+        ],
+        "correct": 1,
+        "explanation": "junit marks the build UNSTABLE when it records test failures."
+       },
+       {
+        "id": "post",
+        "kind": "fill_missing",
+        "prompt": "Add the section that runs after all stages.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n  ___ {\n    always { echo 'done' }\n  }\n}",
+        "answer": "post",
+        "solution": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps { sh 'make' }\n    }\n  }\n  post {\n    always { echo 'done' }\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "failure",
+        "kind": "fill_missing",
+        "prompt": "Print a message only when the build fails.",
+        "language": "groovy",
+        "code": "post {\n  ___ {\n    echo \"Build ${env.BUILD_NUMBER} failed\"\n  }\n}",
+        "answer": "failure",
+        "solution": "post {\n  failure {\n    echo \"Build ${env.BUILD_NUMBER} failed\"\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "post condition that always runs?",
+        "back": "always"
+       },
+       {
+        "front": "fixed vs regression?",
+        "back": "fixed: success after a failure/unstable build. regression: failure/unstable after a success."
+       },
+       {
+        "front": "Which post block runs last?",
+        "back": "cleanup"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "practice",
+   "title": "Practice: CI for a Node app",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "jenkins.practice.node-ci",
+     "title": "Practice: build, test and archive a Node app",
+     "summary": "A complete CI pipeline for a Node.js web app.",
+     "content": {
+      "explanation": "Scenario: a Node.js app with npm scripts test and build lives in Git, and every push should install dependencies, run the tests, build, and keep the built files with the build so testers can download them.\n\nRunning in agent { docker { image 'node:20-alpine' } } gives every build the same Node version without installing it on the agents (it needs Docker on the agent and the Docker Pipeline plugin). npm ci installs exactly what package-lock.json says. Setting CI = 'true' makes many test runners run once instead of in watch mode.\n\narchiveArtifacts stores files from the workspace with the build record, so they can be downloaded from the build page after the workspace is cleaned. fingerprint: true records a checksum so Jenkins can track which builds used that file. Archive in post { success { } } so failed builds do not publish broken artifacts.",
+      "syntax": "archiveArtifacts artifacts: 'glob/**', fingerprint: true",
+      "example": "pipeline {\n  agent { docker { image 'node:20-alpine' } }\n  environment { CI = 'true' }\n  stages {\n    stage('Install') {\n      steps { sh 'npm ci' }\n    }\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n    stage('Build') {\n      steps { sh 'npm run build' }\n    }\n  }\n  post {\n    success {\n      archiveArtifacts artifacts: 'dist/**', fingerprint: true\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "Install, test, build, archive",
+       "steps": [
+        {
+         "line": 2,
+         "note": "same Node 20 toolchain on every build"
+        },
+        {
+         "line": 3,
+         "note": "test runners use non-interactive CI mode"
+        },
+        {
+         "line": 6,
+         "note": "reproducible install from package-lock.json"
+        },
+        {
+         "line": 9,
+         "note": "a failing test stops the pipeline here"
+        },
+        {
+         "line": 12,
+         "note": "produce dist/"
+        },
+        {
+         "line": 17,
+         "note": "keep dist with the build record, only when everything passed"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using npm install, so the lockfile is not enforced and builds differ",
+       "Archiving the whole workspace including node_modules",
+       "Archiving in always, so broken builds publish artifacts"
+      ],
+      "memory": "I-T-B-A: Install, Test, Build, Archive: It Takes Brave Astronauts.",
+      "docs": [
+       {
+        "title": "Build a Node.js and React app with npm",
+        "url": "https://www.jenkins.io/doc/tutorials/build-a-node-js-and-react-app-with-npm/"
+       },
+       {
+        "title": "Pipeline: Basic Steps",
+        "url": "https://www.jenkins.io/doc/pipeline/steps/workflow-basic-steps/"
+       },
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "why-archive",
+        "kind": "concept_check",
+        "prompt": "The workspace is wiped after each build. How can testers still download dist?",
+        "language": "none",
+        "options": [
+         "Use archiveArtifacts so the files are stored with the build record",
+         "They can't",
+         "Set fingerprint without archiving"
+        ],
+        "correct": 0,
+        "explanation": "Archived artifacts are kept by the controller with the build."
+       },
+       {
+        "id": "where-archive",
+        "kind": "concept_check",
+        "prompt": "Why archive in post { success { } } here?",
+        "language": "none",
+        "options": [
+         "So only fully passing builds publish artifacts",
+         "Because archiveArtifacts cannot run in stages",
+         "So it runs before the tests"
+        ],
+        "correct": 0,
+        "explanation": "A failed build should not offer downloadable artifacts."
+       },
+       {
+        "id": "ci-var",
+        "kind": "concept_check",
+        "prompt": "Why set CI = 'true' in the environment?",
+        "language": "none",
+        "options": [
+         "Many tools detect CI and run non-interactively (for example tests once, not in watch mode)",
+         "Jenkins requires it",
+         "It enables the docker agent"
+        ],
+        "correct": 0,
+        "explanation": "CI is a widely used convention for tools to detect automation."
+       },
+       {
+        "id": "archive",
+        "kind": "fill_missing",
+        "prompt": "Keep the built files with the build.",
+        "language": "groovy",
+        "code": "post {\n  success {\n    ___ artifacts: 'dist/**', fingerprint: true\n  }\n}",
+        "answer": "archiveArtifacts",
+        "solution": "post {\n  success {\n    archiveArtifacts artifacts: 'dist/**', fingerprint: true\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "npm-ci",
+        "kind": "fill_missing",
+        "prompt": "Install dependencies exactly from the lockfile.",
+        "language": "groovy",
+        "code": "stage('Install') {\n  steps { sh 'npm ___' }\n}",
+        "answer": "ci",
+        "solution": "stage('Install') {\n  steps { sh 'npm ci' }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "image",
+        "kind": "fill_missing",
+        "prompt": "Run the pipeline inside the official Node 20 Alpine image.",
+        "language": "groovy",
+        "code": "pipeline {\n  agent { docker { ___ 'node:20-alpine' } }\n  stages {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "answer": "image",
+        "solution": "pipeline {\n  agent { docker { image 'node:20-alpine' } }\n  stages {\n    stage('Test') {\n      steps { sh 'npm test' }\n    }\n  }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Keep build outputs after the workspace is cleaned?",
+        "back": "archiveArtifacts artifacts: 'dist/**'"
+       },
+       {
+        "front": "What does fingerprint: true do?",
+        "back": "Records a checksum so Jenkins can track where that file was used."
+       },
+       {
+        "front": "Reproducible npm install in CI?",
+        "back": "npm ci"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "jenkins.practice.parallel-when",
+     "title": "Practice: parallel stages and when conditions",
+     "summary": "Run independent checks at the same time and deploy only from main.",
+     "content": {
+      "explanation": "Scenario: unit tests and lint each take three minutes and do not depend on each other, and only commits on main should deploy.\n\nA stage can contain parallel { } with nested stages instead of steps. The nested stages run at the same time (each needs a free executor if they use their own agents), and the parent stage finishes when all of them do. Add failFast true to the parent stage (or options { parallelsAlwaysFailFast() } to the pipeline) to abort the other branches as soon as one fails.\n\nwhen decides whether a stage runs. branch 'main' matches the branch being built in a Multibranch Pipeline; environment name: 'DEPLOY', value: 'true' checks a variable; expression { return params.RELEASE } runs Groovy; and allOf, anyOf and not combine conditions. A skipped stage appears greyed out in the UI.",
+      "syntax": "stage('Name') {\n  failFast true\n  parallel {\n    stage('A') { steps { ... } }\n    stage('B') { steps { ... } }\n  }\n}\nstage('Deploy') {\n  when { branch 'main' }\n  steps { ... }\n}",
+      "example": "pipeline {\n  agent any\n  stages {\n    stage('Checks') {\n      parallel {\n        stage('Unit tests') {\n          steps { sh 'npm test' }\n        }\n        stage('Lint') {\n          steps { sh 'npm run lint' }\n        }\n      }\n    }\n    stage('Deploy') {\n      when { branch 'main' }\n      steps { sh './deploy.sh' }\n    }\n  }\n}",
+      "example_language": "groovy",
+      "visual": {
+       "kind": "trace",
+       "title": "Parallel checks, conditional deploy",
+       "steps": [
+        {
+         "line": 4,
+         "note": "a parent stage whose job is to run others in parallel"
+        },
+        {
+         "line": 5,
+         "note": "nested stages inside parallel run at the same time"
+        },
+        {
+         "line": 9,
+         "note": "lint runs alongside the unit tests"
+        },
+        {
+         "line": 14,
+         "note": "Deploy runs only when the branch being built is main"
+        },
+        {
+         "line": 15,
+         "note": "skipped (greyed out) on every other branch"
+        }
+       ]
+      },
+      "mistakes": [
+       "Putting steps and parallel directly in the same stage",
+       "Using when { branch 'main' } in a plain Pipeline job, where the branch is not known (it works in Multibranch Pipelines)",
+       "Running stages in parallel that write to the same files in one workspace"
+      ],
+      "memory": "parallel = two checkout lanes open at once; when = the bouncer at the Deploy door who only lets main in.",
+      "docs": [
+       {
+        "title": "Pipeline Syntax",
+        "url": "https://www.jenkins.io/doc/book/pipeline/syntax/"
+       },
+       {
+        "title": "Branches and Pull Requests (Multibranch)",
+        "url": "https://www.jenkins.io/doc/book/pipeline/multibranch/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "time",
+        "kind": "concept_check",
+        "prompt": "Unit tests take 3 minutes and lint takes 2. Run in parallel with enough executors, about how long does the Checks stage take?",
+        "language": "none",
+        "options": [
+         "2 minutes",
+         "3 minutes",
+         "5 minutes"
+        ],
+        "correct": 1,
+        "explanation": "Parallel branches overlap; the stage ends when the slowest finishes."
+       },
+       {
+        "id": "failfast",
+        "kind": "concept_check",
+        "prompt": "What does failFast true on the parallel stage do?",
+        "language": "none",
+        "options": [
+         "Aborts the other parallel branches when one fails",
+         "Retries failed branches",
+         "Skips the stage on main"
+        ],
+        "correct": 0,
+        "explanation": "Without it, the other branches keep running to completion."
+       },
+       {
+        "id": "when-skip",
+        "kind": "concept_check",
+        "prompt": "A feature branch is built in a Multibranch Pipeline. What happens to the Deploy stage with when { branch 'main' }?",
+        "language": "none",
+        "options": [
+         "It fails the build",
+         "It is skipped",
+         "It deploys to a preview"
+        ],
+        "correct": 1,
+        "explanation": "A false when condition skips the stage."
+       },
+       {
+        "id": "when-forms",
+        "kind": "concept_compare",
+        "prompt": "Both stages deploy only in some builds. What decides each one?",
+        "language": "groovy",
+        "code": "stage('Deploy') {\n  when { branch 'main' }\n  steps { sh './deploy.sh' }\n}",
+        "compare_language": "groovy",
+        "compare_code": "stage('Deploy') {\n  when { environment name: 'DEPLOY', value: 'true' }\n  steps { sh './deploy.sh' }\n}",
+        "options": [
+         "The first checks the branch being built; the second checks the DEPLOY environment variable",
+         "Both check the branch",
+         "The second always runs"
+        ],
+        "correct": 0,
+        "explanation": "branch and environment are two built-in when conditions."
+       },
+       {
+        "id": "parallel",
+        "kind": "fill_missing",
+        "prompt": "Make the nested stages run at the same time.",
+        "language": "groovy",
+        "code": "stage('Checks') {\n  ___ {\n    stage('Unit tests') { steps { sh 'npm test' } }\n    stage('Lint') { steps { sh 'npm run lint' } }\n  }\n}",
+        "answer": "parallel",
+        "solution": "stage('Checks') {\n  parallel {\n    stage('Unit tests') { steps { sh 'npm test' } }\n    stage('Lint') { steps { sh 'npm run lint' } }\n  }\n}",
+        "explanation": ""
+       },
+       {
+        "id": "when",
+        "kind": "fill_missing",
+        "prompt": "Deploy only from main.",
+        "language": "groovy",
+        "code": "stage('Deploy') {\n  ___ { branch 'main' }\n  steps { sh './deploy.sh' }\n}",
+        "answer": "when",
+        "solution": "stage('Deploy') {\n  when { branch 'main' }\n  steps { sh './deploy.sh' }\n}",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Run stages at the same time?",
+        "back": "A parent stage with parallel { stage(...) ... }"
+       },
+       {
+        "front": "Stop other parallel branches when one fails?",
+        "back": "failFast true (or options { parallelsAlwaysFailFast() })"
+       },
+       {
+        "front": "Run a stage only on main?",
+        "back": "when { branch 'main' } (Multibranch Pipeline)"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

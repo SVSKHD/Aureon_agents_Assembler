@@ -1,0 +1,1189 @@
+{
+ "id": "docker-foundations",
+ "version": "1.0.0",
+ "title": "Docker Foundations",
+ "summary": "Learn images and containers, write cache-friendly and multi-stage Dockerfiles, and run multi-container apps with Docker Compose.",
+ "technology": "docker",
+ "technology_name": "Docker",
+ "category": "devops",
+ "level": "beginner",
+ "objective": "Run and inspect containers, publish ports and persist data with volumes. Write efficient Dockerfiles using layer caching and multi-stage builds. Describe and run a web app with its database using Docker Compose.",
+ "language": "dockerfile",
+ "prerequisites": [
+  "Basic command-line use",
+  "A general idea of how a web app runs on a server"
+ ],
+ "sources": [
+  {
+   "title": "Docker overview",
+   "url": "https://docs.docker.com/get-started/docker-overview/"
+  },
+  {
+   "title": "Dockerfile reference",
+   "url": "https://docs.docker.com/reference/dockerfile/"
+  },
+  {
+   "title": "Docker Compose overview",
+   "url": "https://docs.docker.com/compose/"
+  },
+  {
+   "title": "Building best practices",
+   "url": "https://docs.docker.com/build/building/best-practices/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "images-containers",
+   "title": "Images and containers",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "docker.images-containers.image-vs-container",
+     "title": "Images vs containers",
+     "summary": "An image is a read-only template; a container is a running instance of it.",
+     "content": {
+      "explanation": "A Docker image is a read-only package that holds everything an application needs to run: a filesystem with the application files, its runtime and libraries, plus metadata such as the default command. Images are built in layers and identified by a name and tag, for example nginx:1.27. When you do not give a tag, Docker uses latest.\n\nA container is a running (or stopped) instance of an image. Docker adds a thin writable layer on top of the image's read-only layers, gives the container its own process space, network interface and filesystem view, and starts the image's command. You can start many containers from the same image; each has its own writable layer, so changes inside one container do not affect the image or the other containers.\n\nThink in terms of build once, run many times: the image is what you ship to a registry such as Docker Hub, and containers are what you run on a laptop, a CI agent or a server. Deleting a container removes its writable layer, so data you want to keep belongs in a volume (covered later).",
+      "syntax": "docker pull NAME[:TAG]\ndocker image ls\ndocker run [OPTIONS] IMAGE [COMMAND] [ARG...]",
+      "example": "docker pull nginx:1.27\ndocker image ls\ndocker run -d --name web1 nginx:1.27\ndocker run -d --name web2 nginx:1.27\ndocker ps",
+      "example_language": "bash",
+      "visual": {
+       "kind": "trace",
+       "title": "One image, two containers",
+       "steps": [
+        {
+         "line": 1,
+         "note": "download the image nginx:1.27 from Docker Hub (a registry)"
+        },
+        {
+         "line": 2,
+         "note": "list local images: nginx:1.27 appears once"
+        },
+        {
+         "line": 3,
+         "note": "create and start the first container from the image, in the background (-d)"
+        },
+        {
+         "line": 4,
+         "note": "a second, independent container from the SAME image"
+        },
+        {
+         "line": 5,
+         "note": "two running containers, both based on one image"
+        }
+       ]
+      },
+      "mistakes": [
+       "Thinking that changes made inside a container are saved back into the image",
+       "Relying on the implicit latest tag, so different machines run different versions",
+       "Storing important data only in a container's writable layer, which is lost when the container is removed"
+      ],
+      "memory": "Image = recipe, container = the dish. One recipe can produce many dishes, and eating one dish never changes the recipe.",
+      "docs": [
+       {
+        "title": "What is an image?",
+        "url": "https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-an-image/"
+       },
+       {
+        "title": "What is a container?",
+        "url": "https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/"
+       },
+       {
+        "title": "Docker overview",
+        "url": "https://docs.docker.com/get-started/docker-overview/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "relation",
+        "kind": "concept_check",
+        "prompt": "Your team ships one nginx image and starts three containers from it on a server. Which statement is true?",
+        "language": "none",
+        "options": [
+         "Each container has its own writable layer on top of the shared read-only image",
+         "Each container gets a full private copy of the image that it can modify",
+         "Only one container can run from an image at a time"
+        ],
+        "correct": 0,
+        "explanation": "Containers share the image's read-only layers and each adds its own thin writable layer."
+       },
+       {
+        "id": "persist",
+        "kind": "concept_check",
+        "prompt": "You edit a config file inside a running container, then remove the container with docker rm. What happens to the edit?",
+        "language": "none",
+        "options": [
+         "It is written into the image automatically",
+         "It is lost, because the writable layer is removed with the container",
+         "It is moved to a volume"
+        ],
+        "correct": 1,
+        "explanation": "The container's writable layer is deleted with the container; the image is unchanged."
+       },
+       {
+        "id": "tag",
+        "kind": "concept_check",
+        "prompt": "What does docker run nginx use when no tag is given?",
+        "language": "none",
+        "options": [
+         "The newest version on the registry, checked on every run",
+         "The tag latest",
+         "It fails until you give a tag"
+        ],
+        "correct": 1,
+        "explanation": "A missing tag means latest. It is just a tag name, not a guarantee of the newest version, so pin tags in real projects."
+       },
+       {
+        "id": "pull",
+        "kind": "fill_missing",
+        "prompt": "Download version 1.27 of the official nginx image without starting it.",
+        "language": "bash",
+        "code": "docker ___ nginx:1.27",
+        "answer": "pull",
+        "solution": "docker pull nginx:1.27",
+        "explanation": ""
+       },
+       {
+        "id": "images",
+        "kind": "fill_missing",
+        "prompt": "List the images stored on this machine.",
+        "language": "bash",
+        "code": "docker image ___",
+        "answer": "ls",
+        "solution": "docker image ls",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Image vs container?",
+        "back": "Image: read-only template in layers. Container: a running instance of an image with its own writable layer."
+       },
+       {
+        "front": "Which tag is used when none is given?",
+        "back": "latest"
+       },
+       {
+        "front": "Where should data that must survive docker rm live?",
+        "back": "In a volume (or a bind mount), not in the container's writable layer."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "docker.images-containers.run-ps-logs",
+     "title": "docker run, ps and logs",
+     "summary": "Start containers, list them and read their output.",
+     "content": {
+      "explanation": "docker run creates a container from an image and starts it. Common options: -d runs it detached (in the background) and prints the container ID, --name gives it a readable name, -e KEY=value sets an environment variable, --rm removes the container automatically when it exits, and -it attaches an interactive terminal (for example docker run -it --rm alpine sh). Anything after the image name replaces the image's default command.\n\ndocker ps lists running containers with their ID, image, command, status, ports and name. Add -a to include stopped containers; a container that exited is still there until you remove it with docker rm.\n\nA container's main process writes to stdout and stderr, and Docker captures both. docker logs NAME prints them; -f follows new output like tail -f, and --tail 50 shows only the last 50 lines. docker stop sends SIGTERM and, after a grace period (10 seconds by default), SIGKILL.",
+      "syntax": "docker run [-d] [--name NAME] [-e KEY=VALUE] [--rm] [-it] IMAGE [COMMAND]\ndocker ps [-a]\ndocker logs [-f] [--tail N] CONTAINER\ndocker stop CONTAINER\ndocker rm CONTAINER",
+      "example": "docker run -d --name api -e NODE_ENV=production node:20-alpine node -e \"setInterval(() => console.log('tick'), 1000)\"\ndocker ps\ndocker logs -f api\ndocker stop api\ndocker ps -a\ndocker rm api",
+      "example_language": "bash",
+      "visual": {
+       "kind": "trace",
+       "title": "A container's life",
+       "steps": [
+        {
+         "line": 1,
+         "note": "detached container named api, with an env variable and a command that prints every second"
+        },
+        {
+         "line": 2,
+         "note": "api is listed as Up"
+        },
+        {
+         "line": 3,
+         "note": "stream its stdout (tick, tick...) until Ctrl+C"
+        },
+        {
+         "line": 4,
+         "note": "SIGTERM, then SIGKILL after the grace period"
+        },
+        {
+         "line": 5,
+         "note": "-a also shows stopped containers: api is Exited"
+        },
+        {
+         "line": 6,
+         "note": "remove the stopped container"
+        }
+       ]
+      },
+      "mistakes": [
+       "Running docker ps and assuming an exited container is gone (use docker ps -a)",
+       "Putting options after the image name: they are then passed to the container's command, not to docker run",
+       "Writing logs to a file inside the container instead of stdout, so docker logs shows nothing"
+      ],
+      "memory": "run = start the engine, ps = look at the dashboard, logs = listen to the radio. ps -a = all cars in the garage, even parked ones.",
+      "docs": [
+       {
+        "title": "docker container run reference",
+        "url": "https://docs.docker.com/reference/cli/docker/container/run/"
+       },
+       {
+        "title": "docker container logs reference",
+        "url": "https://docs.docker.com/reference/cli/docker/container/logs/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "detached",
+        "kind": "concept_check",
+        "prompt": "A CI script starts a database container and must continue with the next command. Which flag lets docker run return immediately?",
+        "language": "none",
+        "options": [
+         "-it",
+         "-d",
+         "--rm"
+        ],
+        "correct": 1,
+        "explanation": "-d (detached) runs the container in the background and prints its ID."
+       },
+       {
+        "id": "ps-a",
+        "kind": "concept_check",
+        "prompt": "A container crashed a minute ago. docker ps shows nothing. How do you see it?",
+        "language": "none",
+        "options": [
+         "docker ps -a",
+         "docker logs",
+         "docker image ls"
+        ],
+        "correct": 0,
+        "explanation": "docker ps lists running containers only; -a includes stopped ones."
+       },
+       {
+        "id": "args-order",
+        "kind": "concept_check",
+        "prompt": "What does docker run alpine -d echo hi do?",
+        "language": "none",
+        "options": [
+         "Runs echo hi in the background",
+         "Passes -d to the container as its command, which fails because -d is not a program",
+         "Ignores -d"
+        ],
+        "correct": 1,
+        "explanation": "Everything after the image name is the container's command, so docker options must come before the image."
+       },
+       {
+        "id": "follow",
+        "kind": "fill_missing",
+        "prompt": "Follow the output of the container named api as it is written.",
+        "language": "bash",
+        "code": "docker logs ___ api",
+        "answer": "-f",
+        "solution": "docker logs -f api",
+        "explanation": ""
+       },
+       {
+        "id": "env",
+        "kind": "fill_missing",
+        "prompt": "Start a detached postgres container with the required password variable.",
+        "language": "bash",
+        "code": "docker run -d --name db ___ POSTGRES_PASSWORD=secret postgres:16",
+        "answer": "-e",
+        "solution": "docker run -d --name db -e POSTGRES_PASSWORD=secret postgres:16",
+        "explanation": ""
+       },
+       {
+        "id": "rm",
+        "kind": "fill_missing",
+        "prompt": "Run a throwaway shell that is removed as soon as you exit it.",
+        "language": "bash",
+        "code": "docker run -it ___ alpine sh",
+        "answer": "--rm",
+        "solution": "docker run -it --rm alpine sh",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "List stopped containers too?",
+        "back": "docker ps -a"
+       },
+       {
+        "front": "Follow logs?",
+        "back": "docker logs -f NAME"
+       },
+       {
+        "front": "What does docker stop send?",
+        "back": "SIGTERM, then SIGKILL after a grace period (10 s by default)."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "docker.images-containers.ports-volumes",
+     "title": "Ports and volumes",
+     "summary": "Publish container ports to the host and keep data outside the container.",
+     "content": {
+      "explanation": "A container has its own network interface, so a server listening on port 80 inside it is not reachable from your machine until you publish the port. -p HOST:CONTAINER maps a host port to a container port: -p 8080:80 makes http://localhost:8080 reach port 80 inside the container. The host port comes first. EXPOSE in a Dockerfile only documents a port; it does not publish it.\n\nVolumes store data outside the container's writable layer, so it survives docker rm and can be attached to a new container. A named volume (-v pgdata:/var/lib/postgresql/data) is created and managed by Docker. A bind mount (-v /abs/host/path:/path or -v \"$(pwd)/site\":/path) maps a host directory into the container, which is handy in development because edits on the host appear instantly. Add :ro to mount read-only.\n\nThe longer --mount syntax (--mount type=volume,source=pgdata,target=/var/lib/postgresql/data) is more explicit and is recommended by the docs for clarity; -v is the short form you will see everywhere.",
+      "syntax": "docker run -p HOST_PORT:CONTAINER_PORT IMAGE\ndocker run -v VOLUME_NAME:/container/path IMAGE\ndocker run -v /host/path:/container/path[:ro] IMAGE\ndocker volume create|ls|rm NAME",
+      "example": "docker volume create pgdata\ndocker run -d --name db \\\n  -e POSTGRES_PASSWORD=secret \\\n  -p 5432:5432 \\\n  -v pgdata:/var/lib/postgresql/data \\\n  postgres:16\ndocker run -d --name web -p 8080:80 -v \"$(pwd)/site\":/usr/share/nginx/html:ro nginx:1.27",
+      "example_language": "bash",
+      "visual": {
+       "kind": "trace",
+       "title": "A database with persistent data and a static site",
+       "steps": [
+        {
+         "line": 1,
+         "note": "a named volume managed by Docker"
+        },
+        {
+         "line": 4,
+         "note": "host port 5432 -> container port 5432"
+        },
+        {
+         "line": 5,
+         "note": "the database files live in the volume, so they survive docker rm db"
+        },
+        {
+         "line": 7,
+         "note": "host 8080 -> nginx port 80; the host folder site is bind-mounted read-only"
+        }
+       ]
+      },
+      "mistakes": [
+       "Swapping the order: -p 80:8080 maps host 80 to container 8080",
+       "Expecting EXPOSE alone to make a port reachable from the host",
+       "Using a relative path like -v site:/x, which creates a named volume called site instead of a bind mount"
+      ],
+      "memory": "-p is a phone extension: OUTSIDE number : INSIDE desk. A volume is a USB stick you plug into any new container.",
+      "docs": [
+       {
+        "title": "Volumes",
+        "url": "https://docs.docker.com/engine/storage/volumes/"
+       },
+       {
+        "title": "Networking overview",
+        "url": "https://docs.docker.com/engine/network/"
+       },
+       {
+        "title": "docker container run reference",
+        "url": "https://docs.docker.com/reference/cli/docker/container/run/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "order",
+        "kind": "concept_check",
+        "prompt": "Your API listens on port 3000 inside the container, and teammates should reach it at localhost:8000. Which flag?",
+        "language": "none",
+        "options": [
+         "-p 3000:8000",
+         "-p 8000:3000",
+         "--expose 8000"
+        ],
+        "correct": 1,
+        "explanation": "-p HOST:CONTAINER: the host port 8000 comes first."
+       },
+       {
+        "id": "expose",
+        "kind": "concept_check",
+        "prompt": "A Dockerfile has EXPOSE 80, and you run the image with no -p. Can a browser on the host open localhost:80?",
+        "language": "none",
+        "options": [
+         "Yes, EXPOSE publishes the port",
+         "No, EXPOSE only documents the port; -p (or -P) publishes it"
+        ],
+        "correct": 1,
+        "explanation": "EXPOSE is metadata. Publishing needs -p, or -P to publish all exposed ports to random host ports."
+       },
+       {
+        "id": "survive",
+        "kind": "concept_check",
+        "prompt": "You run docker rm -f db and start a new postgres container with the same -v pgdata:/var/lib/postgresql/data. What happens to the tables?",
+        "language": "none",
+        "options": [
+         "They are still there, because they live in the pgdata volume",
+         "They are gone, removing a container removes its volumes"
+        ],
+        "correct": 0,
+        "explanation": "Named volumes are independent of containers. docker rm does not delete them (unless you use -v with docker rm for anonymous volumes)."
+       },
+       {
+        "id": "bind-vs-volume",
+        "kind": "concept_compare",
+        "prompt": "Both commands mount storage at /data. What is the difference?",
+        "language": "bash",
+        "code": "docker run -v appdata:/data alpine",
+        "compare_language": "bash",
+        "compare_code": "docker run -v \"$(pwd)/data\":/data alpine",
+        "options": [
+         "The first uses a Docker-managed named volume; the second bind-mounts a host directory",
+         "Both create named volumes",
+         "The second is read-only"
+        ],
+        "correct": 0,
+        "explanation": "A name before the colon is a named volume; an absolute host path is a bind mount."
+       },
+       {
+        "id": "publish",
+        "kind": "fill_missing",
+        "prompt": "Make nginx (port 80 in the container) reachable at http://localhost:8080.",
+        "language": "bash",
+        "code": "docker run -d -p ___ nginx:1.27",
+        "answer": "8080:80",
+        "solution": "docker run -d -p 8080:80 nginx:1.27",
+        "explanation": ""
+       },
+       {
+        "id": "ro",
+        "kind": "fill_missing",
+        "prompt": "Mount the config directory read-only.",
+        "language": "bash",
+        "code": "docker run -d -v \"$(pwd)/conf\":/etc/nginx/conf.d:___ nginx:1.27",
+        "answer": "ro",
+        "solution": "docker run -d -v \"$(pwd)/conf\":/etc/nginx/conf.d:ro nginx:1.27",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "-p order?",
+        "back": "HOST:CONTAINER, e.g. -p 8080:80"
+       },
+       {
+        "front": "Does EXPOSE publish a port?",
+        "back": "No. It documents it; -p or -P publishes."
+       },
+       {
+        "front": "Named volume vs bind mount?",
+        "back": "Named volume: managed by Docker (-v name:/path). Bind mount: a host path (-v /host/path:/path)."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "dockerfiles",
+   "title": "Dockerfiles",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "docker.dockerfiles.instructions",
+     "title": "FROM, RUN, COPY, CMD and ENTRYPOINT",
+     "summary": "The core Dockerfile instructions and how CMD and ENTRYPOINT combine.",
+     "content": {
+      "explanation": "A Dockerfile is a text file of instructions that docker build runs top to bottom. FROM picks the base image and must come first (only ARG may precede it). WORKDIR sets the working directory for the following instructions and for the container. COPY copies files from the build context into the image. RUN executes a command at BUILD time and saves the result as a new layer, for example installing packages. ENV sets environment variables, and EXPOSE documents a port.\n\nCMD and ENTRYPOINT run at CONTAINER start time, not at build time. CMD gives the default command (or default arguments) and is replaced by anything you type after the image name in docker run. ENTRYPOINT sets the executable that always runs; with both, CMD supplies its default arguments. Only the last CMD and the last ENTRYPOINT in a Dockerfile take effect.\n\nPrefer the exec form with a JSON array, CMD [\"node\", \"server.js\"]. The shell form, CMD node server.js, runs through /bin/sh -c, so your process is not PID 1 and may not receive SIGTERM from docker stop.",
+      "syntax": "FROM image[:tag]\nWORKDIR /path\nCOPY <src> <dest>\nRUN <command>\nENV KEY=value\nCMD [\"executable\", \"arg\"]\nENTRYPOINT [\"executable\", \"arg\"]",
+      "example": "FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nENV PORT=8000\nEXPOSE 8000\nENTRYPOINT [\"python\", \"-m\", \"uvicorn\"]\nCMD [\"main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8000\"]",
+      "example_language": "dockerfile",
+      "visual": {
+       "kind": "trace",
+       "title": "Building a Python API image",
+       "steps": [
+        {
+         "line": 1,
+         "note": "start from the official slim Python 3.12 image"
+        },
+        {
+         "line": 2,
+         "note": "all following paths are relative to /app"
+        },
+        {
+         "line": 3,
+         "note": "copy only the dependency list first (better caching, next lesson)"
+        },
+        {
+         "line": 4,
+         "note": "build time: install dependencies into a new layer"
+        },
+        {
+         "line": 5,
+         "note": "copy the application source"
+        },
+        {
+         "line": 8,
+         "note": "the executable that always runs"
+        },
+        {
+         "line": 9,
+         "note": "default arguments; docker run IMAGE other:app replaces only these"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using RUN to start the server: RUN executes during the build, not when the container starts",
+       "Writing several CMD lines and expecting all of them to run (only the last one counts)",
+       "Using the shell form for the main process, so docker stop signals are not delivered to it"
+      ],
+      "memory": "RUN = while Building; CMD = Container start Default; ENTRYPOINT = the Entry door that is always used.",
+      "docs": [
+       {
+        "title": "Dockerfile reference",
+        "url": "https://docs.docker.com/reference/dockerfile/"
+       },
+       {
+        "title": "Building best practices",
+        "url": "https://docs.docker.com/build/building/best-practices/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "run-vs-cmd",
+        "kind": "concept_check",
+        "prompt": "Which instruction installs packages while the image is being built?",
+        "language": "none",
+        "options": [
+         "CMD",
+         "RUN",
+         "ENTRYPOINT"
+        ],
+        "correct": 1,
+        "explanation": "RUN executes at build time and commits a layer; CMD and ENTRYPOINT run when a container starts."
+       },
+       {
+        "id": "override",
+        "kind": "concept_check",
+        "prompt": "The image has ENTRYPOINT [\"ping\"] and CMD [\"localhost\"]. What does docker run IMAGE example.com run?",
+        "language": "none",
+        "options": [
+         "ping localhost",
+         "ping example.com",
+         "example.com"
+        ],
+        "correct": 1,
+        "explanation": "Arguments after the image name replace CMD, which is passed to the ENTRYPOINT: ping example.com."
+       },
+       {
+        "id": "exec-form",
+        "kind": "concept_check",
+        "prompt": "Why is CMD [\"node\", \"server.js\"] usually preferred over CMD node server.js?",
+        "language": "none",
+        "options": [
+         "It builds faster",
+         "node runs directly as PID 1 and receives signals such as SIGTERM",
+         "The shell form is not allowed"
+        ],
+        "correct": 1,
+        "explanation": "The shell form wraps the command in /bin/sh -c; the exec form runs the program directly."
+       },
+       {
+        "id": "cmd-vs-entry",
+        "kind": "concept_compare",
+        "prompt": "Both images print hello by default. Which one lets docker run IMAGE bye print bye, and which tries to run a program called bye?",
+        "language": "dockerfile",
+        "code": "FROM alpine:3.20\nENTRYPOINT [\"echo\"]\nCMD [\"hello\"]",
+        "compare_language": "dockerfile",
+        "compare_code": "FROM alpine:3.20\nCMD [\"echo\", \"hello\"]",
+        "options": [
+         "First prints bye; second tries to run bye",
+         "Both print bye",
+         "First tries to run bye; second prints bye"
+        ],
+        "correct": 0,
+        "explanation": "With an ENTRYPOINT, run arguments replace only CMD (echo bye). Without one, they replace the whole CMD, so bye becomes the command."
+       },
+       {
+        "id": "from",
+        "kind": "fill_missing",
+        "prompt": "Start the image from Node.js 20 on Alpine.",
+        "language": "dockerfile",
+        "code": "___ node:20-alpine\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "answer": "FROM",
+        "solution": "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "explanation": ""
+       },
+       {
+        "id": "workdir",
+        "kind": "fill_missing",
+        "prompt": "Make /app the working directory for the rest of the build.",
+        "language": "dockerfile",
+        "code": "FROM node:20-alpine\n___ /app\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "answer": "WORKDIR",
+        "solution": "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "RUN vs CMD?",
+        "back": "RUN executes at build time (new layer). CMD is the default command when a container starts."
+       },
+       {
+        "front": "ENTRYPOINT + CMD?",
+        "back": "ENTRYPOINT is the executable; CMD gives its default arguments, replaced by docker run arguments."
+       },
+       {
+        "front": "Exec form?",
+        "back": "JSON array: CMD [\"node\", \"server.js\"]. Runs the program directly, so it gets signals."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "docker.dockerfiles.layer-caching",
+     "title": "Layer caching and .dockerignore",
+     "summary": "Order instructions so rebuilds are fast, and keep junk out of the build context.",
+     "content": {
+      "explanation": "Each instruction in a Dockerfile produces a layer, and docker build reuses a cached layer when the instruction and its inputs have not changed. For COPY and ADD, the inputs are the contents of the copied files. As soon as one layer changes, every layer AFTER it is rebuilt.\n\nSo put the things that change least at the top. In a Node.js project, copy package.json and package-lock.json first and run npm ci, then copy the rest of the source. Editing server.js then invalidates only the final COPY layer, and the slow dependency install is reused from cache. If you COPY . . before npm ci, every code change reinstalls all dependencies.\n\nThe build context is the set of files sent to the builder (usually the directory given to docker build, such as .). A .dockerignore file in the context root excludes paths with patterns like .gitignore: node_modules, .git, .env and build output. This makes builds faster, keeps caches stable and stops secrets such as .env from being copied into the image.",
+      "syntax": "COPY <dependency manifests> ./\nRUN <install dependencies>\nCOPY . .\n\n# .dockerignore\nnode_modules\n.git\n.env\ndist\n*.log",
+      "example": "FROM node:20-alpine\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+      "example_language": "dockerfile",
+      "visual": {
+       "kind": "trace",
+       "title": "Cache-friendly order",
+       "steps": [
+        {
+         "line": 1,
+         "note": "base image: cached until you change the tag"
+        },
+        {
+         "line": 3,
+         "note": "only the manifests: this layer changes only when dependencies change"
+        },
+        {
+         "line": 4,
+         "note": "npm ci is reused from cache when the manifests are unchanged"
+        },
+        {
+         "line": 5,
+         "note": "source code changes invalidate only from here down"
+        },
+        {
+         "line": 6,
+         "note": "metadata only, cheap"
+        }
+       ]
+      },
+      "mistakes": [
+       "COPY . . before installing dependencies, so every code edit reinstalls everything",
+       "No .dockerignore: local node_modules and .git are sent to the builder and copied into the image",
+       "Copying .env files into an image (secrets end up in a layer that anyone with the image can read)"
+      ],
+      "memory": "Pack a suitcase heavy-and-rarely-changed at the bottom, daily items on top: you only repack the top.",
+      "docs": [
+       {
+        "title": "Docker build cache",
+        "url": "https://docs.docker.com/build/cache/"
+       },
+       {
+        "title": "Build context and .dockerignore",
+        "url": "https://docs.docker.com/build/concepts/context/"
+       },
+       {
+        "title": "Building best practices",
+        "url": "https://docs.docker.com/build/building/best-practices/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "invalidate",
+        "kind": "concept_check",
+        "prompt": "You change one line in server.js and rebuild the Dockerfile shown in the example. Which steps run again?",
+        "language": "none",
+        "options": [
+         "Everything from FROM",
+         "npm ci and everything after it",
+         "Only COPY . . and the steps after it"
+        ],
+        "correct": 2,
+        "explanation": "The manifests did not change, so npm ci comes from cache; the change first affects COPY . .."
+       },
+       {
+        "id": "bad-order",
+        "kind": "concept_check",
+        "prompt": "A Dockerfile does COPY . . and then RUN npm ci. What is the effect on rebuilds?",
+        "language": "none",
+        "options": [
+         "None",
+         "Any source change reinstalls all dependencies",
+         "npm ci is skipped"
+        ],
+        "correct": 1,
+        "explanation": "Changing any file changes the COPY . . layer, so every layer after it, including npm ci, is rebuilt."
+       },
+       {
+        "id": "ignore-why",
+        "kind": "concept_check",
+        "prompt": "Why add .env to .dockerignore?",
+        "language": "none",
+        "options": [
+         "So secrets are not sent to the builder or baked into an image layer",
+         "Because Docker cannot read dotfiles",
+         "To make ENV instructions work"
+        ],
+        "correct": 0,
+        "explanation": "Anything COPY copies ends up in a layer; .dockerignore keeps it out of the context entirely."
+       },
+       {
+        "id": "manifests",
+        "kind": "fill_missing",
+        "prompt": "Copy only the dependency manifests before installing.",
+        "language": "dockerfile",
+        "code": "FROM node:20-alpine\nWORKDIR /app\nCOPY package.json ___ ./\nRUN npm ci\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "answer": "package-lock.json",
+        "solution": "FROM node:20-alpine\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "explanation": ""
+       },
+       {
+        "id": "dockerignore",
+        "kind": "fill_missing",
+        "prompt": "Complete the .dockerignore so the local dependency folder is not sent to the builder.",
+        "language": "text",
+        "code": "___\n.git\n.env\n*.log",
+        "answer": "node_modules",
+        "solution": "node_modules\n.git\n.env\n*.log",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "When is a layer rebuilt?",
+        "back": "When its instruction or inputs change, and then every layer after it is rebuilt too."
+       },
+       {
+        "front": "Cache-friendly Node order?",
+        "back": "COPY package*.json, RUN npm ci, then COPY . ."
+       },
+       {
+        "front": "What does .dockerignore do?",
+        "back": "Excludes paths from the build context, like .gitignore."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "docker.dockerfiles.multi-stage",
+     "title": "Multi-stage builds",
+     "summary": "Build with a full toolchain, ship only the result.",
+     "content": {
+      "explanation": "A multi-stage Dockerfile has several FROM instructions. Each FROM starts a new stage with a fresh filesystem, and you can name a stage with AS name. Only the LAST stage becomes the final image (unless you choose another with docker build --target).\n\nCOPY --from=stage copies files out of an earlier stage. The typical pattern: a build stage with compilers, dev dependencies and source code produces an artifact (a compiled binary, a dist folder), and a small runtime stage copies just that artifact. The build tools never reach the final image, which makes it smaller and gives it fewer packages to patch.\n\nExamples: build a React or Vue app with Node and serve dist from nginx; compile a Go program in golang:1.22 and copy the binary into a distroless or alpine image. --target build lets you stop at an intermediate stage, for example to run tests in CI.",
+      "syntax": "FROM <image> AS <name>\n...\nFROM <runtime image>\nCOPY --from=<name> <src> <dest>\n\ndocker build --target <name> .",
+      "example": "FROM node:20-alpine AS build\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM nginx:1.27-alpine\nCOPY --from=build /app/dist /usr/share/nginx/html\nEXPOSE 80",
+      "example_language": "dockerfile",
+      "visual": {
+       "kind": "trace",
+       "title": "Build with Node, serve with nginx",
+       "steps": [
+        {
+         "line": 1,
+         "note": "stage named build, with the full Node toolchain"
+        },
+        {
+         "line": 4,
+         "note": "install all dependencies, including dev tools"
+        },
+        {
+         "line": 6,
+         "note": "produce the static site in /app/dist"
+        },
+        {
+         "line": 8,
+         "note": "new stage: a fresh, small nginx image; this is the final image"
+        },
+        {
+         "line": 9,
+         "note": "only the built files are copied over; node_modules stays behind"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting files from an earlier stage to exist automatically in the final stage (you must COPY --from)",
+       "Copying the whole /app from the build stage, which brings node_modules and source back in",
+       "Forgetting that only the last stage is the output unless --target is used"
+      ],
+      "memory": "A kitchen and a plate: cook with every tool in the kitchen stage, then COPY --from the kitchen only the dish onto the plate.",
+      "docs": [
+       {
+        "title": "Multi-stage builds",
+        "url": "https://docs.docker.com/build/building/multi-stage/"
+       },
+       {
+        "title": "Building best practices",
+        "url": "https://docs.docker.com/build/building/best-practices/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "final",
+        "kind": "concept_check",
+        "prompt": "A Dockerfile has three FROM lines and you run docker build . with no --target. Which stage is the image?",
+        "language": "none",
+        "options": [
+         "The first",
+         "The last",
+         "All three merged"
+        ],
+        "correct": 1,
+        "explanation": "The last stage is the result unless --target selects another."
+       },
+       {
+        "id": "why",
+        "kind": "concept_check",
+        "prompt": "Why does a multi-stage build usually produce a smaller image for a Go service?",
+        "language": "none",
+        "options": [
+         "The Go compiler and sources stay in the build stage; only the binary is copied",
+         "Docker compresses multi-stage images more",
+         "Stages share no layers"
+        ],
+        "correct": 0,
+        "explanation": "Only what you COPY --from reaches the final stage."
+       },
+       {
+        "id": "single-vs-multi",
+        "kind": "concept_compare",
+        "prompt": "Both images serve the same React app. Which one ships the Node toolchain and node_modules to production?",
+        "language": "dockerfile",
+        "code": "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci && npm run build\nCMD [\"npx\", \"serve\", \"dist\"]",
+        "compare_language": "dockerfile",
+        "compare_code": "FROM node:20-alpine AS build\nWORKDIR /app\nCOPY . .\nRUN npm ci && npm run build\nFROM nginx:1.27-alpine\nCOPY --from=build /app/dist /usr/share/nginx/html",
+        "options": [
+         "The first (single stage)",
+         "The second (multi-stage)",
+         "Neither"
+        ],
+        "correct": 0,
+        "explanation": "The single-stage image keeps everything it built with; the multi-stage one keeps only dist on nginx."
+       },
+       {
+        "id": "from-stage",
+        "kind": "fill_missing",
+        "prompt": "Copy the built site out of the stage named build.",
+        "language": "dockerfile",
+        "code": "FROM nginx:1.27-alpine\nCOPY ___ /app/dist /usr/share/nginx/html",
+        "answer": "--from=build",
+        "solution": "FROM nginx:1.27-alpine\nCOPY --from=build /app/dist /usr/share/nginx/html",
+        "explanation": ""
+       },
+       {
+        "id": "as",
+        "kind": "fill_missing",
+        "prompt": "Name the first stage so later stages can copy from it.",
+        "language": "dockerfile",
+        "code": "FROM golang:1.22 ___ build\nWORKDIR /src\nCOPY . .\nRUN CGO_ENABLED=0 go build -o /out/app .\n\nFROM gcr.io/distroless/static-debian12\nCOPY --from=build /out/app /app\nENTRYPOINT [\"/app\"]",
+        "answer": "AS",
+        "solution": "FROM golang:1.22 AS build\nWORKDIR /src\nCOPY . .\nRUN CGO_ENABLED=0 go build -o /out/app .\n\nFROM gcr.io/distroless/static-debian12\nCOPY --from=build /out/app /app\nENTRYPOINT [\"/app\"]",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which stage is the final image?",
+        "back": "The last one, unless docker build --target names another."
+       },
+       {
+        "front": "How do you copy from an earlier stage?",
+        "back": "COPY --from=<stage name> <src> <dest>"
+       },
+       {
+        "front": "Main benefit of multi-stage?",
+        "back": "Build tools stay out of the runtime image: smaller and fewer vulnerabilities."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "compose-practice",
+   "title": "Compose and practice",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "docker.compose-practice.compose-basics",
+     "title": "Compose: services, networks and environment",
+     "summary": "Describe a multi-container app in one compose.yaml and run it with one command.",
+     "content": {
+      "explanation": "Docker Compose describes an application made of several containers in one file, compose.yaml (docker-compose.yml also works). Each entry under services becomes one or more containers: image picks an image, build builds one from a Dockerfile, ports publishes ports (HOST:CONTAINER, as with -p), volumes mounts volumes, and environment sets variables. The top-level version key is obsolete and can be left out.\n\nCompose creates a default network for the project and attaches every service to it. Services reach each other by SERVICE NAME as a hostname: the web service connects to the database at db:5432, not localhost. Inside a container, localhost means that container itself. Ports only need publishing for access from the host.\n\ndepends_on controls start order (db starts before web) but does not wait for the database to be ready unless you use condition: service_healthy with a healthcheck. Values can come from a .env file next to compose.yaml through ${VAR} interpolation, or from env_file. Use docker compose up -d to start, docker compose logs -f web to read logs, and docker compose down to stop and remove the containers (add -v to remove named volumes too).",
+      "syntax": "services:\n  NAME:\n    image: IMAGE | build: PATH\n    ports: [\"HOST:CONTAINER\"]\n    environment:\n      KEY: value\n    depends_on: [OTHER]\n\ndocker compose up -d | logs -f NAME | down",
+      "example": "services:\n  web:\n    build: .\n    ports:\n      - \"8080:3000\"\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n    depends_on:\n      - db\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n    volumes:\n      - pgdata:/var/lib/postgresql/data\nvolumes:\n  pgdata:",
+      "example_language": "yaml",
+      "visual": {
+       "kind": "trace",
+       "title": "A web app and its database",
+       "steps": [
+        {
+         "line": 2,
+         "note": "service web, built from the Dockerfile in this folder"
+        },
+        {
+         "line": 5,
+         "note": "host 8080 -> app port 3000"
+        },
+        {
+         "line": 7,
+         "note": "the hostname db is the db service on the project network"
+        },
+        {
+         "line": 9,
+         "note": "start db first (start order only, not readiness)"
+        },
+        {
+         "line": 11,
+         "note": "service db from the official image, not published to the host"
+        },
+        {
+         "line": 16,
+         "note": "named volume keeps the data across docker compose down"
+        }
+       ]
+      },
+      "mistakes": [
+       "Connecting to localhost from one service to reach another (use the service name)",
+       "Assuming depends_on waits until the database accepts connections",
+       "Committing real secrets in compose.yaml instead of a .env file or secrets"
+      ],
+      "memory": "Compose is the cast list of a play: each service is an actor, the network is the stage, and actors call each other by name.",
+      "docs": [
+       {
+        "title": "Docker Compose overview",
+        "url": "https://docs.docker.com/compose/"
+       },
+       {
+        "title": "Compose file reference: services",
+        "url": "https://docs.docker.com/reference/compose-file/services/"
+       },
+       {
+        "title": "Networking in Compose",
+        "url": "https://docs.docker.com/compose/how-tos/networking/"
+       },
+       {
+        "title": "Environment variables in Compose",
+        "url": "https://docs.docker.com/compose/how-tos/environment-variables/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "hostname",
+        "kind": "concept_check",
+        "prompt": "In the example, which host should the web service use to reach Postgres?",
+        "language": "none",
+        "options": [
+         "localhost",
+         "db",
+         "127.0.0.1"
+        ],
+        "correct": 1,
+        "explanation": "Services on the Compose network resolve each other by service name."
+       },
+       {
+        "id": "depends",
+        "kind": "concept_check",
+        "prompt": "Does depends_on: [db] guarantee that Postgres accepts connections when web starts?",
+        "language": "none",
+        "options": [
+         "Yes",
+         "No, it only orders startup; use a healthcheck with condition: service_healthy to wait"
+        ],
+        "correct": 1,
+        "explanation": "depends_on alone controls order, not readiness."
+       },
+       {
+        "id": "down",
+        "kind": "concept_check",
+        "prompt": "docker compose down runs. What happens to the pgdata named volume?",
+        "language": "none",
+        "options": [
+         "It is kept; docker compose down -v would remove it",
+         "It is always removed",
+         "It is moved to the image"
+        ],
+        "correct": 0,
+        "explanation": "down removes containers and networks; named volumes are removed only with -v."
+       },
+       {
+        "id": "run-vs-compose",
+        "kind": "concept_compare",
+        "prompt": "Both start the same database. What does the Compose version add?",
+        "language": "bash",
+        "code": "docker run -d --name db -e POSTGRES_PASSWORD=secret -v pgdata:/var/lib/postgresql/data postgres:16",
+        "compare_language": "yaml",
+        "compare_code": "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secret\n    volumes:\n      - pgdata:/var/lib/postgresql/data\nvolumes:\n  pgdata:",
+        "options": [
+         "A declarative, version-controlled file that docker compose up applies, with a project network for other services",
+         "A different container runtime",
+         "Nothing, Compose cannot set environment variables"
+        ],
+        "correct": 0,
+        "explanation": "Compose turns the same options into a file you can commit and run with one command."
+       },
+       {
+        "id": "ports",
+        "kind": "fill_missing",
+        "prompt": "Publish the web service's port 3000 on host port 8080.",
+        "language": "yaml",
+        "code": "services:\n  web:\n    build: .\n    ___:\n      - \"8080:3000\"",
+        "answer": "ports",
+        "solution": "services:\n  web:\n    build: .\n    ports:\n      - \"8080:3000\"",
+        "explanation": ""
+       },
+       {
+        "id": "up",
+        "kind": "fill_missing",
+        "prompt": "Start every service in the background.",
+        "language": "bash",
+        "code": "docker compose ___ -d",
+        "answer": "up",
+        "solution": "docker compose up -d",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do Compose services reach each other?",
+        "back": "By service name as the hostname on the project network."
+       },
+       {
+        "front": "Does depends_on wait for readiness?",
+        "back": "No, only start order; use a healthcheck + condition: service_healthy."
+       },
+       {
+        "front": "Remove named volumes with down?",
+        "back": "docker compose down -v"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "docker.compose-practice.containerise-web-app",
+     "title": "Practice: containerising a small web app",
+     "summary": "Take an Express app from your laptop to a small, reproducible image.",
+     "content": {
+      "explanation": "Scenario: a small Express API (package.json, package-lock.json, server.js) listens on process.env.PORT or 3000. You want an image teammates can run with one command, that rebuilds quickly and does not run as root.\n\nSteps: pin a base image (node:20-alpine), set WORKDIR, copy the manifests and run npm ci --omit=dev for a reproducible production install, copy the source, switch to the unprivileged node user that the official Node images provide, document the port with EXPOSE, and start the process with an exec-form CMD. Add a .dockerignore with node_modules, .git and .env.\n\nBuild and run it with docker build -t my-api:1.0 . and docker run -d -p 3000:3000 --name my-api my-api:1.0, then check docker logs my-api. The server must listen on 0.0.0.0, not 127.0.0.1, or published ports cannot reach it. Finally, add it to compose.yaml with build: . so the API and its database start together.",
+      "syntax": "docker build -t NAME:TAG .\ndocker run -d -p 3000:3000 --name NAME NAME:TAG",
+      "example": "FROM node:20-alpine\nWORKDIR /app\nENV NODE_ENV=production\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev\nCOPY . .\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]",
+      "example_language": "dockerfile",
+      "visual": {
+       "kind": "trace",
+       "title": "A production-ready Node image",
+       "steps": [
+        {
+         "line": 1,
+         "note": "pinned, small base image"
+        },
+        {
+         "line": 3,
+         "note": "production mode for Express and npm"
+        },
+        {
+         "line": 4,
+         "note": "manifests first for caching"
+        },
+        {
+         "line": 5,
+         "note": "reproducible install from the lockfile, without devDependencies"
+        },
+        {
+         "line": 7,
+         "note": "drop root: the official image ships a node user"
+        },
+        {
+         "line": 9,
+         "note": "exec form so docker stop reaches node"
+        }
+       ]
+      },
+      "mistakes": [
+       "The app listens on 127.0.0.1 inside the container, so the published port gets connection refused",
+       "Running as root in production when the base image already provides an unprivileged user",
+       "Using npm install instead of npm ci, so the lockfile is not enforced"
+      ],
+      "memory": "Pin, Cache, Install, Copy, Drop root, Expose, Exec: Please Cook In Clean Dishes Every Evening.",
+      "docs": [
+       {
+        "title": "Dockerfile reference",
+        "url": "https://docs.docker.com/reference/dockerfile/"
+       },
+       {
+        "title": "Building best practices",
+        "url": "https://docs.docker.com/build/building/best-practices/"
+       },
+       {
+        "title": "docker container run reference",
+        "url": "https://docs.docker.com/reference/cli/docker/container/run/"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "bind",
+        "kind": "concept_check",
+        "prompt": "The container runs, -p 3000:3000 is set, but curl localhost:3000 on the host is refused. The app logs Listening on 127.0.0.1:3000. What is wrong?",
+        "language": "none",
+        "options": [
+         "The app must listen on 0.0.0.0 inside the container",
+         "EXPOSE is missing",
+         "The image needs --privileged"
+        ],
+        "correct": 0,
+        "explanation": "127.0.0.1 inside the container is only reachable from that container; the published port arrives on the container's network interface."
+       },
+       {
+        "id": "ci",
+        "kind": "concept_check",
+        "prompt": "Why npm ci rather than npm install in an image?",
+        "language": "none",
+        "options": [
+         "It installs exactly what package-lock.json specifies and fails if the lockfile is out of sync",
+         "It is the only command that works offline",
+         "It skips the network"
+        ],
+        "correct": 0,
+        "explanation": "npm ci gives reproducible installs from the lockfile."
+       },
+       {
+        "id": "user",
+        "kind": "concept_check",
+        "prompt": "What does USER node do in this Dockerfile?",
+        "language": "none",
+        "options": [
+         "Runs following instructions and the container process as the unprivileged node user",
+         "Creates a new user account on the host",
+         "Installs Node.js"
+        ],
+        "correct": 0,
+        "explanation": "The official Node images include a node user; switching to it avoids running as root."
+       },
+       {
+        "id": "tag",
+        "kind": "fill_missing",
+        "prompt": "Build the image from this folder and tag it my-api:1.0.",
+        "language": "bash",
+        "code": "docker build ___ my-api:1.0 .",
+        "answer": "-t",
+        "solution": "docker build -t my-api:1.0 .",
+        "explanation": ""
+       },
+       {
+        "id": "omit",
+        "kind": "fill_missing",
+        "prompt": "Install only production dependencies from the lockfile.",
+        "language": "dockerfile",
+        "code": "FROM node:20-alpine\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci ___\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "answer": "--omit=dev",
+        "solution": "FROM node:20-alpine\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+        "explanation": ""
+       },
+       {
+        "id": "compose-build",
+        "kind": "fill_missing",
+        "prompt": "Make Compose build the web service from the Dockerfile in the current folder.",
+        "language": "yaml",
+        "code": "services:\n  web:\n    ___: .\n    ports:\n      - \"3000:3000\"",
+        "answer": "build",
+        "solution": "services:\n  web:\n    build: .\n    ports:\n      - \"3000:3000\"",
+        "explanation": ""
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Why listen on 0.0.0.0 in a container?",
+        "back": "So connections arriving through the published port on the container's interface are accepted."
+       },
+       {
+        "front": "Tag an image when building?",
+        "back": "docker build -t name:tag ."
+       },
+       {
+        "front": "Production install from the lockfile?",
+        "back": "npm ci --omit=dev"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

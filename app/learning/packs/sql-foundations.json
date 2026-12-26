@@ -1,0 +1,993 @@
+{
+ "id": "sql-foundations",
+ "version": "1.0.0",
+ "title": "SQL Foundations",
+ "summary": "Query, summarise, join and change relational data with standard SQL. Every exercise runs on SQLite, with notes where PostgreSQL behaves differently.",
+ "technology": "sql",
+ "technology_name": "SQL",
+ "category": "databases",
+ "level": "beginner",
+ "objective": "Write correct SELECT queries with filters, sorting and NULL handling, summarise data with aggregates, GROUP BY and joins, and change data safely with INSERT, UPDATE, DELETE and transactions. Exercises run on SQLite; dialect differences with PostgreSQL are pointed out.",
+ "language": "sql",
+ "prerequisites": [
+  "Comfort with tables of rows and columns (like a spreadsheet)",
+  "No programming experience required"
+ ],
+ "sources": [
+  {
+   "title": "SQLite: SQL as understood by SQLite",
+   "url": "https://www.sqlite.org/lang.html"
+  },
+  {
+   "title": "PostgreSQL tutorial: The SQL language",
+   "url": "https://www.postgresql.org/docs/current/tutorial-sql.html"
+  },
+  {
+   "title": "PostgreSQL: Queries",
+   "url": "https://www.postgresql.org/docs/current/queries.html"
+  }
+ ],
+ "modules": [
+  {
+   "key": "querying",
+   "title": "Querying data",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "sql.querying.select-where",
+     "title": "SELECT and WHERE",
+     "summary": "Read columns from a table and keep only the rows that match a condition.",
+     "content": {
+      "explanation": "SQL describes WHAT data you want, not how to fetch it. `SELECT name, price FROM products` returns the name and price columns of every row; `SELECT *` returns every column (handy for exploring, but name the columns in real code). The exercises in this course run on SQLite, and every one creates its own small table first with CREATE TABLE and INSERT.\n\nWHERE keeps only the rows for which a condition is true. Combine conditions with AND, OR and NOT, and compare with =, <> (or !=), <, <=, >, >=. Handy shortcuts: `price BETWEEN 10 AND 50` (inclusive) and `category IN ('hardware', 'software')`.\n\nAND binds tighter than OR, so `a AND b OR c` means `(a AND b) OR c`: add parentheses whenever you mix them. String literals use single quotes ('hardware'). Double quotes are for identifiers (table and column names) in standard SQL and PostgreSQL; SQLite tolerates \"text\" as a string only for backward compatibility, so do not rely on it. Keywords are case-insensitive; writing them in capitals is a common convention.",
+      "syntax": "SELECT column1, column2\nFROM table_name\nWHERE condition1 AND (condition2 OR condition3);",
+      "example": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name, price FROM products WHERE category = 'hardware' AND stock > 0;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "A filtered product list",
+       "steps": [
+        {
+         "line": 1,
+         "note": "create a small products table"
+        },
+        {
+         "line": 2,
+         "note": "insert five rows (id is filled in automatically)"
+        },
+        {
+         "line": 8,
+         "note": "keep hardware rows that are in stock, and return only name and price: Keyboard and USB cable"
+        }
+       ]
+      },
+      "mistakes": [
+       "Mixing AND and OR without parentheses",
+       "Quoting strings with double quotes (identifiers in standard SQL)",
+       "Using = to compare with NULL (see the NULL lesson)",
+       "Using SELECT * in application code and breaking when columns change"
+      ],
+      "memory": "Read a query in the order the database thinks: FROM (which shelf) -> WHERE (which items) -> SELECT (which labels to read out). 'Single quotes for strings, double quotes for names.'",
+      "docs": [
+       {
+        "title": "SQLite: SELECT",
+        "url": "https://www.sqlite.org/lang_select.html"
+       },
+       {
+        "title": "SQLite: SQL expressions",
+        "url": "https://www.sqlite.org/lang_expr.html"
+       },
+       {
+        "title": "PostgreSQL tutorial: Querying a table",
+        "url": "https://www.postgresql.org/docs/current/tutorial-select.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-between",
+        "kind": "predict_output",
+        "prompt": "A shop filters its catalogue. What does this print (one row per line, columns joined by |)?",
+        "language": "sql",
+        "code": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name FROM products WHERE price BETWEEN 10 AND 50 OR category = 'software' ORDER BY id;",
+        "answer": "Keyboard\nMouse\nIDE license\nBackup plan"
+       },
+       {
+        "id": "fill-where",
+        "kind": "fill_missing",
+        "prompt": "Complete the query that lists products that are out of stock.",
+        "language": "sql",
+        "code": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name FROM products ___ stock = 0 ORDER BY id;",
+        "answer": "WHERE",
+        "solution": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name FROM products WHERE stock = 0 ORDER BY id;"
+       },
+       {
+        "id": "fix-precedence",
+        "kind": "fix_bug",
+        "prompt": "The purchasing team wants HARDWARE items that are cheap (under 20) or out of stock. The query also returns a software product. Fix it.",
+        "language": "sql",
+        "code": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name FROM products WHERE category = 'hardware' AND price < 20 OR stock = 0 ORDER BY id;",
+        "solution": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name FROM products WHERE category = 'hardware' AND (price < 20 OR stock = 0) ORDER BY id;",
+        "answer": "Mouse\nUSB cable",
+        "explanation": "AND binds tighter than OR; parentheses group the two alternatives."
+       },
+       {
+        "id": "write-software",
+        "kind": "write_from_memory",
+        "prompt": "From memory: using the products table above, list the name and price of software products that cost more than 50.",
+        "language": "sql",
+        "solution": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, stock INTEGER);\nINSERT INTO products (name, category, price, stock) VALUES\n  ('Keyboard', 'hardware', 49.99, 12),\n  ('Mouse', 'hardware', 19.5, 0),\n  ('IDE license', 'software', 89.0, 100),\n  ('USB cable', 'hardware', 5.25, 40),\n  ('Backup plan', 'software', 9.0, 0);\nSELECT name, price FROM products WHERE category = 'software' AND price > 50;",
+        "answer": "IDE license|89.0"
+       },
+       {
+        "id": "check-quotes",
+        "kind": "concept_check",
+        "prompt": "Which quotes mark a string literal in standard SQL (and PostgreSQL)?",
+        "language": "none",
+        "options": [
+         "Single quotes: 'hardware'",
+         "Double quotes: \"hardware\"",
+         "Backticks: `hardware`"
+        ],
+        "correct": 0,
+        "explanation": "Single quotes are string literals; double quotes delimit identifiers. Backticks are a MySQL extension (SQLite accepts them for compatibility)."
+       },
+       {
+        "id": "compare-python",
+        "kind": "concept_compare",
+        "prompt": "What does the SQL query do that the Python version does by hand?",
+        "language": "sql",
+        "code": "SELECT name FROM products WHERE stock > 0;",
+        "compare_language": "python",
+        "compare_code": "products = [{\"name\": \"Keyboard\", \"stock\": 12}, {\"name\": \"Mouse\", \"stock\": 0}]\nprint([p[\"name\"] for p in products if p[\"stock\"] > 0])",
+        "options": [
+         "It filters rows (WHERE) and picks a column (SELECT), letting the database decide how",
+         "It sorts the rows by name",
+         "Nothing: SQL cannot filter"
+        ],
+        "correct": 0,
+        "explanation": "WHERE is the `if` of the comprehension and the SELECT list is the expression; SQL states the result and the engine plans the loop."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which clause filters rows?",
+        "back": "WHERE"
+       },
+       {
+        "front": "What does `a AND b OR c` mean?",
+        "back": "(a AND b) OR c, because AND binds tighter"
+       },
+       {
+        "front": "Is BETWEEN inclusive?",
+        "back": "Yes, both ends are included"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "sql.querying.order-limit",
+     "title": "ORDER BY and LIMIT",
+     "summary": "Sort results and return only the first rows, for leaderboards and pagination.",
+     "content": {
+      "explanation": "Without ORDER BY a database may return rows in any order, and that order can change between runs or versions. Whenever order matters, say so: `ORDER BY points DESC` sorts from high to low; ASC (the default) sorts from low to high.\n\nYou can sort by several keys: `ORDER BY team, points DESC` sorts by team first and, within each team, by points descending. Ties beyond the last key come back in an unspecified order, so add a unique column (such as an id or name) as a tie-breaker when you need a stable result.\n\nLIMIT n returns only the first n rows of the sorted result, and OFFSET m skips m rows first: page p with size n is `LIMIT n OFFSET (p - 1) * n`. SQLite and PostgreSQL both support LIMIT/OFFSET; PostgreSQL also accepts the standard `FETCH FIRST n ROWS ONLY`, which SQLite does not.",
+      "syntax": "SELECT ... FROM ...\nORDER BY col1 DESC, col2 ASC\nLIMIT n OFFSET m;",
+      "example": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT player, points FROM scores ORDER BY points DESC, player LIMIT 3;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "A top-3 leaderboard",
+       "steps": [
+        {
+         "line": 2,
+         "note": "five players with their points"
+        },
+        {
+         "line": 5,
+         "note": "sort by points high to low, ties by name, and keep three rows: bo 57, cy 57, ana 42"
+        }
+       ]
+      },
+      "mistakes": [
+       "Relying on the 'natural' row order without ORDER BY",
+       "Forgetting DESC for a 'top N' query",
+       "Computing OFFSET as page * size instead of (page - 1) * size",
+       "Paginating without a unique tie-breaker, so rows repeat or go missing between pages"
+      ],
+      "memory": "'Sort, then slice': ORDER BY lines everyone up, LIMIT lets the first n through the door, and OFFSET tells the bouncer how many to skip.",
+      "docs": [
+       {
+        "title": "SQLite: SELECT (ORDER BY and LIMIT)",
+        "url": "https://www.sqlite.org/lang_select.html"
+       },
+       {
+        "title": "PostgreSQL: LIMIT and OFFSET",
+        "url": "https://www.postgresql.org/docs/current/queries-limit.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-two-keys",
+        "kind": "predict_output",
+        "prompt": "A tournament lists players by team and then by points. What does it print?",
+        "language": "sql",
+        "code": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT team, player FROM scores ORDER BY team, points DESC;",
+        "answer": "blue|bo\nblue|dee\nred|cy\nred|ana\nred|eli"
+       },
+       {
+        "id": "fill-desc",
+        "kind": "fill_missing",
+        "prompt": "Complete the top-2 leaderboard (highest points first, ties by name).",
+        "language": "sql",
+        "code": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT player FROM scores ORDER BY points ___, player LIMIT 2;",
+        "answer": "DESC",
+        "solution": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT player FROM scores ORDER BY points DESC, player LIMIT 2;"
+       },
+       {
+        "id": "fix-page",
+        "kind": "fix_bug",
+        "prompt": "An admin page shows 2 players per page sorted by name. Page 2 should show `cy` and `dee`, but it repeats a player from page 1. Fix the OFFSET.",
+        "language": "sql",
+        "code": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT player FROM scores ORDER BY player LIMIT 2 OFFSET 1;",
+        "solution": "CREATE TABLE scores (player TEXT, team TEXT, points INTEGER);\nINSERT INTO scores VALUES\n  ('ana', 'red', 42), ('bo', 'blue', 57), ('cy', 'red', 57),\n  ('dee', 'blue', 12), ('eli', 'red', 30);\nSELECT player FROM scores ORDER BY player LIMIT 2 OFFSET 2;",
+        "answer": "cy\ndee",
+        "explanation": "Page p of size n skips (p - 1) * n rows: page 2 skips 2."
+       },
+       {
+        "id": "write-recent",
+        "kind": "write_from_memory",
+        "prompt": "From memory: an orders table has id, customer and created_at (ISO dates such as '2026-03-01'). Create it with four orders and select the customer of the two most recent orders, newest first.",
+        "language": "sql",
+        "solution": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, created_at TEXT);\nINSERT INTO orders (customer, created_at) VALUES\n  ('ana', '2026-03-01'), ('bo', '2026-03-04'), ('cy', '2026-02-20'), ('dee', '2026-03-03');\nSELECT customer FROM orders ORDER BY created_at DESC LIMIT 2;",
+        "answer": "bo\ndee"
+       },
+       {
+        "id": "check-order",
+        "kind": "concept_check",
+        "prompt": "A query has no ORDER BY. In what order do the rows come back?",
+        "language": "none",
+        "options": [
+         "Unspecified: the database may return them in any order",
+         "Always in insertion order",
+         "Always sorted by the primary key"
+        ],
+        "correct": 0,
+        "explanation": "Only ORDER BY guarantees an order. ISO-8601 date strings sort correctly as text, which is why created_at DESC works above."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Default sort direction?",
+        "back": "ASC (ascending)"
+       },
+       {
+        "front": "OFFSET for page p of size n?",
+        "back": "(p - 1) * n"
+       },
+       {
+        "front": "Is row order guaranteed without ORDER BY?",
+        "back": "No"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "sql.querying.null-values",
+     "title": "Working with NULL",
+     "summary": "Handle missing values with IS NULL, IS NOT NULL and COALESCE.",
+     "content": {
+      "explanation": "NULL means 'unknown' or 'missing', not zero and not an empty string. Any comparison with NULL, even `NULL = NULL`, gives NULL (unknown) rather than true, and WHERE only keeps rows where the condition is TRUE. That is why `WHERE phone = NULL` never matches anything.\n\nTest for missing values with `IS NULL` and `IS NOT NULL`. Arithmetic and string concatenation with NULL also produce NULL (1 + NULL is NULL). COALESCE(a, b, ...) returns its first non-NULL argument and is the usual way to show a default: `COALESCE(phone, 'no phone')`.\n\nDialect note: when sorting, SQLite puts NULLs first in ascending order while PostgreSQL puts them last; both accept `NULLS FIRST` / `NULLS LAST` (SQLite since 3.30). In this course's output a NULL column is shown as an empty value.",
+      "syntax": "WHERE col IS NULL\nWHERE col IS NOT NULL\nSELECT COALESCE(col, 'default') FROM t;",
+      "example": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT);\nINSERT INTO customers (name, phone) VALUES ('Ana', '555-0101'), ('Bo', NULL), ('Cy', NULL);\nSELECT name FROM customers WHERE phone IS NULL ORDER BY name;\nSELECT name, COALESCE(phone, 'no phone') FROM customers ORDER BY name;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "Customers without a phone",
+       "steps": [
+        {
+         "line": 2,
+         "note": "Bo and Cy have no phone number (NULL)"
+        },
+        {
+         "line": 3,
+         "note": "IS NULL finds them: Bo, Cy"
+        },
+        {
+         "line": 4,
+         "note": "COALESCE shows a default instead of an empty value"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing = NULL or <> NULL instead of IS NULL / IS NOT NULL",
+       "Treating NULL as 0 or '' in calculations",
+       "Forgetting that NOT IN with a NULL in the list matches nothing"
+      ],
+      "memory": "NULL is a sealed envelope: you cannot say it equals anything, not even another sealed envelope. You can only ask 'IS it sealed?' (IS NULL), or open it with a fallback (COALESCE).",
+      "docs": [
+       {
+        "title": "SQLite: NULL handling",
+        "url": "https://www.sqlite.org/nulls.html"
+       },
+       {
+        "title": "SQLite: core functions (coalesce)",
+        "url": "https://www.sqlite.org/lang_corefunc.html"
+       },
+       {
+        "title": "PostgreSQL: comparison operators (IS NULL)",
+        "url": "https://www.postgresql.org/docs/current/functions-comparison.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-null",
+        "kind": "predict_output",
+        "prompt": "What does this print? (A NULL shows as an empty value; SQLite prints true as 1.)",
+        "language": "sql",
+        "code": "SELECT NULL = NULL, NULL IS NULL, 1 + NULL, COALESCE(NULL, 0);",
+        "answer": "|1||0"
+       },
+       {
+        "id": "fill-not-null",
+        "kind": "fill_missing",
+        "prompt": "Complete the query that lists customers who DO have a phone number.",
+        "language": "sql",
+        "code": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT);\nINSERT INTO customers (name, phone) VALUES ('Ana', '555-0101'), ('Bo', NULL), ('Cy', NULL);\nSELECT name FROM customers WHERE phone IS ___ NULL;",
+        "answer": "NOT",
+        "solution": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT);\nINSERT INTO customers (name, phone) VALUES ('Ana', '555-0101'), ('Bo', NULL), ('Cy', NULL);\nSELECT name FROM customers WHERE phone IS NOT NULL;"
+       },
+       {
+        "id": "fix-unshipped",
+        "kind": "fix_bug",
+        "prompt": "The warehouse dashboard should list orders that have not shipped yet (#2 and #3), but the query returns nothing. Fix it.",
+        "language": "sql",
+        "code": "CREATE TABLE orders (id INTEGER PRIMARY KEY, shipped_at TEXT);\nINSERT INTO orders (shipped_at) VALUES ('2026-03-01'), (NULL), (NULL);\nSELECT id FROM orders WHERE shipped_at = NULL ORDER BY id;",
+        "solution": "CREATE TABLE orders (id INTEGER PRIMARY KEY, shipped_at TEXT);\nINSERT INTO orders (shipped_at) VALUES ('2026-03-01'), (NULL), (NULL);\nSELECT id FROM orders WHERE shipped_at IS NULL ORDER BY id;",
+        "answer": "2\n3",
+        "explanation": "= NULL is never true; use IS NULL."
+       },
+       {
+        "id": "write-display-name",
+        "kind": "write_from_memory",
+        "prompt": "From memory: create users(id, name, nickname) with ('Ana', 'annie') and ('Bo', NULL), then select one display name per user: the nickname, or the name when there is no nickname, ordered by id.",
+        "language": "sql",
+        "solution": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nickname TEXT);\nINSERT INTO users (name, nickname) VALUES ('Ana', 'annie'), ('Bo', NULL);\nSELECT COALESCE(nickname, name) FROM users ORDER BY id;",
+        "answer": "annie\nBo"
+       },
+       {
+        "id": "check-eq-null",
+        "kind": "concept_check",
+        "prompt": "Why does `WHERE phone = NULL` return no rows?",
+        "language": "none",
+        "options": [
+         "Comparing with NULL gives NULL (unknown), and WHERE keeps only TRUE rows",
+         "Because NULL is stored as the string 'NULL'",
+         "It is a syntax error in every database"
+        ],
+        "correct": 0,
+        "explanation": "Three-valued logic: true, false and unknown. Use IS NULL."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you find missing values?",
+        "back": "WHERE col IS NULL"
+       },
+       {
+        "front": "What is 1 + NULL?",
+        "back": "NULL"
+       },
+       {
+        "front": "COALESCE(a, b)?",
+        "back": "The first argument that is not NULL"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "aggregation",
+   "title": "Aggregation and joins",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "sql.aggregation.aggregate-functions",
+     "title": "Aggregate functions",
+     "summary": "Summarise many rows into one with COUNT, SUM, AVG, MIN and MAX.",
+     "content": {
+      "explanation": "Aggregate functions turn many rows into a single value: COUNT counts, SUM adds, AVG averages, MIN and MAX find extremes. Without GROUP BY, the whole (filtered) table becomes one group, so `SELECT SUM(amount) FROM orders` returns one row.\n\nCOUNT(*) counts rows; COUNT(column) counts only rows where that column is NOT NULL; COUNT(DISTINCT column) counts different values. SUM, AVG, MIN and MAX also ignore NULLs. WHERE runs before aggregation, so `SELECT COUNT(*) FROM orders WHERE amount > 100` counts only the big orders.\n\nWatch out for integer division: in SQLite and PostgreSQL, dividing two integers gives an integer (17 / 4 is 4). AVG returns a floating-point value, or multiply by 1.0 first. In SQLite AVG of integers prints as a real number such as 110.0.",
+      "syntax": "SELECT COUNT(*), COUNT(col), COUNT(DISTINCT col),\n       SUM(col), AVG(col), MIN(col), MAX(col)\nFROM t WHERE ...;",
+      "example": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders (customer, amount, coupon) VALUES\n  ('ana', 120, 'WELCOME'), ('bo', 80, NULL), ('ana', 40, NULL), ('cy', 200, 'VIP');\nSELECT COUNT(*), COUNT(coupon), SUM(amount), MIN(amount), MAX(amount) FROM orders;\nSELECT AVG(amount) FROM orders;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "Sales totals",
+       "steps": [
+        {
+         "line": 2,
+         "note": "four orders; two used a coupon"
+        },
+        {
+         "line": 4,
+         "note": "4 rows, 2 coupons (NULLs not counted), total 440, smallest 40, largest 200"
+        },
+        {
+         "line": 5,
+         "note": "AVG returns a real number: 110.0"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting COUNT(column) to count rows where the column is NULL",
+       "Dividing two integers and losing the fraction",
+       "Mixing an aggregate and a plain column without GROUP BY"
+      ],
+      "memory": "'Many in, one out': an aggregate is a funnel. COUNT(*) counts the drops, COUNT(col) only the coloured ones (non-NULL).",
+      "docs": [
+       {
+        "title": "SQLite: aggregate functions",
+        "url": "https://www.sqlite.org/lang_aggfunc.html"
+       },
+       {
+        "title": "PostgreSQL: aggregate functions",
+        "url": "https://www.postgresql.org/docs/current/functions-aggregate.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-distinct",
+        "kind": "predict_output",
+        "prompt": "Marketing asks how many different customers placed orders of 80 or more, and their average rounded to 2 decimals. What does this print?",
+        "language": "sql",
+        "code": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders (customer, amount, coupon) VALUES\n  ('ana', 120, 'WELCOME'), ('bo', 80, NULL), ('ana', 40, NULL), ('cy', 200, 'VIP');\nSELECT COUNT(DISTINCT customer), ROUND(AVG(amount), 2) FROM orders WHERE amount >= 80;",
+        "answer": "3|133.33"
+       },
+       {
+        "id": "fill-sum",
+        "kind": "fill_missing",
+        "prompt": "Complete the query for total revenue.",
+        "language": "sql",
+        "code": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders (customer, amount, coupon) VALUES\n  ('ana', 120, 'WELCOME'), ('bo', 80, NULL), ('ana', 40, NULL), ('cy', 200, 'VIP');\nSELECT ___(amount) FROM orders;",
+        "answer": "SUM",
+        "solution": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders (customer, amount, coupon) VALUES\n  ('ana', 120, 'WELCOME'), ('bo', 80, NULL), ('ana', 40, NULL), ('cy', 200, 'VIP');\nSELECT SUM(amount) FROM orders;"
+       },
+       {
+        "id": "fix-int-division",
+        "kind": "fix_bug",
+        "prompt": "A review widget shows the average rating. Ratings are 4, 5, 5 and 3, so it should show 4.25, but it shows 4. Fix the query.",
+        "language": "sql",
+        "code": "CREATE TABLE reviews (id INTEGER PRIMARY KEY, stars INTEGER);\nINSERT INTO reviews (stars) VALUES (4), (5), (5), (3);\nSELECT SUM(stars) / COUNT(*) FROM reviews;",
+        "solution": "CREATE TABLE reviews (id INTEGER PRIMARY KEY, stars INTEGER);\nINSERT INTO reviews (stars) VALUES (4), (5), (5), (3);\nSELECT AVG(stars) FROM reviews;",
+        "answer": "4.25",
+        "explanation": "Integer / integer is integer division; AVG returns a real number."
+       },
+       {
+        "id": "write-coupons",
+        "kind": "write_from_memory",
+        "prompt": "From memory: using the orders table above, return in one row the number of orders that used a coupon and the total amount of all orders.",
+        "language": "sql",
+        "solution": "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders (customer, amount, coupon) VALUES\n  ('ana', 120, 'WELCOME'), ('bo', 80, NULL), ('ana', 40, NULL), ('cy', 200, 'VIP');\nSELECT COUNT(coupon), SUM(amount) FROM orders;",
+        "answer": "2|440"
+       },
+       {
+        "id": "check-count",
+        "kind": "concept_check",
+        "prompt": "What is the difference between COUNT(*) and COUNT(coupon)?",
+        "language": "none",
+        "options": [
+         "COUNT(*) counts all rows; COUNT(coupon) skips rows where coupon is NULL",
+         "They always return the same number",
+         "COUNT(coupon) counts distinct coupons"
+        ],
+        "correct": 0,
+        "explanation": "Aggregates over a column ignore NULLs; COUNT(*) counts rows."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "COUNT(*) vs COUNT(col)?",
+        "back": "All rows vs rows where col is not NULL"
+       },
+       {
+        "front": "What is 17 / 4 in SQLite?",
+        "back": "4 (integer division)"
+       },
+       {
+        "front": "Do SUM and AVG include NULLs?",
+        "back": "No, they ignore them"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "sql.aggregation.group-by-having",
+     "title": "GROUP BY and HAVING",
+     "summary": "Aggregate per group and filter groups with HAVING.",
+     "content": {
+      "explanation": "GROUP BY splits rows into groups that share the same value(s), and each aggregate is then computed once per group: `SELECT category, SUM(amount) FROM sales GROUP BY category` returns one row per category with its total.\n\nThe order of evaluation matters: FROM, then WHERE (filters ROWS), then GROUP BY, then HAVING (filters GROUPS using aggregates), then SELECT, then ORDER BY and LIMIT. So `WHERE SUM(amount) > 50` is an error; write `HAVING SUM(amount) > 50`.\n\nEvery column in SELECT should either be in GROUP BY or inside an aggregate. PostgreSQL enforces this and rejects the query; SQLite allows a 'bare' column and picks a value from some row of the group, which is rarely what you want. Write portable queries and follow the rule.",
+      "syntax": "SELECT key, COUNT(*), SUM(x)\nFROM t\nWHERE row_condition\nGROUP BY key\nHAVING group_condition\nORDER BY key;",
+      "example": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT category, COUNT(*), SUM(amount) FROM sales GROUP BY category HAVING SUM(amount) > 50 ORDER BY category;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "Revenue per category",
+       "steps": [
+        {
+         "line": 2,
+         "note": "six sales across three categories"
+        },
+        {
+         "line": 5,
+         "note": "one row per category; HAVING drops music (10): books|3|105 and games|2|105"
+        }
+       ]
+      },
+      "mistakes": [
+       "Filtering on an aggregate in WHERE instead of HAVING",
+       "Selecting a column that is neither grouped nor aggregated",
+       "Using HAVING for plain row filters that belong in WHERE (slower and less clear)"
+      ],
+      "memory": "'WHERE picks the people, GROUP BY puts them into teams, HAVING picks the teams.' Mnemonic for the order: From Where Groups Have Selected Orders.",
+      "docs": [
+       {
+        "title": "SQLite: SELECT (GROUP BY and HAVING)",
+        "url": "https://www.sqlite.org/lang_select.html"
+       },
+       {
+        "title": "PostgreSQL tutorial: Aggregate functions",
+        "url": "https://www.postgresql.org/docs/current/tutorial-agg.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-per-day",
+        "kind": "predict_output",
+        "prompt": "A sales report counts orders and revenue per day. What does it print?",
+        "language": "sql",
+        "code": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT day, COUNT(*), SUM(amount) FROM sales GROUP BY day ORDER BY day;",
+        "answer": "2026-03-01|2|90\n2026-03-02|3|80\n2026-03-03|1|50"
+       },
+       {
+        "id": "fill-having",
+        "kind": "fill_missing",
+        "prompt": "Complete the query that keeps only categories with at least two sales.",
+        "language": "sql",
+        "code": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT category FROM sales GROUP BY category ___ COUNT(*) >= 2 ORDER BY category;",
+        "answer": "HAVING",
+        "solution": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT category FROM sales GROUP BY category HAVING COUNT(*) >= 2 ORDER BY category;"
+       },
+       {
+        "id": "fix-where-aggregate",
+        "kind": "fix_bug",
+        "prompt": "Finance wants the days whose revenue exceeded 85. The query fails with 'misuse of aggregate'. Fix it.",
+        "language": "sql",
+        "code": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT day, SUM(amount) FROM sales WHERE SUM(amount) > 85 GROUP BY day ORDER BY day;",
+        "solution": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT day, SUM(amount) FROM sales GROUP BY day HAVING SUM(amount) > 85 ORDER BY day;",
+        "answer": "2026-03-01|90",
+        "explanation": "Aggregates are computed after WHERE; filter groups with HAVING."
+       },
+       {
+        "id": "write-max-category",
+        "kind": "write_from_memory",
+        "prompt": "From memory: using the sales table above, return each category with its largest single sale, only for sales on or after 2026-03-02, ordered by category.",
+        "language": "sql",
+        "solution": "CREATE TABLE sales (id INTEGER PRIMARY KEY, day TEXT, category TEXT, amount INTEGER);\nINSERT INTO sales (day, category, amount) VALUES\n  ('2026-03-01', 'books', 30), ('2026-03-01', 'games', 60), ('2026-03-02', 'books', 25),\n  ('2026-03-02', 'music', 10), ('2026-03-02', 'games', 45), ('2026-03-03', 'books', 50);\nSELECT category, MAX(amount) FROM sales WHERE day >= '2026-03-02' GROUP BY category ORDER BY category;",
+        "answer": "books|50\ngames|45\nmusic|10"
+       },
+       {
+        "id": "check-where-having",
+        "kind": "concept_check",
+        "prompt": "Which clause filters GROUPS by an aggregate such as SUM(amount) > 100?",
+        "language": "none",
+        "options": [
+         "HAVING",
+         "WHERE",
+         "ORDER BY"
+        ],
+        "correct": 0,
+        "explanation": "WHERE filters rows before grouping; HAVING filters the groups after aggregation."
+       },
+       {
+        "id": "compare-python",
+        "kind": "concept_compare",
+        "prompt": "Which Python code does the same as the GROUP BY query?",
+        "language": "sql",
+        "code": "SELECT category, SUM(amount) FROM sales GROUP BY category;",
+        "compare_language": "python",
+        "compare_code": "totals = {}\nfor s in sales:\n    totals[s[\"category\"]] = totals.get(s[\"category\"], 0) + s[\"amount\"]",
+        "options": [
+         "The dictionary loop: one key per category, adding amounts",
+         "A sort of the list by category",
+         "A list comprehension that filters rows"
+        ],
+        "correct": 0,
+        "explanation": "GROUP BY builds one bucket per key and the aggregate is the running total for each bucket."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "WHERE vs HAVING?",
+        "back": "WHERE filters rows before grouping; HAVING filters groups after"
+       },
+       {
+        "front": "Logical clause order?",
+        "back": "FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY, LIMIT"
+       },
+       {
+        "front": "Can you select a non-grouped, non-aggregated column?",
+        "back": "Not in standard SQL / PostgreSQL; SQLite allows it but the value is arbitrary"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "sql.aggregation.joins",
+     "title": "Joining tables",
+     "summary": "Combine related tables with INNER JOIN and LEFT JOIN.",
+     "content": {
+      "explanation": "Relational data is split into tables that point at each other: each order stores a customer_id that refers to customers.id (a foreign key). A JOIN puts matching rows side by side: `FROM orders o JOIN customers c ON c.id = o.customer_id`. The short names o and c are table aliases.\n\nINNER JOIN (plain JOIN) keeps only pairs that match, so a customer without orders disappears. LEFT JOIN keeps every row of the left table and fills the right side with NULL when nothing matches, which is what you need for 'all customers, with their orders if any'.\n\nJoins combine naturally with GROUP BY: `COUNT(o.id)` after a LEFT JOIN counts 0 for customers without orders, because COUNT(column) skips the NULLs. Always write the ON condition; forgetting it produces every combination of rows (a cross join).",
+      "syntax": "SELECT c.name, o.total\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id;",
+      "example": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT o.id, c.name, o.total FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id;\nSELECT c.name, o.total FROM customers c LEFT JOIN orders o ON o.customer_id = c.id ORDER BY c.id, o.id;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "Customers and their orders",
+       "steps": [
+        {
+         "line": 2,
+         "note": "each order points at a customer through customer_id"
+        },
+        {
+         "line": 5,
+         "note": "INNER JOIN: only orders with their customer names (3 rows)"
+        },
+        {
+         "line": 6,
+         "note": "LEFT JOIN: every customer; Cy has no orders, so total is NULL"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using INNER JOIN when rows without a match must stay in the result",
+       "COUNT(*) after a LEFT JOIN, which counts 1 for customers with no orders",
+       "Forgetting the ON condition and multiplying rows",
+       "Ambiguous column names: prefix them with the table alias"
+      ],
+      "memory": "INNER = the overlap of two circles; LEFT = the whole left circle, with blanks (NULL) where the right circle has nothing to offer.",
+      "docs": [
+       {
+        "title": "SQLite: SELECT (join operators)",
+        "url": "https://www.sqlite.org/lang_select.html"
+       },
+       {
+        "title": "PostgreSQL tutorial: Joins between tables",
+        "url": "https://www.postgresql.org/docs/current/tutorial-join.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-left-count",
+        "kind": "predict_output",
+        "prompt": "A CRM shows each customer with their number of orders. What does it print?",
+        "language": "sql",
+        "code": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT c.name, COUNT(o.id) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.id;",
+        "answer": "Ana|2\nBo|1\nCy|0"
+       },
+       {
+        "id": "fill-on",
+        "kind": "fill_missing",
+        "prompt": "Complete the join condition.",
+        "language": "sql",
+        "code": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT c.name, o.total FROM orders o JOIN customers c ___ c.id = o.customer_id ORDER BY o.id;",
+        "answer": "ON",
+        "solution": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT c.name, o.total FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id;"
+       },
+       {
+        "id": "fix-missing-customer",
+        "kind": "fix_bug",
+        "prompt": "The account manager's report must list EVERY customer with their total spend (0 when they have no orders), but Cy is missing. Fix it.",
+        "language": "sql",
+        "code": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT c.name, COALESCE(SUM(o.total), 0) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.id;",
+        "solution": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT c.name, COALESCE(SUM(o.total), 0) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.id;",
+        "answer": "Ana|70\nBo|35\nCy|0",
+        "explanation": "An inner join drops customers without orders; LEFT JOIN keeps them."
+       },
+       {
+        "id": "write-order-names",
+        "kind": "write_from_memory",
+        "prompt": "From memory: using the customers and orders tables above, list each order id with its customer's name, ordered by order id.",
+        "language": "sql",
+        "solution": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total INTEGER);\nINSERT INTO customers (name) VALUES ('Ana'), ('Bo'), ('Cy');\nINSERT INTO orders (customer_id, total) VALUES (1, 50), (1, 20), (2, 35);\nSELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id;",
+        "answer": "1|Ana\n2|Ana\n3|Bo"
+       },
+       {
+        "id": "check-left",
+        "kind": "concept_check",
+        "prompt": "You need all customers, including those who never ordered. Which join?",
+        "language": "none",
+        "options": [
+         "LEFT JOIN from customers to orders",
+         "INNER JOIN",
+         "No join: select from orders only"
+        ],
+        "correct": 0,
+        "explanation": "LEFT JOIN keeps every row of the left table and fills missing matches with NULL."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "INNER vs LEFT JOIN?",
+        "back": "INNER keeps matches only; LEFT keeps every left row, NULLs when unmatched"
+       },
+       {
+        "front": "What links two tables?",
+        "back": "A foreign key column, e.g. orders.customer_id -> customers.id"
+       },
+       {
+        "front": "Count orders per customer including zero?",
+        "back": "LEFT JOIN and COUNT(o.id)"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "changing-data",
+   "title": "Changing data",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "sql.changing-data.insert-update-delete",
+     "title": "INSERT, UPDATE and DELETE",
+     "summary": "Add, change and remove rows safely, always with the right WHERE.",
+     "content": {
+      "explanation": "INSERT adds rows: `INSERT INTO tasks (title, done) VALUES ('write tests', 0)`. List the columns explicitly so the statement keeps working when the table changes; one INSERT can add several rows separated by commas. An INTEGER PRIMARY KEY column you leave out is filled in automatically.\n\nUPDATE changes existing rows: `UPDATE tasks SET done = 1 WHERE id = 2`. DELETE removes rows: `DELETE FROM tasks WHERE done = 1`. Both apply to EVERY row that matches the WHERE clause, and to every row in the table when there is no WHERE at all, a classic production incident.\n\nA safe habit: run the WHERE as a SELECT first to see which rows will change. Both SQLite (3.35+) and PostgreSQL support `RETURNING` to get the changed rows back from an INSERT, UPDATE or DELETE.",
+      "syntax": "INSERT INTO t (col1, col2) VALUES (v1, v2), (v3, v4);\nUPDATE t SET col1 = expr WHERE condition;\nDELETE FROM t WHERE condition;",
+      "example": "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0);\nINSERT INTO tasks (title) VALUES ('write tests'), ('fix login bug'), ('update docs');\nUPDATE tasks SET done = 1 WHERE id = 2;\nDELETE FROM tasks WHERE done = 1;\nSELECT id, title, done FROM tasks ORDER BY id;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "A task list's life",
+       "steps": [
+        {
+         "line": 1,
+         "note": "done defaults to 0 when it is not given"
+        },
+        {
+         "line": 2,
+         "note": "insert three tasks; ids 1, 2 and 3 are assigned"
+        },
+        {
+         "line": 3,
+         "note": "mark only task 2 as done"
+        },
+        {
+         "line": 4,
+         "note": "delete the finished tasks"
+        },
+        {
+         "line": 5,
+         "note": "tasks 1 and 3 remain"
+        }
+       ]
+      },
+      "mistakes": [
+       "UPDATE or DELETE without WHERE, changing every row",
+       "INSERT without a column list, which breaks when columns are added",
+       "Not checking which rows match before a destructive statement"
+      ],
+      "memory": "'No WHERE, everywhere.' Before you UPDATE or DELETE, say the WHERE out loud - or run it as a SELECT first.",
+      "docs": [
+       {
+        "title": "SQLite: INSERT",
+        "url": "https://www.sqlite.org/lang_insert.html"
+       },
+       {
+        "title": "SQLite: UPDATE",
+        "url": "https://www.sqlite.org/lang_update.html"
+       },
+       {
+        "title": "SQLite: DELETE",
+        "url": "https://www.sqlite.org/lang_delete.html"
+       },
+       {
+        "title": "PostgreSQL: Data manipulation",
+        "url": "https://www.postgresql.org/docs/current/dml.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-dml",
+        "kind": "predict_output",
+        "prompt": "A stock table goes through a few changes. What does the final SELECT print?",
+        "language": "sql",
+        "code": "CREATE TABLE stock (sku TEXT PRIMARY KEY, qty INTEGER);\nINSERT INTO stock (sku, qty) VALUES ('pen', 10), ('ink', 3), ('pad', 0);\nUPDATE stock SET qty = qty - 2 WHERE sku = 'pen';\nDELETE FROM stock WHERE qty = 0;\nINSERT INTO stock (sku, qty) VALUES ('clip', 50);\nSELECT sku, qty FROM stock ORDER BY sku;",
+        "answer": "clip|50\nink|3\npen|8"
+       },
+       {
+        "id": "fill-set",
+        "kind": "fill_missing",
+        "prompt": "Complete the statement that charges 25 to account 1.",
+        "language": "sql",
+        "code": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER);\nINSERT INTO accounts (balance) VALUES (100), (40);\nUPDATE accounts ___ balance = balance - 25 WHERE id = 1;\nSELECT id, balance FROM accounts ORDER BY id;",
+        "answer": "SET",
+        "solution": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER);\nINSERT INTO accounts (balance) VALUES (100), (40);\nUPDATE accounts SET balance = balance - 25 WHERE id = 1;\nSELECT id, balance FROM accounts ORDER BY id;"
+       },
+       {
+        "id": "fix-missing-where",
+        "kind": "fix_bug",
+        "prompt": "Support upgraded Bo to the 'pro' plan, but every user became pro. Fix the statement so only Bo changes.",
+        "language": "sql",
+        "code": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, plan TEXT);\nINSERT INTO users (name, plan) VALUES ('Ana', 'free'), ('Bo', 'free'), ('Cy', 'team');\nUPDATE users SET plan = 'pro';\nSELECT name, plan FROM users ORDER BY id;",
+        "solution": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, plan TEXT);\nINSERT INTO users (name, plan) VALUES ('Ana', 'free'), ('Bo', 'free'), ('Cy', 'team');\nUPDATE users SET plan = 'pro' WHERE name = 'Bo';\nSELECT name, plan FROM users ORDER BY id;",
+        "answer": "Ana|free\nBo|pro\nCy|team",
+        "explanation": "Without WHERE, UPDATE changes every row."
+       },
+       {
+        "id": "write-tasks",
+        "kind": "write_from_memory",
+        "prompt": "From memory: create tasks(id INTEGER PRIMARY KEY, title TEXT, done INTEGER DEFAULT 0), insert 'deploy' and 'backup', mark 'deploy' done, delete done tasks, and select the remaining titles.",
+        "language": "sql",
+        "solution": "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, done INTEGER DEFAULT 0);\nINSERT INTO tasks (title) VALUES ('deploy'), ('backup');\nUPDATE tasks SET done = 1 WHERE title = 'deploy';\nDELETE FROM tasks WHERE done = 1;\nSELECT title FROM tasks;",
+        "answer": "backup"
+       },
+       {
+        "id": "check-delete-all",
+        "kind": "concept_check",
+        "prompt": "What does `DELETE FROM orders;` do?",
+        "language": "none",
+        "options": [
+         "Deletes every row of orders (the table itself stays)",
+         "Drops the orders table",
+         "Nothing without a WHERE clause"
+        ],
+        "correct": 0,
+        "explanation": "No WHERE means every row matches. DROP TABLE removes the table itself."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does UPDATE without WHERE do?",
+        "back": "Changes every row in the table"
+       },
+       {
+        "front": "Why list columns in INSERT?",
+        "back": "So it keeps working (and stays clear) when the table changes"
+       },
+       {
+        "front": "How do you get changed rows back?",
+        "back": "RETURNING (SQLite 3.35+, PostgreSQL)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "sql.changing-data.transactions",
+     "title": "Transactions",
+     "summary": "Group changes so they all succeed or none do, with BEGIN, COMMIT and ROLLBACK.",
+     "content": {
+      "explanation": "A transaction groups several statements into one all-or-nothing unit. A money transfer is the classic case: debiting one account and crediting another must both happen, or neither. Start with BEGIN, make the changes, then COMMIT to make them permanent, or ROLLBACK to undo everything since BEGIN.\n\nThis is the A in ACID (atomicity). Consistency means constraints such as CHECK (balance >= 0) hold after every transaction; isolation keeps concurrent transactions from seeing each other's half-done work; durability means committed data survives a crash.\n\nWhen a statement inside a transaction fails, for example because it violates a CHECK constraint, your application should ROLLBACK and report the error. In SQLite and PostgreSQL every statement outside an explicit BEGIN runs in its own automatic transaction. SAVEPOINT name / ROLLBACK TO name undo only part of a transaction. The exercises load their data inside BEGIN ... COMMIT too.",
+      "syntax": "BEGIN;\nUPDATE ...;\nUPDATE ...;\nCOMMIT;      -- or ROLLBACK; to undo",
+      "example": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 30 WHERE owner = 'ana';\nUPDATE accounts SET balance = balance + 30 WHERE owner = 'bo';\nCOMMIT;\nSELECT owner, balance FROM accounts ORDER BY id;",
+      "example_language": "sql",
+      "visual": {
+       "kind": "trace",
+       "title": "A safe transfer",
+       "steps": [
+        {
+         "line": 1,
+         "note": "a CHECK constraint forbids negative balances"
+        },
+        {
+         "line": 5,
+         "note": "BEGIN starts the all-or-nothing unit"
+        },
+        {
+         "line": 6,
+         "note": "debit ana"
+        },
+        {
+         "line": 7,
+         "note": "credit bo"
+        },
+        {
+         "line": 8,
+         "note": "COMMIT makes both changes permanent together"
+        },
+        {
+         "line": 9,
+         "note": "ana 70, bo 50: the total is still 120"
+        }
+       ]
+      },
+      "mistakes": [
+       "Running the two halves of a transfer as separate statements without a transaction",
+       "Forgetting to COMMIT, so the changes are lost when the connection closes",
+       "Continuing after an error instead of rolling back",
+       "Keeping a transaction open for a long time and blocking other writers"
+      ],
+      "memory": "A transaction is a shopping basket: you can fill it (UPDATE...), pay for everything at once (COMMIT) or put it all back on the shelf (ROLLBACK). ACID = All, Consistent, Isolated, Durable.",
+      "docs": [
+       {
+        "title": "SQLite: Transactions",
+        "url": "https://www.sqlite.org/lang_transaction.html"
+       },
+       {
+        "title": "SQLite: SAVEPOINT",
+        "url": "https://www.sqlite.org/lang_savepoint.html"
+       },
+       {
+        "title": "PostgreSQL tutorial: Transactions",
+        "url": "https://www.postgresql.org/docs/current/tutorial-transactions.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-rollback",
+        "kind": "predict_output",
+        "prompt": "An operator starts a transfer and then cancels it. What does the SELECT print?",
+        "language": "sql",
+        "code": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 50 WHERE owner = 'ana';\nUPDATE accounts SET balance = balance + 50 WHERE owner = 'bo';\nROLLBACK;\nSELECT owner, balance FROM accounts ORDER BY id;",
+        "answer": "ana|100\nbo|20"
+       },
+       {
+        "id": "fill-commit",
+        "kind": "fill_missing",
+        "prompt": "Complete the transfer so it is saved.",
+        "language": "sql",
+        "code": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 10 WHERE owner = 'ana';\nUPDATE accounts SET balance = balance + 10 WHERE owner = 'bo';\n___;\nSELECT owner, balance FROM accounts ORDER BY id;",
+        "answer": "COMMIT",
+        "solution": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 10 WHERE owner = 'ana';\nUPDATE accounts SET balance = balance + 10 WHERE owner = 'bo';\nCOMMIT;\nSELECT owner, balance FROM accounts ORDER BY id;"
+       },
+       {
+        "id": "fix-transfer",
+        "kind": "fix_bug",
+        "prompt": "After any transfer the bank's total money must still be 120. This transfer of 30 from ana to bo breaks that check: the money leaves ana but never arrives. Fix it.",
+        "language": "sql",
+        "code": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 30 WHERE owner = 'ana';\nCOMMIT;\nSELECT SUM(balance) FROM accounts;",
+        "solution": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT, balance INTEGER NOT NULL CHECK (balance >= 0));\nBEGIN;\nINSERT INTO accounts (owner, balance) VALUES ('ana', 100), ('bo', 20);\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = balance - 30 WHERE owner = 'ana';\nUPDATE accounts SET balance = balance + 30 WHERE owner = 'bo';\nCOMMIT;\nSELECT SUM(balance) FROM accounts;",
+        "answer": "120",
+        "explanation": "A transfer debits one side and credits the other; the sum is an invariant worth checking."
+       },
+       {
+        "id": "write-order-stock",
+        "kind": "write_from_memory",
+        "prompt": "From memory: create products(id INTEGER PRIMARY KEY, name TEXT, stock INTEGER) and orders(id INTEGER PRIMARY KEY, product_id INTEGER, qty INTEGER), load one product ('lamp', stock 5) inside a transaction, then in a second transaction insert an order for 2 lamps and decrease the stock. Finally select the stock and the number of orders in one row.",
+        "language": "sql",
+        "solution": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, stock INTEGER);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, product_id INTEGER, qty INTEGER);\nBEGIN;\nINSERT INTO products (name, stock) VALUES ('lamp', 5);\nCOMMIT;\nBEGIN;\nINSERT INTO orders (product_id, qty) VALUES (1, 2);\nUPDATE products SET stock = stock - 2 WHERE id = 1;\nCOMMIT;\nSELECT (SELECT stock FROM products WHERE id = 1), (SELECT COUNT(*) FROM orders);",
+        "answer": "3|1"
+       },
+       {
+        "id": "check-atomic",
+        "kind": "concept_check",
+        "prompt": "What does atomicity (the A in ACID) guarantee?",
+        "language": "none",
+        "options": [
+         "All statements of a transaction take effect, or none of them do",
+         "Every query runs in under a millisecond",
+         "Two users can never read the same row"
+        ],
+        "correct": 0,
+        "explanation": "A transaction is indivisible: a failure or ROLLBACK undoes its partial changes."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Undo everything since BEGIN?",
+        "back": "ROLLBACK"
+       },
+       {
+        "front": "Make a transaction's changes permanent?",
+        "back": "COMMIT"
+       },
+       {
+        "front": "What does ACID stand for?",
+        "back": "Atomicity, Consistency, Isolation, Durability"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

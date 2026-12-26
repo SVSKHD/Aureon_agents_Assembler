@@ -1,0 +1,1087 @@
+{
+ "id": "python-foundations",
+ "version": "1.0.0",
+ "title": "Python foundations",
+ "summary": "Learn the Python you use every day: values and types, f-strings, functions, lists, dictionaries, tuples and exceptions, finished with a small real data task.",
+ "technology": "python",
+ "technology_name": "Python",
+ "category": "programming",
+ "level": "beginner",
+ "objective": "Write small, correct Python 3 programs that read, transform and report data. By the end you can use the core types and collections confidently, write functions, handle bad input with exceptions and format clear output.",
+ "language": "python",
+ "prerequisites": [
+  "Basic computer skills; no programming experience needed"
+ ],
+ "sources": [
+  {
+   "title": "The Python tutorial",
+   "url": "https://docs.python.org/3/tutorial/"
+  },
+  {
+   "title": "The Python standard library",
+   "url": "https://docs.python.org/3/library/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "basics",
+   "title": "Basics",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "python.basics.variables-types",
+     "title": "Variables and core types",
+     "summary": "Names point at values, and every value has a type that decides what you can do with it.",
+     "content": {
+      "explanation": "A variable in Python is a name that points at a value: `count = 3` makes the name `count` refer to the integer 3. You do not declare a type; the value carries it, and you can ask for it with `type(value)`. The core types you will use every day are `int` (whole numbers), `float` (decimal numbers), `str` (text), `bool` (`True`/`False`) and the special value `None` (\"nothing here\").\n\nThe type decides what an operator does. `/` always returns a float (`7 / 2` is `3.5`), `//` is floor division (`7 // 2` is `3`) and `%` is the remainder. `+` adds numbers but joins strings, and `\"3\" * 2` repeats the text to `\"33\"`.\n\nPython never converts between text and numbers silently: `\"3\" + 4` raises a `TypeError`. Values that come from users, files or forms are strings, so convert them explicitly with `int()`, `float()` or `str()` before doing arithmetic.",
+      "syntax": "name = value          # bind a name to a value\ntype(value)           # the value's type\nint(\"42\"), float(\"2.5\"), str(10)   # explicit conversions\na / b, a // b, a % b  # true division, floor division, remainder",
+      "example": "count = 3\nprice = 2.5\nname = \"mug\"\ntotal = count * price\nprint(type(total).__name__, total)\nprint(7 / 2, 7 // 2, 7 % 2)",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "What each line does",
+       "steps": [
+        {
+         "line": 1,
+         "note": "count refers to the int 3"
+        },
+        {
+         "line": 2,
+         "note": "price refers to the float 2.5"
+        },
+        {
+         "line": 3,
+         "note": "name refers to the str 'mug'"
+        },
+        {
+         "line": 4,
+         "note": "int * float gives a float: 7.5"
+        },
+        {
+         "line": 5,
+         "note": "prints: float 7.5"
+        },
+        {
+         "line": 6,
+         "note": "prints: 3.5 3 1"
+        }
+       ]
+      },
+      "mistakes": [
+       "Doing arithmetic on input text without converting it: '3' + '4' is '34', not 7",
+       "Expecting / to return an int: 6 / 2 is 3.0",
+       "Using = (assignment) where == (comparison) is meant"
+      ],
+      "memory": "Think of variables as name tags, not boxes: the tag `count` is stuck on the value 3, and the value itself knows its type.",
+      "docs": [
+       {
+        "title": "An informal introduction to Python (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/introduction.html"
+       },
+       {
+        "title": "Built-in types (Python docs)",
+        "url": "https://docs.python.org/3/library/stdtypes.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-repeat",
+        "kind": "predict_output",
+        "prompt": "A form sends the quantity as text. What does this print?",
+        "language": "python",
+        "code": "qty = \"3\"\nprint(qty * 2)\nprint(int(qty) * 2)",
+        "answer": "33\n6"
+       },
+       {
+        "id": "fix-form-total",
+        "kind": "fix_bug",
+        "prompt": "A checkout form sends two quantities as strings. total_items should return their sum as a number.",
+        "language": "python",
+        "code": "def total_items(a, b):\n    return a + b",
+        "solution": "def total_items(a, b):\n    return int(a) + int(b)",
+        "tests": [
+         "total_items(\"2\", \"3\") == 5",
+         "total_items(\"10\", \"0\") == 10"
+        ]
+       },
+       {
+        "id": "fill-hours",
+        "kind": "fill_missing",
+        "prompt": "A timesheet stores minutes. Complete the operator so it prints the number of whole hours (2).",
+        "language": "python",
+        "code": "minutes = 135\nhours = minutes ___ 60\nprint(hours)",
+        "answer": "//",
+        "solution": "minutes = 135\nhours = minutes // 60\nprint(hours)"
+       },
+       {
+        "id": "write-average",
+        "kind": "write_from_memory",
+        "prompt": "Write average(numbers) that returns the mean of a list of numbers as a float, and 0.0 for an empty list.",
+        "language": "python",
+        "solution": "def average(numbers):\n    if not numbers:\n        return 0.0\n    return sum(numbers) / len(numbers)",
+        "tests": [
+         "average([1, 2, 3, 4]) == 2.5",
+         "average([]) == 0.0",
+         "isinstance(average([2, 2]), float)"
+        ]
+       },
+       {
+        "id": "check-division",
+        "kind": "concept_check",
+        "prompt": "What is the type of 10 / 2 in Python 3?",
+        "language": "python",
+        "options": [
+         "int",
+         "float",
+         "str"
+        ],
+        "correct": 1,
+        "explanation": "/ is true division and always returns a float, so 10 / 2 is 5.0. Use // for floor division."
+       },
+       {
+        "id": "compare-floor",
+        "kind": "concept_compare",
+        "prompt": "Which Python operator gives the same result as Math.floor(a / b) in JavaScript for numbers?",
+        "language": "python",
+        "options": [
+         "//",
+         "/",
+         "%"
+        ],
+        "correct": 0,
+        "explanation": "// is floor division: it rounds down, also for negative numbers, exactly like Math.floor(a / b).",
+        "code": "print(7 // 2)   # 3\nprint(-7 // 2)  # -4",
+        "compare_code": "console.log(Math.floor(7 / 2))   // 3\nconsole.log(Math.floor(-7 / 2))  // -4",
+        "compare_language": "javascript"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does 7 // 2 evaluate to?",
+        "back": "3 (floor division)"
+       },
+       {
+        "front": "What does \"3\" + 4 do in Python?",
+        "back": "Raises TypeError: convert with int(\"3\") first"
+       },
+       {
+        "front": "How do you see a value's type?",
+        "back": "type(value)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "python.basics.f-strings",
+     "title": "f-strings and formatting",
+     "summary": "Build readable text from values with f-strings and format specifications.",
+     "content": {
+      "explanation": "An f-string is a string literal with an `f` prefix. Any expression inside `{}` is evaluated and its result is inserted into the text: `f\"{qty} x {price}\"`. Without the `f`, the braces are just characters, which is a very common bug.\n\nAfter the expression you can add a colon and a format specification: `{price:.2f}` shows two decimals, `{n:,}` adds thousands separators, `{ratio:.0%}` shows a percentage, and `{name:<10}` / `{name:>10}` pad the text to a width (left or right aligned). This is how you print aligned reports and money values.\n\nSince Python 3.8, `{qty=}` prints the expression and its value (`qty=3`), which is handy for quick debugging. To print a literal brace, double it: `f\"{{x}}\"` gives `{x}`.",
+      "syntax": "f\"text {expression} more text\"\nf\"{value:.2f}\"    # 2 decimals\nf\"{value:,}\"      # thousands separator\nf\"{text:<10}\"     # left-align in 10 characters (> right, ^ centre)\nf\"{value=}\"       # 'value=...' (Python 3.8+)",
+      "example": "item = \"Notebook\"\nprice = 4.5\nqty = 3\nprint(f\"{item}: {qty} x {price:.2f} = {qty * price:.2f}\")\nprint(f\"{qty=}\")",
+      "example_language": "python",
+      "visual": {
+       "kind": "parts",
+       "title": "Anatomy of a replacement field",
+       "parts": [
+        {
+         "id": "prefix",
+         "label": "f",
+         "explain": "Turns the literal into an f-string; without it braces are plain text."
+        },
+        {
+         "id": "expr",
+         "label": "{qty * price",
+         "explain": "Any Python expression, evaluated when the line runs."
+        },
+        {
+         "id": "spec",
+         "label": ":.2f}",
+         "explain": "Format specification: fixed-point with 2 decimals."
+        }
+       ]
+      },
+      "mistakes": [
+       "Forgetting the f prefix, so '{name}' is printed literally",
+       "Using the same quote character inside the braces as around the string (allowed only from Python 3.12)",
+       "Rounding money with round() for display instead of a format spec like :.2f"
+      ],
+      "memory": "Read {value:spec} as 'value, dressed as spec': the colon is the dressing room door.",
+      "docs": [
+       {
+        "title": "Input and output: formatted string literals (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/inputoutput.html"
+       },
+       {
+        "title": "f-strings (Python language reference)",
+        "url": "https://docs.python.org/3/reference/lexical_analysis.html#f-strings"
+       },
+       {
+        "title": "Format specification mini-language (Python docs)",
+        "url": "https://docs.python.org/3/library/string.html#format-specification-mini-language"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-spec",
+        "kind": "predict_output",
+        "prompt": "A dashboard shows totals. What does this print?",
+        "language": "python",
+        "code": "n = 1234567\nprint(f\"{n:,}\")\nprint(f\"{0.5:.0%}\")",
+        "answer": "1,234,567\n50%"
+       },
+       {
+        "id": "fix-receipt",
+        "kind": "fix_bug",
+        "prompt": "receipt_line should return text like 'Tea: $3.00' for a name and an amount.",
+        "language": "python",
+        "code": "def receipt_line(name, amount):\n    return \"{name}: ${amount:.2f}\"",
+        "solution": "def receipt_line(name, amount):\n    return f\"{name}: ${amount:.2f}\"",
+        "tests": [
+         "receipt_line(\"Tea\", 3) == \"Tea: $3.00\"",
+         "receipt_line(\"Cake\", 4.256) == \"Cake: $4.26\""
+        ]
+       },
+       {
+        "id": "fill-decimals",
+        "kind": "fill_missing",
+        "prompt": "Complete the format specification so the conversion rate prints with two decimals (0.67).",
+        "language": "python",
+        "code": "ratio = 2 / 3\nprint(f\"{ratio:___}\")",
+        "answer": ".2f",
+        "solution": "ratio = 2 / 3\nprint(f\"{ratio:.2f}\")"
+       },
+       {
+        "id": "write-row",
+        "kind": "write_from_memory",
+        "prompt": "Write row(name, score) for a leaderboard: the name left-aligned in 10 characters, then '|', then the score with one decimal. row('ana', 7) is 'ana       |7.0'.",
+        "language": "python",
+        "solution": "def row(name, score):\n    return f\"{name:<10}|{score:.1f}\"",
+        "tests": [
+         "row(\"ana\", 7) == \"ana       |7.0\"",
+         "len(row(\"bo\", 9.04)) == 14",
+         "row(\"bo\", 9.04).endswith(\"|9.0\")"
+        ]
+       },
+       {
+        "id": "check-braces",
+        "kind": "concept_check",
+        "prompt": "What does print(f\"{{total}}\") print?",
+        "language": "python",
+        "options": [
+         "{total}",
+         "the value of total",
+         "{{total}}"
+        ],
+        "correct": 0,
+        "explanation": "Doubled braces are an escape: they produce one literal brace and no expression is evaluated."
+       },
+       {
+        "id": "compare-template",
+        "kind": "concept_compare",
+        "prompt": "Which is the JavaScript counterpart of a Python f-string?",
+        "language": "python",
+        "options": [
+         "A template literal with ${...}",
+         "String.format()",
+         "printf"
+        ],
+        "correct": 0,
+        "explanation": "Both evaluate expressions inside the placeholders. JavaScript uses backticks and ${...}; Python uses f\"...\" and {...}.",
+        "code": "name = \"Ada\"\nprint(f\"Hello, {name}!\")",
+        "compare_code": "const name = \"Ada\"\nconsole.log(`Hello, ${name}!`)",
+        "compare_language": "javascript"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Format a float with 2 decimals in an f-string",
+        "back": "f\"{x:.2f}\""
+       },
+       {
+        "front": "Print a literal { in an f-string",
+        "back": "Double it: {{"
+       },
+       {
+        "front": "What does f\"{qty=}\" print when qty is 3?",
+        "back": "qty=3"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "python.basics.functions",
+     "title": "Functions",
+     "summary": "Package a reusable step with def, parameters, defaults and return values.",
+     "content": {
+      "explanation": "`def` creates a function: a named, reusable block that takes parameters and gives back a result with `return`. A function that reaches its end without `return` gives back `None`, so printing inside a function is not the same as returning a value.\n\nParameters can have default values (`rate=0.2`), and callers can pass arguments by name (`price_with_tax(10, rate=0.05)`), which makes calls readable. Put parameters with defaults after the ones without.\n\nDefault values are evaluated once, when the function is defined. A mutable default such as `tags=[]` is therefore shared between calls and keeps growing. Use `None` as the default and create the list inside the function.",
+      "syntax": "def name(param, other=default):\n    ...\n    return result\n\nname(1)              # positional\nname(1, other=2)     # keyword argument",
+      "example": "def price_with_tax(amount, rate=0.2):\n    return round(amount * (1 + rate), 2)\n\nprint(price_with_tax(10))\nprint(price_with_tax(10, rate=0.05))",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "Calling a function",
+       "steps": [
+        {
+         "line": 1,
+         "note": "def stores the function; rate defaults to 0.2"
+        },
+        {
+         "line": 2,
+         "note": "return sends the rounded result back to the caller"
+        },
+        {
+         "line": 4,
+         "note": "rate is not given, so 0.2 is used: prints 12.0"
+        },
+        {
+         "line": 5,
+         "note": "rate is passed by name: prints 10.5"
+        }
+       ]
+      },
+      "mistakes": [
+       "Printing a result instead of returning it, then using the None that comes back",
+       "Using a mutable default argument like [] or {}",
+       "Forgetting the parentheses: price_with_tax is the function, price_with_tax(10) calls it"
+      ],
+      "memory": "A function is a vending machine: arguments go in the slot, return is what drops out. If nothing is returned you get an empty tray: None.",
+      "docs": [
+       {
+        "title": "Defining functions (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/controlflow.html#defining-functions"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-none",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "python",
+        "code": "def greet(name):\n    print(\"hi\", name)\n\nresult = greet(\"Bo\")\nprint(result)",
+        "answer": "hi Bo\nNone"
+       },
+       {
+        "id": "fix-default",
+        "kind": "fix_bug",
+        "prompt": "add_tag should return a list with the new tag added. Each call without a list should start from an empty list, but tags leak between calls.",
+        "language": "python",
+        "code": "def add_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags",
+        "solution": "def add_tag(tag, tags=None):\n    if tags is None:\n        tags = []\n    tags.append(tag)\n    return tags",
+        "tests": [
+         "add_tag(\"a\") == [\"a\"] and add_tag(\"b\") == [\"b\"]",
+         "add_tag(\"x\", [\"w\"]) == [\"w\", \"x\"]"
+        ]
+       },
+       {
+        "id": "fill-return",
+        "kind": "fill_missing",
+        "prompt": "Complete the function so it gives the area back to the caller (prints 12).",
+        "language": "python",
+        "code": "def area(width, height):\n    ___ width * height\n\nprint(area(3, 4))",
+        "answer": "return",
+        "solution": "def area(width, height):\n    return width * height\n\nprint(area(3, 4))"
+       },
+       {
+        "id": "write-clamp",
+        "kind": "write_from_memory",
+        "prompt": "A volume slider must stay between limits. Write clamp(value, low=0, high=100) that returns value limited to the range low..high.",
+        "language": "python",
+        "solution": "def clamp(value, low=0, high=100):\n    return max(low, min(value, high))",
+        "tests": [
+         "clamp(150) == 100",
+         "clamp(-5) == 0",
+         "clamp(42) == 42",
+         "clamp(5, low=10, high=20) == 10"
+        ]
+       },
+       {
+        "id": "check-none",
+        "kind": "concept_check",
+        "prompt": "What does a function return if it has no return statement?",
+        "language": "python",
+        "options": [
+         "0",
+         "None",
+         "An empty string",
+         "It raises an error"
+        ],
+        "correct": 1,
+        "explanation": "Every call returns something; without return the result is None."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does a function without return give back?",
+        "back": "None"
+       },
+       {
+        "front": "Why avoid def f(items=[])?",
+        "back": "The default list is created once and shared between calls; use None and create it inside"
+       },
+       {
+        "front": "How do you pass an argument by name?",
+        "back": "f(1, rate=0.05)"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "collections",
+   "title": "Collections",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "python.collections.lists-comprehensions",
+     "title": "Lists and comprehensions",
+     "summary": "Store ordered values in lists, slice them, and build new lists with comprehensions.",
+     "content": {
+      "explanation": "A list holds values in order: `temps = [21, 25, 19, 30]`. Indexes start at 0, negative indexes count from the end (`temps[-1]` is the last item), and a slice `temps[1:3]` returns a new list from index 1 up to, but not including, index 3. Lists are mutable: `append`, `remove` and assignment to an index change them in place.\n\nA list comprehension builds a new list from another iterable in one expression: `[t for t in temps if t >= 25]` keeps the hot days and `[t * 1.8 + 32 for t in temps]` converts every value. Read it as \"this expression, for each item, if the condition holds\".\n\n`sorted(temps)` returns a new sorted list, while `temps.sort()` sorts in place and returns `None`. Both accept `reverse=True` and a `key` function.",
+      "syntax": "items[0], items[-1], items[1:3]\nitems.append(x)\n[expression for item in iterable if condition]\nsorted(items, key=..., reverse=True)   # new list\nitems.sort()                            # in place, returns None",
+      "example": "temps = [21, 25, 19, 30]\nhot = [t for t in temps if t >= 25]\nprint(hot)\nprint(temps[-1], temps[1:3])\nprint(sorted(temps, reverse=True))",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "Filtering and slicing",
+       "steps": [
+        {
+         "line": 1,
+         "note": "four readings in order"
+        },
+        {
+         "line": 2,
+         "note": "keep t only when t >= 25: [25, 30]"
+        },
+        {
+         "line": 4,
+         "note": "last item 30; slice from index 1 up to 3: [25, 19]"
+        },
+        {
+         "line": 5,
+         "note": "a new list, largest first; temps is unchanged"
+        }
+       ]
+      },
+      "mistakes": [
+       "Assigning the result of list.sort(), which is None",
+       "Expecting the slice end index to be included",
+       "Changing a list while looping over it"
+      ],
+      "memory": "Slices are half-open like a ruler: [1:3] starts at mark 1 and stops just before mark 3.",
+      "docs": [
+       {
+        "title": "Data structures (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/datastructures.html"
+       },
+       {
+        "title": "Built-in types (Python docs)",
+        "url": "https://docs.python.org/3/library/stdtypes.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-sort",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "python",
+        "code": "nums = [3, 1, 2]\nresult = nums.sort()\nprint(result, nums)",
+        "answer": "None [1, 2, 3]"
+       },
+       {
+        "id": "fix-evens",
+        "kind": "fix_bug",
+        "prompt": "An invoice tool needs the even order numbers. evens should return only the even numbers.",
+        "language": "python",
+        "code": "def evens(nums):\n    return [n for n in nums if n % 2 == 1]",
+        "solution": "def evens(nums):\n    return [n for n in nums if n % 2 == 0]",
+        "tests": [
+         "evens([1, 2, 3, 4]) == [2, 4]",
+         "evens([]) == []",
+         "evens([7]) == []"
+        ]
+       },
+       {
+        "id": "fill-upper",
+        "kind": "fill_missing",
+        "prompt": "Complete the comprehension so it prints the user names in capitals: ['ADA', 'LINUS'].",
+        "language": "python",
+        "code": "names = [\"ada\", \"linus\"]\nprint([n.___() for n in names])",
+        "answer": "upper",
+        "solution": "names = [\"ada\", \"linus\"]\nprint([n.upper() for n in names])"
+       },
+       {
+        "id": "write-squares",
+        "kind": "write_from_memory",
+        "prompt": "Write squares_of_positive(nums) that returns the squares of the numbers greater than 0, in order, using a list comprehension.",
+        "language": "python",
+        "solution": "def squares_of_positive(nums):\n    return [n * n for n in nums if n > 0]",
+        "tests": [
+         "squares_of_positive([-2, 3, 0, 4]) == [9, 16]",
+         "squares_of_positive([]) == []"
+        ]
+       },
+       {
+        "id": "check-slice",
+        "kind": "concept_check",
+        "prompt": "What is [10, 20, 30, 40][1:3]?",
+        "language": "python",
+        "options": [
+         "[20, 30]",
+         "[10, 20, 30]",
+         "[20, 30, 40]"
+        ],
+        "correct": 0,
+        "explanation": "The slice starts at index 1 (20) and stops before index 3, so it contains 20 and 30."
+       },
+       {
+        "id": "compare-filter-map",
+        "kind": "concept_compare",
+        "prompt": "Which JavaScript expression matches [n * 2 for n in nums if n > 0]?",
+        "language": "python",
+        "options": [
+         "nums.filter(n => n > 0).map(n => n * 2)",
+         "nums.map(n => n * 2).filter(n => n > 0)",
+         "nums.forEach(n => n * 2)"
+        ],
+        "correct": 0,
+        "explanation": "The comprehension filters first, then transforms each kept item: filter then map. (map-then-filter gives the same result here only by coincidence of the numbers.)",
+        "code": "nums = [-1, 2, 3]\nprint([n * 2 for n in nums if n > 0])  # [4, 6]",
+        "compare_code": "const nums = [-1, 2, 3]\nconsole.log(nums.filter(n => n > 0).map(n => n * 2))  // [4, 6]",
+        "compare_language": "javascript"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does items[-1] return?",
+        "back": "The last item"
+       },
+       {
+        "front": "sorted(x) vs x.sort()?",
+        "back": "sorted returns a new list; .sort() sorts in place and returns None"
+       },
+       {
+        "front": "Shape of a list comprehension",
+        "back": "[expr for item in iterable if condition]"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "python.collections.dicts",
+     "title": "Dictionaries",
+     "summary": "Look values up by key, count things and loop over key-value pairs.",
+     "content": {
+      "explanation": "A dictionary maps keys to values: `stock = {\"apple\": 3, \"pear\": 0}`. Reading `stock[\"kiwi\"]` for a missing key raises `KeyError`; `stock.get(\"kiwi\", 0)` returns a default instead. Assigning `stock[\"kiwi\"] = 5` adds or replaces a key.\n\n`key in stock` checks the keys, not the values. Loop over pairs with `for key, value in stock.items():`. Since Python 3.7 dictionaries keep insertion order.\n\nA very common pattern is counting: `counts[w] = counts.get(w, 0) + 1`. Keys must be hashable (strings, numbers, tuples), so a list cannot be a key.",
+      "syntax": "d = {\"key\": value}\nd[\"key\"]               # KeyError if missing\nd.get(\"key\", default)  # default if missing\nd[\"key\"] = value       # add or replace\n\"key\" in d             # checks keys\nfor k, v in d.items(): ...",
+      "example": "stock = {\"apple\": 3, \"pear\": 0}\nstock[\"kiwi\"] = 5\nprint(stock.get(\"plum\", 0))\nfor fruit, n in stock.items():\n    if n == 0:\n        print(\"restock\", fruit)",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "Reading and updating a dictionary",
+       "steps": [
+        {
+         "line": 1,
+         "note": "two keys with their counts"
+        },
+        {
+         "line": 2,
+         "note": "a new key is added at the end"
+        },
+        {
+         "line": 3,
+         "note": "plum is missing, so get returns the default 0"
+        },
+        {
+         "line": 4,
+         "note": "items() gives (key, value) pairs in insertion order"
+        },
+        {
+         "line": 6,
+         "note": "prints: restock pear"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using d[key] for keys that may be missing instead of d.get(key, default)",
+       "Expecting `in` to search the values",
+       "Using a list as a key (lists are not hashable)"
+      ],
+      "memory": "A dictionary is a coat check: you hand over the ticket (key) and get your coat (value). No ticket on file? .get hands you a spare instead of an error.",
+      "docs": [
+       {
+        "title": "Data structures (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/datastructures.html"
+       },
+       {
+        "title": "Built-in types (Python docs)",
+        "url": "https://docs.python.org/3/library/stdtypes.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-count",
+        "kind": "predict_output",
+        "prompt": "A log analyser counts words. What does this print?",
+        "language": "python",
+        "code": "counts = {}\nfor w in \"a b a c a\".split():\n    counts[w] = counts.get(w, 0) + 1\nprint(counts)",
+        "answer": "{'a': 3, 'b': 1, 'c': 1}"
+       },
+       {
+        "id": "fix-missing-price",
+        "kind": "fix_bug",
+        "prompt": "price_of should return 0 for an item that is not on the price list instead of crashing.",
+        "language": "python",
+        "code": "def price_of(prices, item):\n    return prices[item]",
+        "solution": "def price_of(prices, item):\n    return prices.get(item, 0)",
+        "tests": [
+         "price_of({\"tea\": 2}, \"tea\") == 2",
+         "price_of({\"tea\": 2}, \"milk\") == 0"
+        ]
+       },
+       {
+        "id": "fill-in",
+        "kind": "fill_missing",
+        "prompt": "Complete the check so it prints True when the user record has a role.",
+        "language": "python",
+        "code": "user = {\"name\": \"Ada\", \"role\": \"admin\"}\nprint(\"role\" ___ user)",
+        "answer": "in",
+        "solution": "user = {\"name\": \"Ada\", \"role\": \"admin\"}\nprint(\"role\" in user)"
+       },
+       {
+        "id": "write-group",
+        "kind": "write_from_memory",
+        "prompt": "Write group_by_length(words) that returns a dict mapping each word length to the list of words with that length, in their original order.",
+        "language": "python",
+        "solution": "def group_by_length(words):\n    groups = {}\n    for w in words:\n        groups.setdefault(len(w), []).append(w)\n    return groups",
+        "tests": [
+         "group_by_length([\"hi\", \"yo\", \"hey\"]) == {2: [\"hi\", \"yo\"], 3: [\"hey\"]}",
+         "group_by_length([]) == {}"
+        ]
+       },
+       {
+        "id": "check-in-keys",
+        "kind": "concept_check",
+        "prompt": "What does \"Ada\" in {\"name\": \"Ada\"} evaluate to?",
+        "language": "python",
+        "options": [
+         "True",
+         "False",
+         "It raises KeyError"
+        ],
+        "correct": 1,
+        "explanation": "`in` on a dictionary checks the keys. The only key is 'name'; use 'Ada' in d.values() to search values."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Read a key with a fallback",
+        "back": "d.get(key, default)"
+       },
+       {
+        "front": "Loop over keys and values",
+        "back": "for k, v in d.items():"
+       },
+       {
+        "front": "Counting pattern",
+        "back": "counts[x] = counts.get(x, 0) + 1"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "python.collections.tuples-unpacking",
+     "title": "Tuples and unpacking",
+     "summary": "Group fixed values in tuples and unpack them into names.",
+     "content": {
+      "explanation": "A tuple is an ordered, immutable sequence: `point = (3, 4)`. Once created you cannot change its items, which makes tuples good for fixed records such as coordinates or (name, age) pairs. The comma makes the tuple, not the parentheses: `(5)` is just the int 5, while `(5,)` is a one-item tuple.\n\nUnpacking assigns the items to several names at once: `x, y = point`. The numbers of names and items must match, unless you collect the rest with a star: `first, *rest = [10, 20, 30]`. Swapping two variables is `a, b = b, a`.\n\nFunctions often return several values as a tuple (`return low, high`), and loops unpack pairs: `for i, name in enumerate(names, start=1)` and `for a, b in zip(xs, ys)`.",
+      "syntax": "t = (1, 2)       # or: t = 1, 2\none = (5,)       # one-item tuple needs the comma\na, b = t         # unpacking\nfirst, *rest = items\na, b = b, a      # swap",
+      "example": "point = (3, 4)\nx, y = point\nfirst, *rest = [10, 20, 30]\nprint(x + y, first, rest)\nfor i, name in enumerate([\"ana\", \"bo\"], start=1):\n    print(i, name)",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "Unpacking step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "a tuple with two items"
+        },
+        {
+         "line": 2,
+         "note": "x gets 3, y gets 4"
+        },
+        {
+         "line": 3,
+         "note": "first gets 10, rest collects [20, 30] as a list"
+        },
+        {
+         "line": 4,
+         "note": "prints: 7 10 [20, 30]"
+        },
+        {
+         "line": 5,
+         "note": "enumerate yields (1, 'ana'), (2, 'bo'), unpacked into i and name"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing (5) and expecting a tuple",
+       "Unpacking into a different number of names than items (ValueError)",
+       "Trying to change a tuple item (TypeError)"
+      ],
+      "memory": "The comma is the glue that makes a tuple; the parentheses are only the packaging.",
+      "docs": [
+       {
+        "title": "Tuples and sequences (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/datastructures.html#tuples-and-sequences"
+       },
+       {
+        "title": "Built-in functions (Python docs)",
+        "url": "https://docs.python.org/3/library/functions.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-comma",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "python",
+        "code": "t = (5)\nu = (5,)\nprint(type(t).__name__, type(u).__name__)",
+        "answer": "int tuple"
+       },
+       {
+        "id": "fix-swap",
+        "kind": "fix_bug",
+        "prompt": "swap should return the pair with its two items exchanged.",
+        "language": "python",
+        "code": "def swap(pair):\n    a, b = pair\n    a = b\n    b = a\n    return (a, b)",
+        "solution": "def swap(pair):\n    a, b = pair\n    a, b = b, a\n    return (a, b)",
+        "tests": [
+         "swap((1, 2)) == (2, 1)",
+         "swap((\"x\", \"y\")) == (\"y\", \"x\")"
+        ]
+       },
+       {
+        "id": "fill-unpack",
+        "kind": "fill_missing",
+        "prompt": "Complete the unpacking so the record's second item is stored in age (prints 36).",
+        "language": "python",
+        "code": "name, ___ = (\"Ada\", 36)\nprint(age)",
+        "answer": "age",
+        "solution": "name, age = (\"Ada\", 36)\nprint(age)"
+       },
+       {
+        "id": "write-stats",
+        "kind": "write_from_memory",
+        "prompt": "Write stats(nums) that returns a tuple (smallest, largest, mean) for a non-empty list of numbers.",
+        "language": "python",
+        "solution": "def stats(nums):\n    return min(nums), max(nums), sum(nums) / len(nums)",
+        "tests": [
+         "stats([1, 2, 3]) == (1, 3, 2.0)",
+         "stats([5]) == (5, 5, 5.0)",
+         "isinstance(stats([1, 2]), tuple)"
+        ]
+       },
+       {
+        "id": "check-immutable",
+        "kind": "concept_check",
+        "prompt": "What happens when you run t = (1, 2); t[0] = 9 ?",
+        "language": "python",
+        "options": [
+         "t becomes (9, 2)",
+         "TypeError: tuples cannot be changed",
+         "A new tuple is created silently"
+        ],
+        "correct": 1,
+        "explanation": "Tuples are immutable; item assignment raises TypeError. Build a new tuple instead."
+       },
+       {
+        "id": "compare-destructuring",
+        "kind": "concept_compare",
+        "prompt": "What is the JavaScript counterpart of Python's a, b = pair?",
+        "language": "python",
+        "options": [
+         "Array destructuring: const [a, b] = pair",
+         "Object spread: {...pair}",
+         "pair.split()"
+        ],
+        "correct": 0,
+        "explanation": "Both assign items by position. Python's star (*rest) corresponds to JavaScript's rest element (...rest).",
+        "code": "first, *rest = [10, 20, 30]\nprint(first, rest)  # 10 [20, 30]",
+        "compare_code": "const [first, ...rest] = [10, 20, 30]\nconsole.log(first, rest)  // 10 [20, 30]",
+        "compare_language": "javascript"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you write a one-item tuple?",
+        "back": "(5,) with a trailing comma"
+       },
+       {
+        "front": "Swap two variables in Python",
+        "back": "a, b = b, a"
+       },
+       {
+        "front": "What does first, *rest = [1, 2, 3] give rest?",
+        "back": "[2, 3] (a list)"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "practice",
+   "title": "Practice: real-world tasks",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "python.practice.errors-exceptions",
+     "title": "Errors and exceptions",
+     "summary": "Handle bad input from a form or file with try/except, and raise clear errors yourself.",
+     "content": {
+      "explanation": "When something goes wrong at run time, Python raises an exception such as `ValueError` (`int(\"four\")`), `KeyError`, `ZeroDivisionError` or `TypeError`. If nothing handles it, the program stops with a traceback that names the exception and the line.\n\nWrap only the risky lines in `try:` and handle the specific exceptions you expect with `except ValueError:`. An `else:` block runs when no exception happened, and `finally:` always runs, which is where clean-up goes. Avoid a bare `except:`: it catches everything (even Ctrl+C) and hides real bugs.\n\nRaise your own exceptions when input is invalid: `raise ValueError(f\"negative quantity: {qty}\")`. A clear message at the point of failure saves debugging time later. In this scenario you are parsing quantities typed into an order form.",
+      "syntax": "try:\n    risky()\nexcept ValueError as exc:\n    handle(exc)\nelse:\n    ran_without_error()\nfinally:\n    always_runs()\n\nraise ValueError(\"message\")",
+      "example": "def parse_qty(text):\n    try:\n        qty = int(text)\n    except ValueError:\n        return None\n    if qty < 0:\n        raise ValueError(f\"negative quantity: {qty}\")\n    return qty\n\nprint(parse_qty(\"4\"), parse_qty(\"four\"))",
+      "example_language": "python",
+      "visual": {
+       "kind": "trace",
+       "title": "Parsing a quantity",
+       "steps": [
+        {
+         "line": 3,
+         "note": "int() raises ValueError for text like 'four'"
+        },
+        {
+         "line": 4,
+         "note": "only ValueError is caught here"
+        },
+        {
+         "line": 5,
+         "note": "bad text becomes None instead of a crash"
+        },
+        {
+         "line": 7,
+         "note": "invalid but numeric input: raise a clear error"
+        },
+        {
+         "line": 10,
+         "note": "prints: 4 None"
+        }
+       ]
+      },
+      "mistakes": [
+       "A bare except: that also swallows typos like NameError",
+       "Putting too much code inside try, so unrelated errors are caught",
+       "Raising Exception('error') with no useful message instead of a specific type"
+      ],
+      "memory": "try is the trapeze, except is the safety net under one specific trick, finally is the crew that cleans up whether you fell or not.",
+      "docs": [
+       {
+        "title": "Errors and exceptions (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/errors.html"
+       },
+       {
+        "title": "Built-in exceptions (Python docs)",
+        "url": "https://docs.python.org/3/library/exceptions.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-flow",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "python",
+        "code": "try:\n    print(\"start\")\n    x = 1 / 0\n    print(\"after\")\nexcept ZeroDivisionError:\n    print(\"caught\")\nfinally:\n    print(\"done\")",
+        "answer": "start\ncaught\ndone"
+       },
+       {
+        "id": "fix-ratio",
+        "kind": "fix_bug",
+        "prompt": "safe_ratio should return None when the denominator is 0 (a conversion-rate report with no visits).",
+        "language": "python",
+        "code": "def safe_ratio(a, b):\n    try:\n        return a / b\n    except ValueError:\n        return None",
+        "solution": "def safe_ratio(a, b):\n    try:\n        return a / b\n    except ZeroDivisionError:\n        return None",
+        "tests": [
+         "safe_ratio(1, 0) is None",
+         "safe_ratio(6, 3) == 2.0"
+        ]
+       },
+       {
+        "id": "fill-raise",
+        "kind": "fill_missing",
+        "prompt": "Complete the validation so invalid ages stop the sign-up with a clear error (prints 30 for a valid age).",
+        "language": "python",
+        "code": "def check_age(age):\n    if age < 0:\n        ___ ValueError(\"age must be >= 0\")\n    return age\n\nprint(check_age(30))",
+        "answer": "raise",
+        "solution": "def check_age(age):\n    if age < 0:\n        raise ValueError(\"age must be >= 0\")\n    return age\n\nprint(check_age(30))"
+       },
+       {
+        "id": "write-parse-prices",
+        "kind": "write_from_memory",
+        "prompt": "A price file has one value per line, but some lines are broken. Write parse_prices(lines) that returns the valid prices as floats, skipping lines that are not numbers.",
+        "language": "python",
+        "solution": "def parse_prices(lines):\n    prices = []\n    for line in lines:\n        try:\n            prices.append(float(line))\n        except ValueError:\n            continue\n    return prices",
+        "tests": [
+         "parse_prices([\"1.5\", \"abc\", \"2\"]) == [1.5, 2.0]",
+         "parse_prices([]) == []",
+         "parse_prices([\" 3 \"]) == [3.0]"
+        ]
+       },
+       {
+        "id": "check-bare-except",
+        "kind": "concept_check",
+        "prompt": "Why should you avoid a bare except: clause?",
+        "language": "python",
+        "options": [
+         "It is slower than except ValueError:",
+         "It catches every exception, including typos and Ctrl+C, and hides real bugs",
+         "It is a syntax error in Python 3"
+        ],
+        "correct": 1,
+        "explanation": "A bare except catches BaseException, so KeyboardInterrupt and programming errors are silently swallowed. Catch the specific exceptions you expect."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which exception does int('four') raise?",
+        "back": "ValueError"
+       },
+       {
+        "front": "When does a finally block run?",
+        "back": "Always: after try/except, whether or not an exception happened"
+       },
+       {
+        "front": "How do you signal invalid input yourself?",
+        "back": "raise ValueError(\"clear message\")"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "python.practice.order-report",
+     "title": "Mini task: an order report",
+     "summary": "Combine strings, dictionaries, loops and formatting to turn raw order lines into a report.",
+     "content": {
+      "explanation": "Real data rarely arrives clean. In this task a shop exports orders as text lines `sku,qty,price`, and some lines are broken. The job: total the revenue per product and print an aligned report.\n\nThe steps use everything so far: split each line with `line.split(\",\")`, skip lines that do not have three parts, convert the quantity with `int()` and the price with `float()`, accumulate per product with `totals.get(sku, 0) + ...`, then sort the items and format each line with an f-string width and two decimals.\n\nBreaking a task into small steps like this (parse, validate, aggregate, present) is the habit that makes larger programs manageable. For real CSV files with quoting, use the standard `csv` module instead of a plain split.",
+      "syntax": "parts = line.split(\",\")\nsku, qty, price = parts\ntotals[sku] = totals.get(sku, 0) + int(qty) * float(price)\nfor sku, amount in sorted(totals.items()):\n    print(f\"{sku:<5}{amount:>8.2f}\")",
+      "example": "lines = [\"mug,2,4.50\", \"pen,10,0.80\", \"mug,1,4.50\", \"oops\"]\ntotals = {}\nfor line in lines:\n    parts = line.split(\",\")\n    if len(parts) != 3:\n        continue\n    sku, qty, price = parts\n    totals[sku] = totals.get(sku, 0) + int(qty) * float(price)\nfor sku, amount in sorted(totals.items()):\n    print(f\"{sku:<5}{amount:>8.2f}\")",
+      "example_language": "python",
+      "visual": {
+       "kind": "parts",
+       "title": "The pipeline",
+       "parts": [
+        {
+         "id": "parse",
+         "label": "Parse",
+         "explain": "split each line on commas"
+        },
+        {
+         "id": "validate",
+         "label": "Validate",
+         "explain": "skip lines without exactly three fields"
+        },
+        {
+         "id": "aggregate",
+         "label": "Aggregate",
+         "explain": "add qty * price to the product's total"
+        },
+        {
+         "id": "present",
+         "label": "Present",
+         "explain": "sort by product and print aligned columns"
+        }
+       ]
+      },
+      "mistakes": [
+       "Multiplying the quantity string ('2' * 4.5 is a TypeError; '2' * 3 repeats text)",
+       "Overwriting the total (=) instead of adding to it (+=)",
+       "Splitting real CSV with quoted commas by hand instead of using the csv module"
+      ],
+      "memory": "PVAP: Parse, Validate, Aggregate, Present. Say it like a pit stop: every line of data goes through all four.",
+      "docs": [
+       {
+        "title": "Data structures (Python tutorial)",
+        "url": "https://docs.python.org/3/tutorial/datastructures.html"
+       },
+       {
+        "title": "csv: CSV file reading and writing (Python docs)",
+        "url": "https://docs.python.org/3/library/csv.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-strip",
+        "kind": "predict_output",
+        "prompt": "Exported lines contain stray spaces. What does this print?",
+        "language": "python",
+        "code": "line = \"  tea , 3 \"\nparts = [p.strip() for p in line.split(\",\")]\nprint(parts)",
+        "answer": "['tea', '3']"
+       },
+       {
+        "id": "fix-total",
+        "kind": "fix_bug",
+        "prompt": "order_total should add up qty * price for every (qty, price) pair in the order.",
+        "language": "python",
+        "code": "def order_total(items):\n    total = 0\n    for qty, price in items:\n        total = qty * price\n    return total",
+        "solution": "def order_total(items):\n    total = 0\n    for qty, price in items:\n        total += qty * price\n    return total",
+        "tests": [
+         "order_total([(2, 1.5), (1, 4)]) == 7.0",
+         "order_total([]) == 0"
+        ]
+       },
+       {
+        "id": "fill-sort-key",
+        "kind": "fill_missing",
+        "prompt": "Complete the key so the order rows are sorted by quantity (the second item): prints [('b', 2), ('a', 5)].",
+        "language": "python",
+        "code": "rows = [(\"a\", 5), (\"b\", 2)]\nprint(sorted(rows, key=lambda r: r[___]))",
+        "answer": "1",
+        "solution": "rows = [(\"a\", 5), (\"b\", 2)]\nprint(sorted(rows, key=lambda r: r[1]))"
+       },
+       {
+        "id": "write-top",
+        "kind": "write_from_memory",
+        "prompt": "Write top_sku(totals) that returns the product key with the highest revenue in a dict like {'mug': 13.5, 'pen': 8.0}.",
+        "language": "python",
+        "solution": "def top_sku(totals):\n    return max(totals, key=totals.get)",
+        "tests": [
+         "top_sku({\"mug\": 13.5, \"pen\": 8.0}) == \"mug\"",
+         "top_sku({\"a\": 1, \"b\": 3, \"c\": 2}) == \"b\""
+        ]
+       },
+       {
+        "id": "check-convert",
+        "kind": "concept_check",
+        "prompt": "Why convert qty with int() before multiplying by the price?",
+        "language": "python",
+        "options": [
+         "Because split() returns strings, and string * float is a TypeError",
+         "Because int() rounds the price",
+         "It is optional; Python converts automatically"
+        ],
+        "correct": 0,
+        "explanation": "Every field from split() is a str. Python never converts text to numbers on its own."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Four steps of a data task",
+        "back": "Parse, Validate, Aggregate, Present"
+       },
+       {
+        "front": "Which module handles quoted CSV correctly?",
+        "back": "csv"
+       },
+       {
+        "front": "Key with the highest value in a dict",
+        "back": "max(d, key=d.get)"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1119 @@
+{
+ "id": "go-foundations",
+ "version": "1.0.0",
+ "title": "Go Foundations",
+ "summary": "Learn Go from the first program to structs, slices, maps and idiomatic error handling, with every example and exercise a real, runnable Go program.",
+ "technology": "go",
+ "technology_name": "Go",
+ "category": "programming",
+ "level": "beginner",
+ "objective": "Write small, correct Go programs: declare variables and functions, model data with slices, maps and structs, and handle failures with errors as values. Finish by building a small order-summary tool that parses text input.",
+ "language": "go",
+ "prerequisites": [
+  "Basic programming concepts (variables, loops, functions)",
+  "Running a command in a terminal"
+ ],
+ "sources": [
+  {
+   "title": "A Tour of Go",
+   "url": "https://go.dev/tour/"
+  },
+  {
+   "title": "Effective Go",
+   "url": "https://go.dev/doc/effective_go"
+  },
+  {
+   "title": "The Go Programming Language Specification",
+   "url": "https://go.dev/ref/spec"
+  },
+  {
+   "title": "Go standard library",
+   "url": "https://pkg.go.dev/std"
+  }
+ ],
+ "modules": [
+  {
+   "key": "basics",
+   "title": "Go basics",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "go.basics.packages-main",
+     "title": "Packages, main and printing",
+     "summary": "Every Go program starts in func main of package main and prints with the fmt package.",
+     "content": {
+      "explanation": "Every Go source file starts with a package clause. A program you can run (an executable) must have a package named main containing a function main with no parameters and no return values. When you run `go run main.go`, Go compiles the file and calls main.\n\nCode from other packages comes in through import. The standard library package fmt formats and prints text: fmt.Println prints its arguments separated by spaces and ends the line, fmt.Print prints them without a newline, and fmt.Printf takes a format string with verbs such as %s (string), %d (integer) and %v (any value in its default format).\n\nGo is strict on purpose: an unused import or an unused local variable is a compile error, not a warning. Names that start with a capital letter (Println) are exported from their package; lower-case names stay private to it.",
+      "syntax": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(values...)          // spaces between, newline at the end\n\tfmt.Printf(\"%s %d\\n\", s, n)    // format verbs, add \\n yourself\n}",
+      "example": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tname := \"Gopher\"\n\tfmt.Println(\"Hello,\", name)\n\tfmt.Printf(\"%s has %d letters\\n\", name, len(name))\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "From package to output",
+       "steps": [
+        {
+         "line": 1,
+         "note": "package main marks this file as part of an executable program"
+        },
+        {
+         "line": 3,
+         "note": "import brings in the fmt package from the standard library"
+        },
+        {
+         "line": 5,
+         "note": "func main is where the program starts"
+        },
+        {
+         "line": 6,
+         "note": "a local variable with the short declaration :="
+        },
+        {
+         "line": 7,
+         "note": "Println separates its arguments with a space: Hello, Gopher"
+        },
+        {
+         "line": 8,
+         "note": "Printf fills %s and %d and needs an explicit \\n: Gopher has 6 letters"
+        }
+       ]
+      },
+      "mistakes": [
+       "Naming the package something other than main for a program you want to run",
+       "Leaving an unused import: Go refuses to compile it",
+       "Forgetting \\n at the end of a Printf format string",
+       "Writing fmt.println: only capitalised (exported) names can be used from another package"
+      ],
+      "memory": "'Main in main': the program's front door (func main) must be in the house called package main. Println = Print + line break.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Packages",
+        "url": "https://go.dev/tour/basics/1"
+       },
+       {
+        "title": "Tutorial: Get started with Go",
+        "url": "https://go.dev/doc/tutorial/getting-started"
+       },
+       {
+        "title": "Package fmt",
+        "url": "https://pkg.go.dev/fmt"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-print",
+        "kind": "predict_output",
+        "prompt": "What does this program print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"a\", 1, true)\n\tfmt.Print(\"b\")\n\tfmt.Print(\"c\\n\")\n\tfmt.Printf(\"%d-%s\\n\", 7, \"x\")\n}",
+        "answer": "a 1 true\nbc\n7-x"
+       },
+       {
+        "id": "fill-println",
+        "kind": "fill_missing",
+        "prompt": "Complete the call so the build script prints a full line.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.___(\"Build OK\")\n}",
+        "answer": "Println",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Build OK\")\n}"
+       },
+       {
+        "id": "fix-deploy-message",
+        "kind": "fix_bug",
+        "prompt": "A deploy tool should print `Deploying v2`, but it prints the words glued together. Fix it.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Print(\"Deploying\")\n\tfmt.Println(\"v2\")\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Deploying\", \"v2\")\n}",
+        "answer": "Deploying v2",
+        "explanation": "Print adds no space or newline; Println puts a space between its arguments."
+       },
+       {
+        "id": "write-hello",
+        "kind": "write_from_memory",
+        "prompt": "From memory, write a complete program that prints `Hello, Go!` and then, on the next line, `2 + 3 = 5` using fmt.Printf with %d for the three numbers.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, Go!\")\n\tfmt.Printf(\"%d + %d = %d\\n\", 2, 3, 2+3)\n}",
+        "answer": "Hello, Go!\n2 + 3 = 5"
+       },
+       {
+        "id": "check-main",
+        "kind": "concept_check",
+        "prompt": "Which package must contain func main for `go run` to build an executable?",
+        "language": "none",
+        "options": [
+         "package main",
+         "a package named after the folder",
+         "any package, as long as it imports fmt"
+        ],
+        "correct": 0,
+        "explanation": "An executable's entry point is func main in package main."
+       },
+       {
+        "id": "compare-python",
+        "kind": "concept_compare",
+        "prompt": "Both print the same line. What does Go need that Python does not?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello,\", \"Gopher\")\n}",
+        "compare_language": "python",
+        "compare_code": "print(\"Hello,\", \"Gopher\")",
+        "options": [
+         "A package clause, an import of fmt and a main function",
+         "A semicolon after every line",
+         "Nothing: the Go file is a single line too"
+        ],
+        "correct": 0,
+        "explanation": "Go programs are always compiled packages with an explicit entry point; Python runs a script top to bottom. Go inserts semicolons automatically, so you do not type them."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What must an executable Go program contain?",
+        "back": "package main with a func main()"
+       },
+       {
+        "front": "Println vs Print?",
+        "back": "Println adds spaces between arguments and a newline at the end; Print does not add a newline"
+       },
+       {
+        "front": "What happens with an unused import?",
+        "back": "A compile error"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "go.basics.variables",
+     "title": "Variables, zero values and constants",
+     "summary": "Declare variables with var or :=, rely on zero values, and fix values with const.",
+     "content": {
+      "explanation": "Go is statically typed: every variable has a type fixed at compile time. `var retries int` declares a variable with an explicit type. Inside a function you will mostly use the short declaration `timeout := 30`, which declares the variable and infers its type (int) from the value.\n\nA variable declared without a value gets its type's zero value: 0 for numbers, \"\" for strings, false for bool and nil for pointers, slices, maps and errors. There is no 'undefined' in Go, so a counter can start counting at once.\n\n`:=` only works inside functions and must declare at least one new name on its left. Using it inside a block (an if or a for) creates a NEW variable that shadows the outer one, a classic source of bugs. const declares a value fixed at compile time, such as a service name or a limit.",
+      "syntax": "var name type          // zero value\nvar name type = value\nname := value          // inside functions only, type inferred\nconst Name = value",
+      "example": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar retries int\n\ttimeout := 30\n\tconst service = \"billing\"\n\tretries = retries + 1\n\tfmt.Println(service, retries, timeout)\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "Declaring and assigning",
+       "steps": [
+        {
+         "line": 6,
+         "note": "var with a type and no value: retries is 0 (the zero value)"
+        },
+        {
+         "line": 7,
+         "note": ":= declares timeout and infers int"
+        },
+        {
+         "line": 8,
+         "note": "a constant can never be reassigned"
+        },
+        {
+         "line": 9,
+         "note": "plain = assigns to an existing variable: retries becomes 1"
+        },
+        {
+         "line": 10,
+         "note": "prints: billing 1 30"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using := outside a function (package level needs var)",
+       "Re-declaring a variable with := inside a block and changing the copy instead of the outer variable",
+       "Declaring a local variable and never using it: a compile error",
+       "Assuming an unset string is nil: its zero value is the empty string"
+      ],
+      "memory": "':= is a birth, = is a change.' A colon means a new variable is born; plain = only changes one that already exists. Zero values: 0, \"\", false, nil - Go never leaves a variable empty.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Short variable declarations",
+        "url": "https://go.dev/tour/basics/10"
+       },
+       {
+        "title": "A Tour of Go: Zero values",
+        "url": "https://go.dev/tour/basics/12"
+       },
+       {
+        "title": "The Go spec: Short variable declarations",
+        "url": "https://go.dev/ref/spec#Short_variable_declarations"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-zero",
+        "kind": "predict_output",
+        "prompt": "A config struct is still empty. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar count int\n\tvar name string\n\tvar ok bool\n\tvar price float64\n\tfmt.Println(count, ok, price)\n\tfmt.Printf(\"%q\\n\", name)\n}",
+        "answer": "0 false 0\n\"\""
+       },
+       {
+        "id": "fill-short",
+        "kind": "fill_missing",
+        "prompt": "Declare port with a short variable declaration.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tport ___ 8080\n\tfmt.Println(\"listening on\", port)\n}",
+        "answer": ":=",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tport := 8080\n\tfmt.Println(\"listening on\", port)\n}"
+       },
+       {
+        "id": "fix-shadow",
+        "kind": "fix_bug",
+        "prompt": "A shopping cart total should be 30, but it prints 0. Find the shadowed variable and fix it.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ttotal := 0\n\tfor _, price := range []int{5, 10, 15} {\n\t\ttotal := total + price\n\t\t_ = total\n\t}\n\tfmt.Println(total)\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ttotal := 0\n\tfor _, price := range []int{5, 10, 15} {\n\t\ttotal = total + price\n\t}\n\tfmt.Println(total)\n}",
+        "answer": "30",
+        "explanation": ":= inside the loop declared a new total each time; = updates the outer one."
+       },
+       {
+        "id": "write-vars",
+        "kind": "write_from_memory",
+        "prompt": "From memory: in main, declare a constant appName = \"astra\", a variable version of type string with the value \"1.4\" using var, and users := 12. Print them with one Println.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tconst appName = \"astra\"\n\tvar version string = \"1.4\"\n\tusers := 12\n\tfmt.Println(appName, version, users)\n}",
+        "answer": "astra 1.4 12"
+       },
+       {
+        "id": "check-short",
+        "kind": "concept_check",
+        "prompt": "Where can you use the short declaration `x := 1`?",
+        "language": "none",
+        "options": [
+         "Only inside a function",
+         "Anywhere, including package level",
+         "Only for constants"
+        ],
+        "correct": 0,
+        "explanation": "At package level you must use var (or const); := is a statement and only exists inside functions."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Zero value of int, string, bool, slice?",
+        "back": "0, \"\", false, nil"
+       },
+       {
+        "front": ":= vs =",
+        "back": ":= declares (and infers the type); = assigns to an existing variable"
+       },
+       {
+        "front": "Can you use := at package level?",
+        "back": "No, only inside functions"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "go.basics.functions",
+     "title": "Functions with multiple return values",
+     "summary": "Write functions with typed parameters and return several values at once.",
+     "content": {
+      "explanation": "A Go function lists its parameters with their types after the names, and its result types after the parameter list: `func add(a, b int) int`. Consecutive parameters of the same type can share one type.\n\nA function can return more than one value: `func divmod(a, b int) (int, int)`. The caller receives them with a multiple assignment, `q, r := divmod(17, 5)`. This is how Go returns a result together with an error, which you will use everywhere.\n\nIf you do not need one of the results, assign it to the blank identifier `_`. Results can also be named, `(each, rest int)`; named results start at their zero values and a bare `return` returns them. Use bare returns only in short functions, where they stay readable.",
+      "syntax": "func name(a, b int, s string) (int, error) {\n    return 1, nil\n}\nx, err := name(1, 2, \"s\")\n_, err = name(1, 2, \"s\")   // ignore the first result",
+      "example": "package main\n\nimport \"fmt\"\n\nfunc divmod(a, b int) (int, int) {\n\treturn a / b, a % b\n}\n\nfunc main() {\n\tq, r := divmod(17, 5)\n\tfmt.Println(q, r)\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "Two results, one call",
+       "steps": [
+        {
+         "line": 5,
+         "note": "two int parameters share one type; two int results in parentheses"
+        },
+        {
+         "line": 6,
+         "note": "return lists both values in order: 17/5 = 3 and 17%5 = 2"
+        },
+        {
+         "line": 10,
+         "note": "the caller receives both results at once"
+        },
+        {
+         "line": 11,
+         "note": "prints: 3 2"
+        }
+       ]
+      },
+      "mistakes": [
+       "Receiving the results in the wrong order (the order is fixed by the signature)",
+       "Calling a two-result function where a single value is expected",
+       "Declaring a result variable you never use instead of writing _",
+       "Long functions with bare returns: it becomes hard to see what is returned"
+      ],
+      "memory": "Think of a Go function as a vending machine with several trays: the signature labels the trays in order, and you must hold out one hand (or a _) for each tray.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Functions",
+        "url": "https://go.dev/tour/basics/4"
+       },
+       {
+        "title": "A Tour of Go: Multiple results",
+        "url": "https://go.dev/tour/basics/6"
+       },
+       {
+        "title": "Effective Go: Multiple return values",
+        "url": "https://go.dev/doc/effective_go#multiple-returns"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-named",
+        "kind": "predict_output",
+        "prompt": "A bill of 10 is split between 3 people. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc split(total int) (each, rest int) {\n\teach = total / 3\n\trest = total % 3\n\treturn\n}\n\nfunc main() {\n\tfmt.Println(split(10))\n}",
+        "answer": "3 1"
+       },
+       {
+        "id": "fill-result-type",
+        "kind": "fill_missing",
+        "prompt": "minMax returns two ints. Complete the result list.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc minMax(a, b int) (int, ___) {\n\tif a < b {\n\t\treturn a, b\n\t}\n\treturn b, a\n}\n\nfunc main() {\n\tlo, hi := minMax(9, 4)\n\tfmt.Println(lo, hi)\n}",
+        "answer": "int",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc minMax(a, b int) (int, int) {\n\tif a < b {\n\t\treturn a, b\n\t}\n\treturn b, a\n}\n\nfunc main() {\n\tlo, hi := minMax(9, 4)\n\tfmt.Println(lo, hi)\n}"
+       },
+       {
+        "id": "fix-order",
+        "kind": "fix_bug",
+        "prompt": "priceWithTax must return the total first and the tax second, so the invoice prints `total=600 tax=100`. Fix the function.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc priceWithTax(cents int) (int, int) {\n\ttax := cents * 20 / 100\n\treturn tax, cents + tax\n}\n\nfunc main() {\n\ttotal, tax := priceWithTax(500)\n\tfmt.Printf(\"total=%d tax=%d\\n\", total, tax)\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc priceWithTax(cents int) (int, int) {\n\ttax := cents * 20 / 100\n\treturn cents + tax, tax\n}\n\nfunc main() {\n\ttotal, tax := priceWithTax(500)\n\tfmt.Printf(\"total=%d tax=%d\\n\", total, tax)\n}",
+        "answer": "total=600 tax=100"
+       },
+       {
+        "id": "write-swap",
+        "kind": "write_from_memory",
+        "prompt": "From memory: write func swap(a, b string) (string, string) that returns its arguments in reverse order, and call it from main so it prints `world hello`.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc swap(a, b string) (string, string) {\n\treturn b, a\n}\n\nfunc main() {\n\tx, y := swap(\"hello\", \"world\")\n\tfmt.Println(x, y)\n}",
+        "answer": "world hello"
+       },
+       {
+        "id": "check-blank",
+        "kind": "concept_check",
+        "prompt": "A function returns (int, error) and you only need the error. What do you write?",
+        "language": "none",
+        "options": [
+         "_, err := f()",
+         "err := f()",
+         "err, _ := f()"
+        ],
+        "correct": 0,
+        "explanation": "Every result needs a place; the blank identifier _ discards the int."
+       },
+       {
+        "id": "compare-tuple",
+        "kind": "concept_compare",
+        "prompt": "How do Go's multiple results differ from Python returning a tuple?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc divmod(a, b int) (int, int) {\n\treturn a / b, a % b\n}\n\nfunc main() {\n\tq, r := divmod(17, 5)\n\tfmt.Println(q, r)\n}",
+        "compare_language": "python",
+        "compare_code": "def divmod_(a, b):\n    return a // b, a % b\n\nq, r = divmod_(17, 5)\nprint(q, r)",
+        "options": [
+         "Go's results are separate typed values, not a tuple object you can store in one variable",
+         "They are identical: Go also returns a tuple",
+         "Go can only return one value"
+        ],
+        "correct": 0,
+        "explanation": "Python packs the values into one tuple. Go has no tuple type: the signature declares each result's type and the caller must receive them separately."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you ignore one return value?",
+        "back": "Assign it to the blank identifier _"
+       },
+       {
+        "front": "What does a bare return do?",
+        "back": "Returns the current values of the named results"
+       },
+       {
+        "front": "Shorter form of (a int, b int)?",
+        "back": "(a, b int)"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "data",
+   "title": "Working with data",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "go.data.slices",
+     "title": "Slices",
+     "summary": "Grow lists with append, loop with range and understand that slices share memory.",
+     "content": {
+      "explanation": "A slice, written []T, is Go's everyday list: `tasks := []string{\"build\", \"test\"}`. It is a small view (pointer, length, capacity) onto an underlying array. len(s) is the number of elements.\n\nappend adds elements and RETURNS the updated slice; it may allocate a new array when capacity runs out, so you always write `s = append(s, x)`. A nil slice (`var s []int`) has length 0 and append works on it, so you rarely need to pre-create one.\n\n`for i, v := range s` loops over index and value; v is a COPY, so assigning to v does not change the slice (use s[i]). Slicing, s[1:3], creates a new view over the SAME array: changing an element through one view is visible through the other.",
+      "syntax": "s := []int{1, 2, 3}\ns = append(s, 4, 5)\npart := s[low:high]      // high excluded\nfor i, v := range s { }",
+      "example": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ttasks := []string{\"build\", \"test\"}\n\ttasks = append(tasks, \"deploy\")\n\tfmt.Println(len(tasks), tasks)\n\tfor i, t := range tasks {\n\t\tfmt.Println(i, t)\n\t}\n\tfmt.Println(tasks[1:])\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "A pipeline of tasks",
+       "steps": [
+        {
+         "line": 6,
+         "note": "a slice literal with two strings"
+        },
+        {
+         "line": 7,
+         "note": "append returns the grown slice; assign it back"
+        },
+        {
+         "line": 8,
+         "note": "prints: 3 [build test deploy]"
+        },
+        {
+         "line": 9,
+         "note": "range yields the index and a copy of each element"
+        },
+        {
+         "line": 12,
+         "note": "tasks[1:] is a view from index 1 to the end: [test deploy]"
+        }
+       ]
+      },
+      "mistakes": [
+       "Calling append without assigning the result back",
+       "Changing the range value variable and expecting the slice to change",
+       "Forgetting that a sub-slice shares the original array",
+       "Indexing past len(s): a runtime panic"
+      ],
+      "memory": "A slice is a window on a shelf: append may move you to a bigger shelf (so keep the new window: s = append(s, x)); two windows on the same shelf see the same books.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Slices",
+        "url": "https://go.dev/tour/moretypes/7"
+       },
+       {
+        "title": "A Tour of Go: Appending to a slice",
+        "url": "https://go.dev/tour/moretypes/15"
+       },
+       {
+        "title": "Go Slices: usage and internals",
+        "url": "https://go.dev/blog/slices-intro"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-share",
+        "kind": "predict_output",
+        "prompt": "A report takes part of a list and edits it. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tnums := []int{1, 2, 3, 4, 5}\n\tpart := nums[1:3]\n\tfmt.Println(part, len(part))\n\tpart[0] = 20\n\tfmt.Println(nums)\n}",
+        "answer": "[2 3] 2\n[1 20 3 4 5]"
+       },
+       {
+        "id": "fill-append",
+        "kind": "fill_missing",
+        "prompt": "Add the new order id to ids.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tids := []int{7, 9}\n\tids = ___(ids, 42)\n\tfmt.Println(ids)\n}",
+        "answer": "append",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tids := []int{7, 9}\n\tids = append(ids, 42)\n\tfmt.Println(ids)\n}"
+       },
+       {
+        "id": "fix-range-copy",
+        "kind": "fix_bug",
+        "prompt": "A shop adds a 10% surcharge to every price. It should print `[110 220 330]` but the prices do not change. Fix the loop.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprices := []int{100, 200, 300}\n\tfor _, p := range prices {\n\t\tp = p + p/10\n\t}\n\tfmt.Println(prices)\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprices := []int{100, 200, 300}\n\tfor i := range prices {\n\t\tprices[i] = prices[i] + prices[i]/10\n\t}\n\tfmt.Println(prices)\n}",
+        "answer": "[110 220 330]",
+        "explanation": "The range value is a copy; write through the index."
+       },
+       {
+        "id": "write-evens",
+        "kind": "write_from_memory",
+        "prompt": "From memory: start with `var evens []int`, append every even number from 1 to 10, then print the slice and its length on one line.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar evens []int\n\tfor i := 1; i <= 10; i++ {\n\t\tif i%2 == 0 {\n\t\t\tevens = append(evens, i)\n\t\t}\n\t}\n\tfmt.Println(evens, len(evens))\n}",
+        "answer": "[2 4 6 8 10] 5"
+       },
+       {
+        "id": "check-append",
+        "kind": "concept_check",
+        "prompt": "Why do you write `s = append(s, x)` instead of just `append(s, x)`?",
+        "language": "none",
+        "options": [
+         "append returns the updated slice, which may point to a new array",
+         "append changes s in place and the assignment is only style",
+         "To convert the slice into an array"
+        ],
+        "correct": 0,
+        "explanation": "When capacity runs out append allocates a new array; only the returned slice sees it. The Go compiler even rejects an append whose result is unused."
+       },
+       {
+        "id": "compare-list",
+        "kind": "concept_compare",
+        "prompt": "What is the main difference between a Python list and a Go slice here?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ts := []int{1, 2}\n\ts = append(s, 3)\n\tfmt.Println(s)\n}",
+        "compare_language": "python",
+        "compare_code": "s = [1, 2]\ns.append(3)\nprint(s)",
+        "options": [
+         "A Go slice holds one element type and append returns the new slice",
+         "A Go slice can mix strings and numbers like a list",
+         "Go has no way to grow a list"
+        ],
+        "correct": 0,
+        "explanation": "list.append mutates in place and lists can mix types; a Go slice is typed ([]int) and append returns the result you assign back."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does append return?",
+        "back": "The updated slice; always assign it back"
+       },
+       {
+        "front": "Does s[1:3] copy the elements?",
+        "back": "No, it is a new view over the same array"
+       },
+       {
+        "front": "len of a nil slice?",
+        "back": "0, and append works on it"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "go.data.maps",
+     "title": "Maps",
+     "summary": "Store key/value data in maps, check presence with comma-ok and delete keys.",
+     "content": {
+      "explanation": "A map, map[K]V, stores values by key: `stock := map[string]int{\"apple\": 5}`. Assign with `stock[\"plum\"] = 7`, remove with `delete(stock, \"plum\")` and count entries with len(stock).\n\nReading a missing key does not fail: it returns the value type's zero value. To tell \"missing\" from \"present with value 0\", use the comma-ok form `n, ok := stock[\"kiwi\"]`; ok is false when the key is absent. Because missing keys read as zero, `counts[w]++` is the idiomatic way to count.\n\nA map must be created before you write to it, with a literal (`map[string]int{}`) or make. Writing to a nil map panics. Iterating with range over a map visits keys in an unspecified order, so sort the keys when order matters; fmt.Println itself prints maps with sorted keys.",
+      "syntax": "m := map[string]int{\"a\": 1}\nm[\"b\"] = 2\nv, ok := m[\"c\"]   // 0, false\ndelete(m, \"a\")\nfor k, v := range m { }   // order not guaranteed",
+      "example": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tstock := map[string]int{\"apple\": 5, \"pear\": 0}\n\tstock[\"plum\"] = 7\n\tn, ok := stock[\"kiwi\"]\n\tfmt.Println(n, ok)\n\tdelete(stock, \"pear\")\n\tfmt.Println(len(stock), stock)\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "An inventory map",
+       "steps": [
+        {
+         "line": 6,
+         "note": "a map literal: fruit name -> quantity"
+        },
+        {
+         "line": 7,
+         "note": "assigning to a new key adds it"
+        },
+        {
+         "line": 8,
+         "note": "comma-ok: kiwi is missing, so n is 0 and ok is false"
+        },
+        {
+         "line": 10,
+         "note": "delete removes the key (no error if it is absent)"
+        },
+        {
+         "line": 11,
+         "note": "prints: 2 map[apple:5 plum:7]"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing to a nil map (var m map[string]int) and getting a panic",
+       "Treating a zero value as 'not found' without the comma-ok check",
+       "Relying on the order of a range loop over a map"
+      ],
+      "memory": "A map is a cloakroom: hand in a ticket (key), get your coat (value). No coat? You get an empty hanger (zero value) - ask 'ok?' to know if there ever was a coat.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Maps",
+        "url": "https://go.dev/tour/moretypes/19"
+       },
+       {
+        "title": "A Tour of Go: Mutating maps",
+        "url": "https://go.dev/tour/moretypes/22"
+       },
+       {
+        "title": "Go maps in action",
+        "url": "https://go.dev/blog/maps"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-count",
+        "kind": "predict_output",
+        "prompt": "A log analyser counts words. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tcounts := map[string]int{}\n\tfor _, w := range []string{\"go\", \"sql\", \"go\", \"go\"} {\n\t\tcounts[w]++\n\t}\n\tfmt.Println(counts[\"go\"], counts[\"sql\"], counts[\"rust\"])\n}",
+        "answer": "3 1 0"
+       },
+       {
+        "id": "fill-ok",
+        "kind": "fill_missing",
+        "prompt": "Only print the price when tea is on the menu.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprices := map[string]int{\"tea\": 3}\n\tif price, ___ := prices[\"tea\"]; ok {\n\t\tfmt.Println(\"tea costs\", price)\n\t}\n}",
+        "answer": "ok",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprices := map[string]int{\"tea\": 3}\n\tif price, ok := prices[\"tea\"]; ok {\n\t\tfmt.Println(\"tea costs\", price)\n\t}\n}"
+       },
+       {
+        "id": "fix-nil-map",
+        "kind": "fix_bug",
+        "prompt": "A session store crashes with `assignment to entry in nil map`. Fix it so it prints 1.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar sessions map[string]int\n\tsessions[\"ana\"] = 1\n\tfmt.Println(len(sessions))\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tsessions := map[string]int{}\n\tsessions[\"ana\"] = 1\n\tfmt.Println(len(sessions))\n}",
+        "answer": "1",
+        "explanation": "A declared map is nil until it is created with a literal or make."
+       },
+       {
+        "id": "write-logins",
+        "kind": "write_from_memory",
+        "prompt": "From memory: count login attempts per user from `[]string{\"ana\", \"bo\", \"ana\"}` into a map and print the map with fmt.Println.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tattempts := map[string]int{}\n\tfor _, u := range []string{\"ana\", \"bo\", \"ana\"} {\n\t\tattempts[u]++\n\t}\n\tfmt.Println(attempts)\n}",
+        "answer": "map[ana:2 bo:1]"
+       },
+       {
+        "id": "check-missing",
+        "kind": "concept_check",
+        "prompt": "What does reading a key that is not in a map[string]int return?",
+        "language": "none",
+        "options": [
+         "0 (the zero value of int)",
+         "a runtime panic",
+         "nil"
+        ],
+        "correct": 0,
+        "explanation": "Reads of missing keys return the zero value; use v, ok := m[k] to know whether it was present."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you know if a key is present?",
+        "back": "v, ok := m[key]; ok is false when absent"
+       },
+       {
+        "front": "What happens when you write to a nil map?",
+        "back": "A runtime panic"
+       },
+       {
+        "front": "Is map iteration order stable?",
+        "back": "No, it is unspecified; sort keys if order matters"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "go.data.structs-methods",
+     "title": "Structs and methods",
+     "summary": "Group fields into structs and attach behaviour with value and pointer receivers.",
+     "content": {
+      "explanation": "A struct groups named fields into one type: `type Account struct { Owner string; Balance int }`. Create one with a composite literal, `Account{Owner: \"Ana\", Balance: 100}`; missing fields get zero values. Read and write fields with a dot.\n\nStructs are values: `b := a` copies every field, so changing b leaves a untouched. A method is a function with a receiver: `func (a Account) Summary() string`. A value receiver works on a copy; a pointer receiver, `func (a *Account) Deposit(n int)`, can change the original.\n\nUse a pointer receiver when the method must modify the struct (or the struct is large), and keep the receiver kind consistent across a type's methods. Go automatically takes the address when you call acc.Deposit(50) on an addressable variable, so the call looks the same.",
+      "syntax": "type Name struct {\n    Field Type\n}\nfunc (n Name) Read() T     { }  // works on a copy\nfunc (n *Name) Change(v T) { }  // modifies the original",
+      "example": "package main\n\nimport \"fmt\"\n\ntype Account struct {\n\tOwner   string\n\tBalance int\n}\n\nfunc (a *Account) Deposit(amount int) {\n\ta.Balance += amount\n}\n\nfunc (a Account) Summary() string {\n\treturn fmt.Sprintf(\"%s: %d\", a.Owner, a.Balance)\n}\n\nfunc main() {\n\tacc := Account{Owner: \"Ana\", Balance: 100}\n\tacc.Deposit(50)\n\tfmt.Println(acc.Summary())\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "A bank account",
+       "steps": [
+        {
+         "line": 5,
+         "note": "a struct type with two named fields"
+        },
+        {
+         "line": 10,
+         "note": "pointer receiver: Deposit changes the caller's account"
+        },
+        {
+         "line": 14,
+         "note": "value receiver: Summary only reads a copy"
+        },
+        {
+         "line": 19,
+         "note": "a composite literal with field names"
+        },
+        {
+         "line": 20,
+         "note": "Go passes &acc automatically for the pointer receiver"
+        },
+        {
+         "line": 21,
+         "note": "prints: Ana: 150"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using a value receiver for a method that must modify the struct",
+       "Expecting b := a to share data: structs are copied",
+       "Mixing value and pointer receivers on the same type without a reason",
+       "Unkeyed literals (Account{\"Ana\", 100}) that break when fields are added"
+      ],
+      "memory": "'Star to change': if the method needs to change the struct, its receiver needs a star (*). No star = it works on a photocopy.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Structs",
+        "url": "https://go.dev/tour/moretypes/2"
+       },
+       {
+        "title": "A Tour of Go: Methods",
+        "url": "https://go.dev/tour/methods/1"
+       },
+       {
+        "title": "A Tour of Go: Pointer receivers",
+        "url": "https://go.dev/tour/methods/4"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-copy",
+        "kind": "predict_output",
+        "prompt": "A map tool copies a point. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\ntype Point struct{ X, Y int }\n\nfunc main() {\n\ta := Point{1, 2}\n\tb := a\n\tb.X = 10\n\tfmt.Println(a, b)\n\tfmt.Printf(\"%+v\\n\", a)\n}",
+        "answer": "{1 2} {10 2}\n{X:1 Y:2}"
+       },
+       {
+        "id": "fill-struct",
+        "kind": "fill_missing",
+        "prompt": "Complete the type declaration.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\ntype Rect ___ {\n\tW, H int\n}\n\nfunc (r Rect) Area() int {\n\treturn r.W * r.H\n}\n\nfunc main() {\n\tfmt.Println(Rect{W: 3, H: 4}.Area())\n}",
+        "answer": "struct",
+        "solution": "package main\n\nimport \"fmt\"\n\ntype Rect struct {\n\tW, H int\n}\n\nfunc (r Rect) Area() int {\n\treturn r.W * r.H\n}\n\nfunc main() {\n\tfmt.Println(Rect{W: 3, H: 4}.Area())\n}"
+       },
+       {
+        "id": "fix-receiver",
+        "kind": "fix_bug",
+        "prompt": "A page-hit counter should print 3 after three visits, but it prints 0. Fix the method.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\ntype Counter struct{ hits int }\n\nfunc (c Counter) Inc() {\n\tc.hits++\n}\n\nfunc main() {\n\tvar c Counter\n\tc.Inc()\n\tc.Inc()\n\tc.Inc()\n\tfmt.Println(c.hits)\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\ntype Counter struct{ hits int }\n\nfunc (c *Counter) Inc() {\n\tc.hits++\n}\n\nfunc main() {\n\tvar c Counter\n\tc.Inc()\n\tc.Inc()\n\tc.Inc()\n\tfmt.Println(c.hits)\n}",
+        "answer": "3",
+        "explanation": "A value receiver increments a copy; a pointer receiver changes the counter itself."
+       },
+       {
+        "id": "write-item",
+        "kind": "write_from_memory",
+        "prompt": "From memory: define type Item with fields Name string, Price int and Qty int, give it a method Total() int (price times quantity), and print `Total: 750` for Item{Name: \"cable\", Price: 250, Qty: 3}.",
+        "language": "go",
+        "solution": "package main\n\nimport \"fmt\"\n\ntype Item struct {\n\tName  string\n\tPrice int\n\tQty   int\n}\n\nfunc (i Item) Total() int {\n\treturn i.Price * i.Qty\n}\n\nfunc main() {\n\tit := Item{Name: \"cable\", Price: 250, Qty: 3}\n\tfmt.Println(\"Total:\", it.Total())\n}",
+        "answer": "Total: 750"
+       },
+       {
+        "id": "check-pointer",
+        "kind": "concept_check",
+        "prompt": "When should a method have a pointer receiver (*T)?",
+        "language": "none",
+        "options": [
+         "When it must modify the struct or the struct is large to copy",
+         "Always, value receivers are deprecated",
+         "Only when the struct has no fields"
+        ],
+        "correct": 0,
+        "explanation": "A value receiver gets a copy; changes to it are lost when the method returns."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Does b := a copy a struct?",
+        "back": "Yes, every field is copied"
+       },
+       {
+        "front": "Value vs pointer receiver?",
+        "back": "Value works on a copy; pointer (*T) can modify the original"
+       },
+       {
+        "front": "What does %+v print for a struct?",
+        "back": "Field names and values, e.g. {X:1 Y:2}"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "practice",
+   "title": "Practice: real programs",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "go.practice.errors",
+     "title": "Errors as values",
+     "summary": "Return errors as the last result, check them right away, and wrap them with context.",
+     "content": {
+      "explanation": "Go has no exceptions for ordinary failures. A function that can fail returns an error as its last result, and the caller checks it at once: `n, err := strconv.Atoi(s); if err != nil { ... }`. A nil error means success. This keeps the failure path visible right where it happens.\n\nCreate simple errors with errors.New(\"message\"), or with fmt.Errorf when you need formatting. Add context as an error travels up with the %w verb: `fmt.Errorf(\"parse %q: %w\", s, err)`. %w wraps the original error, so callers can still recognise it with errors.Is(err, target).\n\nDefine sentinel errors you want callers to test for as package variables, such as `var ErrNotFound = errors.New(\"not found\")`. Compare with errors.Is rather than ==, because == fails once the error is wrapped. Reserve panic for programming mistakes, not for bad input.",
+      "syntax": "func f() (T, error) { return zero, err }\nv, err := f()\nif err != nil { return fmt.Errorf(\"context: %w\", err) }\nerrors.Is(err, ErrSentinel)",
+      "example": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n\t\"strconv\"\n)\n\nvar ErrNotPositive = errors.New(\"quantity must be positive\")\n\nfunc parseQty(s string) (int, error) {\n\tn, err := strconv.Atoi(s)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"parse %q: %w\", s, err)\n\t}\n\tif n <= 0 {\n\t\treturn 0, ErrNotPositive\n\t}\n\treturn n, nil\n}\n\nfunc main() {\n\tfor _, in := range []string{\"3\", \"-1\", \"abc\"} {\n\t\tn, err := parseQty(in)\n\t\tif err != nil {\n\t\t\tfmt.Println(\"error:\", err)\n\t\t\tcontinue\n\t\t}\n\t\tfmt.Println(\"ok:\", n)\n\t}\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "Validating order quantities",
+       "steps": [
+        {
+         "line": 9,
+         "note": "a sentinel error callers can test for"
+        },
+        {
+         "line": 11,
+         "note": "the error is the last result"
+        },
+        {
+         "line": 14,
+         "note": "wrap the conversion error with context using %w"
+        },
+        {
+         "line": 17,
+         "note": "a business rule failure returns the sentinel"
+        },
+        {
+         "line": 19,
+         "note": "success: the value and a nil error"
+        },
+        {
+         "line": 25,
+         "note": "check the error immediately after the call"
+        },
+        {
+         "line": 29,
+         "note": "only reached when err == nil"
+        }
+       ]
+      },
+      "mistakes": [
+       "Ignoring an error with _ and using a meaningless zero value",
+       "Wrapping with %v instead of %w, which loses errors.Is matching",
+       "Comparing wrapped errors with == instead of errors.Is",
+       "Using panic for expected failures such as bad user input"
+      ],
+      "memory": "'Check it where you get it': every `, err :=` is followed by `if err != nil`. %w = 'with' the original error inside.",
+      "docs": [
+       {
+        "title": "A Tour of Go: Errors",
+        "url": "https://go.dev/tour/methods/19"
+       },
+       {
+        "title": "Working with Errors in Go 1.13",
+        "url": "https://go.dev/blog/go1.13-errors"
+       },
+       {
+        "title": "Package errors",
+        "url": "https://pkg.go.dev/errors"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-wrap",
+        "kind": "predict_output",
+        "prompt": "A user service wraps a lookup error. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrNotFound = errors.New(\"not found\")\n\nfunc find(id int) error {\n\tif id != 1 {\n\t\treturn fmt.Errorf(\"user %d: %w\", id, ErrNotFound)\n\t}\n\treturn nil\n}\n\nfunc main() {\n\terr := find(7)\n\tfmt.Println(err)\n\tfmt.Println(errors.Is(err, ErrNotFound), err == ErrNotFound)\n\tfmt.Println(find(1) == nil)\n}",
+        "answer": "user 7: not found\ntrue false\ntrue"
+       },
+       {
+        "id": "fill-check",
+        "kind": "fill_missing",
+        "prompt": "Complete the standard error check.",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tn, err := strconv.Atoi(\"12x\")\n\tif err ___ nil {\n\t\tfmt.Println(\"invalid number\")\n\t\treturn\n\t}\n\tfmt.Println(n)\n}",
+        "answer": "!=",
+        "solution": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tn, err := strconv.Atoi(\"12x\")\n\tif err != nil {\n\t\tfmt.Println(\"invalid number\")\n\t\treturn\n\t}\n\tfmt.Println(n)\n}"
+       },
+       {
+        "id": "fix-wrap",
+        "kind": "fix_bug",
+        "prompt": "When the config file is missing the service should fall back and print `using defaults`, but errors.Is does not recognise the error. Fix the wrapping.",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrMissing = errors.New(\"file missing\")\n\nfunc loadConfig() error {\n\treturn fmt.Errorf(\"load config: %v\", ErrMissing)\n}\n\nfunc main() {\n\terr := loadConfig()\n\tif errors.Is(err, ErrMissing) {\n\t\tfmt.Println(\"using defaults\")\n\t} else if err != nil {\n\t\tfmt.Println(\"fatal:\", err)\n\t}\n}",
+        "solution": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrMissing = errors.New(\"file missing\")\n\nfunc loadConfig() error {\n\treturn fmt.Errorf(\"load config: %w\", ErrMissing)\n}\n\nfunc main() {\n\terr := loadConfig()\n\tif errors.Is(err, ErrMissing) {\n\t\tfmt.Println(\"using defaults\")\n\t} else if err != nil {\n\t\tfmt.Println(\"fatal:\", err)\n\t}\n}",
+        "answer": "using defaults",
+        "explanation": "%v only copies the message; %w keeps the original error inside."
+       },
+       {
+        "id": "write-withdraw",
+        "kind": "write_from_memory",
+        "prompt": "From memory: write func withdraw(balance, amount int) (int, error). If amount is greater than balance, return the unchanged balance and errors.New(\"insufficient funds\"); otherwise return the new balance and nil. In main print fmt.Println(withdraw(100, 30)) and fmt.Println(withdraw(100, 500)).",
+        "language": "go",
+        "solution": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nfunc withdraw(balance, amount int) (int, error) {\n\tif amount > balance {\n\t\treturn balance, errors.New(\"insufficient funds\")\n\t}\n\treturn balance - amount, nil\n}\n\nfunc main() {\n\tfmt.Println(withdraw(100, 30))\n\tfmt.Println(withdraw(100, 500))\n}",
+        "answer": "70 <nil>\n100 insufficient funds"
+       },
+       {
+        "id": "check-idiom",
+        "kind": "concept_check",
+        "prompt": "What is the idiomatic way for a Go function to report that a user typed an invalid quantity?",
+        "language": "none",
+        "options": [
+         "Return an error as the last result",
+         "Call panic with a message",
+         "Return -1 and print a warning"
+        ],
+        "correct": 0,
+        "explanation": "Expected failures are values: return an error and let the caller decide what to do."
+       },
+       {
+        "id": "compare-exceptions",
+        "kind": "concept_compare",
+        "prompt": "How does the Go version differ from the Python version?",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tn, err := strconv.Atoi(\"abc\")\n\tif err != nil {\n\t\tfmt.Println(\"bad input\")\n\t\treturn\n\t}\n\tfmt.Println(n)\n}",
+        "compare_language": "python",
+        "compare_code": "try:\n    n = int(\"abc\")\n    print(n)\nexcept ValueError:\n    print(\"bad input\")",
+        "options": [
+         "Go returns the error as a value checked with if; Python raises an exception caught by except",
+         "Both raise exceptions",
+         "Go ignores the error automatically"
+        ],
+        "correct": 0,
+        "explanation": "strconv.Atoi returns (int, error); nothing is thrown, so the check sits right after the call."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does a nil error mean?",
+        "back": "Success"
+       },
+       {
+        "front": "%w vs %v in fmt.Errorf?",
+        "back": "%w wraps the error so errors.Is/As can find it; %v only formats its text"
+       },
+       {
+        "front": "How do you test for a wrapped sentinel error?",
+        "back": "errors.Is(err, ErrSentinel)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "go.practice.order-summary",
+     "title": "Mini project: an order summary",
+     "summary": "Combine strings, strconv, structs, slices and errors to total a list of order lines.",
+     "content": {
+      "explanation": "Real programs read text and turn it into typed data. Here a shop exports order lines like `pen,3,150` (SKU, quantity, price in cents). We split each line with strings.Split, convert the numbers with strconv.Atoi, and store the result in a Line struct.\n\nEach step can fail, so parseLine returns (Line, error). The main loop skips bad lines with a message instead of stopping the whole report, and accumulates the total in integer cents. Money is kept in integers to avoid floating-point rounding errors.\n\nFinally the total is printed as dollars and cents with Printf: %d for the dollars and %02d for the cents, which pads 5 to 05. Useful helpers from the strings package: Fields (split on any whitespace), Join, Contains, ToUpper and TrimSpace.",
+      "syntax": "parts := strings.Split(\"a,b,c\", \",\")   // [a b c]\nn, err := strconv.Atoi(\"42\")\nfmt.Printf(\"$%d.%02d\\n\", cents/100, cents%100)",
+      "example": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n\t\"strings\"\n)\n\ntype Line struct {\n\tSKU   string\n\tQty   int\n\tCents int\n}\n\nfunc parseLine(s string) (Line, error) {\n\tparts := strings.Split(s, \",\")\n\tif len(parts) != 3 {\n\t\treturn Line{}, fmt.Errorf(\"bad line %q\", s)\n\t}\n\tqty, err := strconv.Atoi(parts[1])\n\tif err != nil {\n\t\treturn Line{}, err\n\t}\n\tcents, err := strconv.Atoi(parts[2])\n\tif err != nil {\n\t\treturn Line{}, err\n\t}\n\treturn Line{SKU: parts[0], Qty: qty, Cents: cents}, nil\n}\n\nfunc main() {\n\tinput := []string{\"pen,3,150\", \"book,1,1299\", \"oops\"}\n\ttotal := 0\n\tfor _, s := range input {\n\t\tl, err := parseLine(s)\n\t\tif err != nil {\n\t\t\tfmt.Println(\"skip:\", err)\n\t\t\tcontinue\n\t\t}\n\t\ttotal += l.Qty * l.Cents\n\t}\n\tfmt.Printf(\"total: $%d.%02d\\n\", total/100, total%100)\n}",
+      "example_language": "go",
+      "visual": {
+       "kind": "trace",
+       "title": "From text to a total",
+       "steps": [
+        {
+         "line": 9,
+         "note": "a struct for one typed order line"
+        },
+        {
+         "line": 16,
+         "note": "split the CSV-like text on commas"
+        },
+        {
+         "line": 18,
+         "note": "reject lines with the wrong number of fields"
+        },
+        {
+         "line": 20,
+         "note": "convert the quantity, returning any error"
+        },
+        {
+         "line": 28,
+         "note": "a fully typed Line and a nil error"
+        },
+        {
+         "line": 36,
+         "note": "bad lines are reported and skipped"
+        },
+        {
+         "line": 40,
+         "note": "integer cents: 450 + 1299 = 1749"
+        },
+        {
+         "line": 42,
+         "note": "prints: total: $17.49"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using float64 for money and getting rounding errors",
+       "Printing cents with %d so 5 cents shows as .5",
+       "Stopping the whole batch on the first bad line when skipping is acceptable",
+       "Indexing parts[2] before checking len(parts)"
+      ],
+      "memory": "'Split, convert, check, add': the four beats of every parsing loop. Money lives in cents, and %02d always shows two digits.",
+      "docs": [
+       {
+        "title": "Package strings",
+        "url": "https://pkg.go.dev/strings"
+       },
+       {
+        "title": "Package strconv",
+        "url": "https://pkg.go.dev/strconv"
+       },
+       {
+        "title": "Package fmt",
+        "url": "https://pkg.go.dev/fmt"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-strings",
+        "kind": "predict_output",
+        "prompt": "A CLI parses a command. What does this print?",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\twords := strings.Fields(\"  deploy   web  api \")\n\tfmt.Println(len(words), strings.Join(words, \"+\"))\n\tfmt.Println(strings.ToUpper(words[0]), strings.Contains(\"api-gateway\", \"gate\"))\n}",
+        "answer": "3 deploy+web+api\nDEPLOY true"
+       },
+       {
+        "id": "fill-atoi",
+        "kind": "fill_missing",
+        "prompt": "Convert the text quantity to an int.",
+        "language": "go",
+        "code": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tn, err := strconv.___(\"42\")\n\tfmt.Println(n*2, err)\n}",
+        "answer": "Atoi",
+        "solution": "package main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tn, err := strconv.Atoi(\"42\")\n\tfmt.Println(n*2, err)\n}"
+       },
+       {
+        "id": "fix-cents",
+        "kind": "fix_bug",
+        "prompt": "A receipt for 505 cents should print `$5.05`, but it prints `$5.5`. Fix the format.",
+        "language": "go",
+        "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tcents := 505\n\tfmt.Printf(\"$%d.%d\\n\", cents/100, cents%100)\n}",
+        "solution": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tcents := 505\n\tfmt.Printf(\"$%d.%02d\\n\", cents/100, cents%100)\n}",
+        "answer": "$5.05",
+        "explanation": "%02d pads the cents to two digits with a leading zero."
+       },
+       {
+        "id": "write-levels",
+        "kind": "write_from_memory",
+        "prompt": "From memory: given the log lines `INFO start`, `ERROR db down`, `INFO ok` and `ERROR timeout` in a slice, count lines per level (the first word, via strings.Fields) and print `INFO=2 ERROR=2` with Printf.",
+        "language": "go",
+        "solution": "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tlines := []string{\"INFO start\", \"ERROR db down\", \"INFO ok\", \"ERROR timeout\"}\n\tcounts := map[string]int{}\n\tfor _, l := range lines {\n\t\tlevel := strings.Fields(l)[0]\n\t\tcounts[level]++\n\t}\n\tfmt.Printf(\"INFO=%d ERROR=%d\\n\", counts[\"INFO\"], counts[\"ERROR\"])\n}",
+        "answer": "INFO=2 ERROR=2"
+       },
+       {
+        "id": "check-money",
+        "kind": "concept_check",
+        "prompt": "Why does the order summary keep totals in integer cents?",
+        "language": "none",
+        "options": [
+         "Integers are exact; float64 can produce rounding errors such as 0.1 + 0.2 != 0.3",
+         "Go has no floating-point type",
+         "Printf cannot print floats"
+        ],
+        "correct": 0,
+        "explanation": "Binary floating point cannot represent most decimal fractions exactly; cents avoid that."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Split on any whitespace?",
+        "back": "strings.Fields(s)"
+       },
+       {
+        "front": "Text to int?",
+        "back": "strconv.Atoi(s), which returns (int, error)"
+       },
+       {
+        "front": "Print 5 as 05?",
+        "back": "Printf with %02d"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

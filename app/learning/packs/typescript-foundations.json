@@ -1,0 +1,1041 @@
+{
+ "id": "typescript-foundations",
+ "version": "1.0.0",
+ "title": "TypeScript foundations",
+ "summary": "Add static types to JavaScript: annotations and inference, unions and narrowing, interfaces, optional fields and generics, practised on real functions.",
+ "technology": "typescript",
+ "technology_name": "TypeScript",
+ "category": "programming",
+ "level": "beginner",
+ "objective": "Use TypeScript's type system to catch mistakes before code runs: annotate and infer types, model choices with unions and narrow them safely, describe objects with interfaces and generics, and type real functions such as a checkout total and an API result. You also learn where types stop: they are erased at runtime, so external data still needs real checks.",
+ "language": "typescript",
+ "prerequisites": [
+  "JavaScript foundations (variables, functions, arrays and objects)"
+ ],
+ "sources": [
+  {
+   "title": "The TypeScript Handbook",
+   "url": "https://www.typescriptlang.org/docs/handbook/intro.html"
+  },
+  {
+   "title": "Everyday Types",
+   "url": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html"
+  },
+  {
+   "title": "Narrowing",
+   "url": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html"
+  },
+  {
+   "title": "Generics",
+   "url": "https://www.typescriptlang.org/docs/handbook/2/generics.html"
+  }
+ ],
+ "modules": [
+  {
+   "key": "types",
+   "title": "Types",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "typescript.types.annotations-inference",
+     "title": "Type annotations and inference",
+     "summary": "Describe values with types where it helps and let TypeScript infer the rest.",
+     "content": {
+      "explanation": "TypeScript is JavaScript plus a static type checker. You write annotations such as `price: number` and the compiler (tsc, or your editor) reports mistakes before the code runs. The types are then erased: the JavaScript that runs is exactly your code without them.\n\nYou rarely need to annotate everything. TypeScript infers types from values: `let count = 0` is a number, `const items = ['pen']` is a string[]. Annotate function parameters (they cannot be inferred), and add return types on exported or important functions to document intent.\n\nBecause types are erased, they never convert or check values at runtime. `input as number` only tells the compiler to trust you; a string stays a string. Data from outside (forms, JSON, URLs) must be converted and checked with real code such as `Number(input)`.",
+      "syntax": "let count: number = 0\nconst names: string[] = []\nfunction total(price: number, qty: number): number {\n  return price * qty\n}",
+      "example": "function lineTotal(price: number, qty: number): number {\n  return price * qty\n}\nconst items: string[] = ['pen', 'book']\nlet count = items.length\nconsole.log(lineTotal(2.5, 4), count)",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "parameters and return value are annotated as number"
+        },
+        {
+         "line": 4,
+         "note": "an explicit array type: only strings may be added"
+        },
+        {
+         "line": 5,
+         "note": "no annotation needed: count is inferred as number"
+        },
+        {
+         "line": 6,
+         "note": "prints 10 2"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using `as` to 'convert' a value: assertions are erased and change nothing at runtime",
+       "Annotating every local variable instead of relying on inference",
+       "Leaving parameters unannotated, so they become implicitly any (an error under strict mode)"
+      ],
+      "memory": "Types are scaffolding: essential while you build, removed before anyone lives in the house.",
+      "docs": [
+       {
+        "title": "Everyday Types (TypeScript Handbook)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html"
+       },
+       {
+        "title": "Type Inference (TypeScript Handbook)",
+        "url": "https://www.typescriptlang.org/docs/handbook/type-inference.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-typeof",
+        "kind": "predict_output",
+        "prompt": "Annotations do not change values. What does this print?",
+        "language": "typescript",
+        "code": "const n: number = 5\nconst label: string = `n=${n}`\nconsole.log(label, typeof n)",
+        "answer": "n=5 number"
+       },
+       {
+        "id": "fix-assertion",
+        "kind": "fix_bug",
+        "prompt": "An order form reads the quantity from a text input. parseQuantity('3') + 1 gives '31' instead of 4. Fix it.",
+        "language": "typescript",
+        "code": "function parseQuantity(input: string): number {\n  return input as unknown as number\n}",
+        "solution": "function parseQuantity(input: string): number {\n  return Number(input)\n}",
+        "tests": [
+         "parseQuantity('3') + 1 === 4",
+         "typeof parseQuantity('7') === 'number'"
+        ],
+        "explanation": "A type assertion is erased at runtime: the value is still the string '3'. Number() really converts it."
+       },
+       {
+        "id": "write-average",
+        "kind": "write_from_memory",
+        "prompt": "Write average(values: number[]): number. It returns the mean of the values, and 0 for an empty array.",
+        "language": "typescript",
+        "solution": "function average(values: number[]): number {\n  if (values.length === 0) return 0\n  return values.reduce((sum, v) => sum + v, 0) / values.length\n}",
+        "tests": [
+         "average([2, 4]) === 3",
+         "average([]) === 0",
+         "average([5]) === 5"
+        ]
+       },
+       {
+        "id": "fill-param",
+        "kind": "fill_missing",
+        "prompt": "Annotate the parameter so only strings can be passed.",
+        "language": "typescript",
+        "code": "function shout(text: ___): string {\n  return text.toUpperCase()\n}\nconsole.log(shout('hi'))",
+        "answer": "string",
+        "solution": "function shout(text: string): string {\n  return text.toUpperCase()\n}\nconsole.log(shout('hi'))"
+       },
+       {
+        "id": "check-infer",
+        "kind": "concept_check",
+        "prompt": "What type does TypeScript infer for `let city = 'Oslo'`?",
+        "language": "none",
+        "options": [
+         "string",
+         "the literal type 'Oslo'",
+         "any"
+        ],
+        "correct": 0,
+        "explanation": "A let can be reassigned, so it widens to string. `const city = 'Oslo'` would get the literal type 'Oslo'."
+       },
+       {
+        "id": "check-runtime",
+        "kind": "concept_check",
+        "prompt": "What happens to type annotations when TypeScript code runs?",
+        "language": "none",
+        "options": [
+         "They are checked again at runtime",
+         "They are erased; the runtime never sees them",
+         "They convert values to the annotated type"
+        ],
+        "correct": 1,
+        "explanation": "Type checking happens only at compile time."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Do TypeScript types exist at runtime?",
+        "back": "No. They are erased; only the JavaScript runs."
+       },
+       {
+        "front": "What should you always annotate?",
+        "back": "Function parameters (and usually exported function return types)."
+       },
+       {
+        "front": "Does `x as number` convert x?",
+        "back": "No. It only changes what the compiler believes."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "typescript.types.union-literal",
+     "title": "Union and literal types",
+     "summary": "Allow one of several types or one of a fixed set of exact values.",
+     "content": {
+      "explanation": "A union type `A | B` accepts a value of either type: `type Id = string | number`. Before you use a union value in a type-specific way, you must narrow it (next lesson).\n\nA literal type is one exact value: `'sm'`, `42`, `true`. A union of literals is the idiomatic way to describe a fixed set of options, such as `type Size = 'sm' | 'md' | 'lg'`. The compiler rejects any other string and your editor autocompletes the allowed ones.\n\nLiteral unions are plain types, so they are erased at runtime and need no extra JavaScript, which is why modern code prefers them to enums.",
+      "syntax": "type Id = string | number\ntype Size = 'sm' | 'md' | 'lg'\nfunction pad(size: Size): number { ... }",
+      "example": "type Size = 'sm' | 'md' | 'lg'\ntype Id = string | number\nfunction padding(size: Size): number {\n  return size === 'sm' ? 4 : size === 'md' ? 8 : 16\n}\nconst userId: Id = 42\nconsole.log(padding('md'), userId)",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "only these three strings are valid sizes"
+        },
+        {
+         "line": 2,
+         "note": "an id may be a string or a number"
+        },
+        {
+         "line": 3,
+         "note": "padding('xl') would be a compile error"
+        },
+        {
+         "line": 7,
+         "note": "prints 8 42"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using string where a literal union would catch typos",
+       "Calling a string method on a string | number value without narrowing first",
+       "Forgetting a case when handling every member of a union"
+      ],
+      "memory": "A union is a door with several keys; a literal union is a menu: you can order only what is printed on it.",
+      "docs": [
+       {
+        "title": "Union types (Everyday Types)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#union-types"
+       },
+       {
+        "title": "Literal types (Everyday Types)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#literal-types"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-status",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "typescript",
+        "code": "type Status = 'idle' | 'loading' | 'done'\nconst order: Status[] = ['idle', 'loading', 'done']\nconsole.log(order.indexOf('done'))",
+        "answer": "2"
+       },
+       {
+        "id": "fix-switch",
+        "kind": "fix_bug",
+        "prompt": "A billing page shows 50 seats for the 'pro' plan, which should have 5. Fix seatLimit.",
+        "language": "typescript",
+        "code": "type Plan = 'free' | 'pro' | 'team'\nfunction seatLimit(plan: Plan): number {\n  let limit = 1\n  switch (plan) {\n    case 'pro':\n      limit = 5\n    case 'team':\n      limit = 50\n  }\n  return limit\n}",
+        "solution": "type Plan = 'free' | 'pro' | 'team'\nfunction seatLimit(plan: Plan): number {\n  let limit = 1\n  switch (plan) {\n    case 'pro':\n      limit = 5\n      break\n    case 'team':\n      limit = 50\n      break\n  }\n  return limit\n}",
+        "tests": [
+         "seatLimit('pro') === 5",
+         "seatLimit('team') === 50",
+         "seatLimit('free') === 1"
+        ],
+        "explanation": "Without break, the 'pro' case falls through into 'team'. (The noFallthroughCasesInSwitch compiler option reports this.)"
+       },
+       {
+        "id": "fill-union",
+        "kind": "fill_missing",
+        "prompt": "Declare a theme that is either 'light' or 'dark'.",
+        "language": "typescript",
+        "code": "type Theme = 'light' ___ 'dark'\nconst t: Theme = 'dark'\nconsole.log(t)",
+        "answer": "|",
+        "solution": "type Theme = 'light' | 'dark'\nconst t: Theme = 'dark'\nconsole.log(t)"
+       },
+       {
+        "id": "check-assign",
+        "kind": "concept_check",
+        "prompt": "Which value can be assigned to `let align: 'left' | 'right'`?",
+        "language": "none",
+        "options": [
+         "'left'",
+         "'center'",
+         "any string"
+        ],
+        "correct": 0,
+        "explanation": "Only the listed literal values are allowed."
+       },
+       {
+        "id": "compare-literal",
+        "kind": "concept_compare",
+        "prompt": "Both describe a theme setting. What do they do at runtime?",
+        "language": "typescript",
+        "code": "type Theme = 'light' | 'dark'",
+        "compare_language": "python",
+        "compare_code": "from typing import Literal\n\nTheme = Literal['light', 'dark']",
+        "options": [
+         "Nothing: a type checker (tsc, mypy) enforces them before running",
+         "Both throw an error when a wrong value is assigned",
+         "Only the Python version is checked at runtime"
+        ],
+        "correct": 0,
+        "explanation": "TypeScript types are erased, and Python does not enforce type hints at runtime; both rely on a static checker."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Write a type for 'sm', 'md' or 'lg'.",
+        "back": "type Size = 'sm' | 'md' | 'lg'"
+       },
+       {
+        "front": "Why prefer literal unions over enums?",
+        "back": "They are erased (no runtime code) and stay plain strings."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "typescript.types.narrowing",
+     "title": "Narrowing",
+     "summary": "Use runtime checks so TypeScript knows which member of a union you have.",
+     "content": {
+      "explanation": "Narrowing is how you go from `string | number` to just `string`. TypeScript follows your control flow: after `if (typeof id === 'number')` it knows id is a number inside the block and a string after an early return.\n\nUseful checks: `typeof` for primitives, `Array.isArray(x)`, `x === null`, `'prop' in obj`, `x instanceof Date`. For unions of objects, give each member a common literal field such as `kind` and compare it: a discriminated union.\n\nBe careful with truthiness checks such as `if (!value)`: they also treat 0, '' and NaN as missing. Use `=== null` or `=== undefined` when those are valid values.",
+      "syntax": "if (typeof x === 'string') { /* x: string */ }\nif (Array.isArray(x)) { /* x: T[] */ }\nif (shape.kind === 'circle') { /* the circle member */ }",
+      "example": "function formatId(id: string | number): string {\n  if (typeof id === 'number') {\n    return id.toFixed(0).padStart(5, '0')\n  }\n  return id.toUpperCase()\n}\nconsole.log(formatId(42), formatId('ab7'))",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "id could be either type here"
+        },
+        {
+         "line": 2,
+         "note": "typeof check narrows id to number in this block"
+        },
+        {
+         "line": 5,
+         "note": "after the return, only string is left"
+        },
+        {
+         "line": 7,
+         "note": "prints 00042 AB7"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using `if (!x)` when 0 or '' are valid values",
+       "Forgetting that typeof null is 'object'",
+       "Casting with `as` instead of checking, which hides real bugs"
+      ],
+      "memory": "Narrowing is a bouncer with a checklist: after each check, fewer types are allowed into the room.",
+      "docs": [
+       {
+        "title": "Narrowing (TypeScript Handbook)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-isarray",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "typescript",
+        "code": "function describe(value: string | string[]): number {\n  return Array.isArray(value) ? value.length : 1\n}\nconsole.log(describe(['a', 'b']), describe('ab'))",
+        "answer": "2 1"
+       },
+       {
+        "id": "fix-truthy",
+        "kind": "fix_bug",
+        "prompt": "An inventory badge shows 'unknown' for products with 0 in stock. null means unknown; 0 must show '0 left'. Fix stockLabel.",
+        "language": "typescript",
+        "code": "function stockLabel(stock: number | null): string {\n  if (!stock) return 'unknown'\n  return stock + ' left'\n}",
+        "solution": "function stockLabel(stock: number | null): string {\n  if (stock === null) return 'unknown'\n  return stock + ' left'\n}",
+        "tests": [
+         "stockLabel(0) === '0 left'",
+         "stockLabel(null) === 'unknown'",
+         "stockLabel(3) === '3 left'"
+        ],
+        "explanation": "!stock is also true for 0. Compare with null explicitly."
+       },
+       {
+        "id": "write-length",
+        "kind": "write_from_memory",
+        "prompt": "Write totalLength(input: string | string[]): number. A string returns its length; an array returns the sum of its strings' lengths.",
+        "language": "typescript",
+        "solution": "function totalLength(input: string | string[]): number {\n  if (typeof input === 'string') return input.length\n  return input.reduce((sum, s) => sum + s.length, 0)\n}",
+        "tests": [
+         "totalLength('abc') === 3",
+         "totalLength(['ab', 'c']) === 3",
+         "totalLength([]) === 0"
+        ]
+       },
+       {
+        "id": "fill-kind",
+        "kind": "fill_missing",
+        "prompt": "Narrow the shape by its discriminant field.",
+        "language": "typescript",
+        "code": "type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number }\nfunction area(s: Shape): number {\n  if (s.___ === 'circle') return Math.PI * s.r * s.r\n  return s.side * s.side\n}\nconsole.log(area({ kind: 'square', side: 3 }))",
+        "answer": "kind",
+        "solution": "type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number }\nfunction area(s: Shape): number {\n  if (s.kind === 'circle') return Math.PI * s.r * s.r\n  return s.side * s.side\n}\nconsole.log(area({ kind: 'square', side: 3 }))"
+       },
+       {
+        "id": "check-null",
+        "kind": "concept_check",
+        "prompt": "value is `object | null`. Why is `typeof value === 'object'` not enough to use value safely?",
+        "language": "none",
+        "options": [
+         "Because typeof null is also 'object'",
+         "Because typeof never works on objects",
+         "It is enough"
+        ],
+        "correct": 0,
+        "explanation": "A JavaScript quirk: typeof null === 'object'. Add `value !== null`."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "typeof null?",
+        "back": "'object' (so check null explicitly)."
+       },
+       {
+        "front": "What is a discriminated union?",
+        "back": "A union of object types sharing a literal field (like kind) you can compare to narrow."
+       },
+       {
+        "front": "Why avoid `if (!count)` for numbers?",
+        "back": "0 is falsy, so a valid 0 is treated as missing."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "objects",
+   "title": "Objects and generics",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "typescript.objects.interfaces-types",
+     "title": "Interfaces and type aliases",
+     "summary": "Describe object shapes with interface or type, and know when each fits.",
+     "content": {
+      "explanation": "Both `interface User { ... }` and `type User = { ... }` describe the shape of an object, and for plain object shapes they are mostly interchangeable. TypeScript is structural: any value with the required properties fits, whatever it was called.\n\nAn interface can extend others (`interface Admin extends User`) and can be declared again to add fields (declaration merging), which libraries use. A type alias can name anything: unions, literal types, tuples, functions, and combine shapes with an intersection `A & B`.\n\nA common convention: interface for object shapes you expose, type for unions and everything else. Pick one convention per codebase and stay consistent.",
+      "syntax": "interface User {\n  id: number\n  name: string\n}\ninterface Admin extends User {\n  permissions: string[]\n}\ntype Contact = User & { email: string }",
+      "example": "interface User {\n  id: number\n  name: string\n}\ninterface Admin extends User {\n  permissions: string[]\n}\ntype Contact = User & { email: string }\nconst admin: Admin = { id: 1, name: 'Ada', permissions: ['billing'] }\nconst contact: Contact = { id: 2, name: 'Lin', email: 'lin@example.com' }\nconsole.log(admin.permissions.length, contact.email)",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "an interface describes the User shape"
+        },
+        {
+         "line": 5,
+         "note": "Admin has every User field plus permissions"
+        },
+        {
+         "line": 8,
+         "note": "an intersection type alias adds email"
+        },
+        {
+         "line": 11,
+         "note": "prints 1 lin@example.com"
+        }
+       ]
+      },
+      "mistakes": [
+       "Trying to write a union with an interface (only a type alias can)",
+       "Expecting an interface to exist at runtime (you cannot use instanceof with it)",
+       "Mixing interface and type for the same kind of thing without a convention"
+      ],
+      "memory": "interface = a blueprint you can extend and re-open; type = a label you can stick on anything, even a union.",
+      "docs": [
+       {
+        "title": "Object Types (TypeScript Handbook)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/objects.html"
+       },
+       {
+        "title": "Interfaces vs type aliases (Everyday Types)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#differences-between-type-aliases-and-interfaces"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-structural",
+        "kind": "predict_output",
+        "prompt": "Structural typing: loc has an extra property. What does this print?",
+        "language": "typescript",
+        "code": "interface Point {\n  x: number\n  y: number\n}\nfunction len(p: Point): number {\n  return Math.sqrt(p.x * p.x + p.y * p.y)\n}\nconst loc = { x: 3, y: 4, label: 'home' }\nconsole.log(len(loc))",
+        "answer": "5"
+       },
+       {
+        "id": "fix-defaults",
+        "kind": "fix_bug",
+        "prompt": "New users get role 'member' by default, but an admin invite ends up as 'member' too. Fix createUser so a role passed in wins.",
+        "language": "typescript",
+        "code": "type Defaults = { role: string; active: boolean }\ntype NewUser = { name: string; role?: string }\nfunction createUser(input: NewUser): Defaults & NewUser {\n  return { ...input, role: 'member', active: true }\n}",
+        "solution": "type Defaults = { role: string; active: boolean }\ntype NewUser = { name: string; role?: string }\nfunction createUser(input: NewUser): Defaults & NewUser {\n  return { role: 'member', active: true, ...input }\n}",
+        "tests": [
+         "createUser({ name: 'Ada', role: 'admin' }).role === 'admin'",
+         "createUser({ name: 'Lin' }).role === 'member'",
+         "createUser({ name: 'Lin' }).active === true"
+        ],
+        "explanation": "Later properties win in an object literal, so the defaults must come before the spread."
+       },
+       {
+        "id": "write-pending",
+        "kind": "write_from_memory",
+        "prompt": "Declare interface Task { title: string; done: boolean } and write pending(tasks: Task[]): string[], returning the titles of the tasks that are not done.",
+        "language": "typescript",
+        "solution": "interface Task {\n  title: string\n  done: boolean\n}\nfunction pending(tasks: Task[]): string[] {\n  return tasks.filter((t) => !t.done).map((t) => t.title)\n}",
+        "tests": [
+         "pending([{ title: 'a', done: true }, { title: 'b', done: false }]).join() === 'b'",
+         "pending([]).length === 0"
+        ]
+       },
+       {
+        "id": "check-alias-only",
+        "kind": "concept_check",
+        "prompt": "Which of these can ONLY be written with a type alias?",
+        "language": "none",
+        "options": [
+         "type Id = string | number",
+         "An object with id and name fields",
+         "A shape that extends another shape"
+        ],
+        "correct": 0,
+        "explanation": "Interfaces describe object shapes; unions need a type alias."
+       },
+       {
+        "id": "compare-typeddict",
+        "kind": "concept_compare",
+        "prompt": "Both describe a user record. Which statement is true?",
+        "language": "typescript",
+        "code": "interface User {\n  id: number\n  name: string\n}",
+        "compare_language": "python",
+        "compare_code": "from typing import TypedDict\n\nclass User(TypedDict):\n    id: int\n    name: str",
+        "options": [
+         "Neither validates data at runtime; they describe shapes for the type checker",
+         "Both throw at runtime when a field is missing",
+         "The TypeScript interface becomes a JavaScript class"
+        ],
+        "correct": 0,
+        "explanation": "A TypedDict is a plain dict at runtime and an interface is erased. Validate external data with real checks."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Interface or type for a union?",
+        "back": "type (interfaces cannot express unions)."
+       },
+       {
+        "front": "How does an interface reuse another?",
+        "back": "interface Admin extends User { ... }"
+       },
+       {
+        "front": "Structural typing means...",
+        "back": "Compatibility depends on the shape, not on the declared name."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "typescript.objects.optional-readonly",
+     "title": "Optional and readonly properties",
+     "summary": "Mark properties that may be missing or must not be reassigned, and handle them safely.",
+     "content": {
+      "explanation": "A `?` after a property name makes it optional: `nickname?: string` means the property may be absent, so its type is `string | undefined` when you read it. Handle the missing case with optional chaining `p.nickname?.length` and the nullish coalescing operator `??`.\n\n`??` falls back only when the left side is `null` or `undefined`, while `||` also replaces 0, '' and false. For numbers and strings with a meaningful empty value, use `??`.\n\n`readonly` makes the compiler reject reassignment of a property (`readonly id: string`), and `readonly string[]` forbids push and other changes. Like all types it is erased: at runtime nothing is frozen. Use `Object.freeze` when you need runtime protection.",
+      "syntax": "interface Settings {\n  readonly id: string\n  theme?: 'light' | 'dark'\n}\nconst size = s.fontSize ?? 14\nconst len = s.theme?.length",
+      "example": "interface Settings {\n  readonly id: string\n  theme?: 'light' | 'dark'\n  fontSize?: number\n}\nfunction fontSizeOf(s: Settings): number {\n  return s.fontSize ?? 14\n}\nconst s: Settings = { id: 'u1', theme: 'dark' }\nconsole.log(fontSizeOf(s), s.theme)",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 2,
+         "note": "id can be set once, never reassigned (compile-time rule)"
+        },
+        {
+         "line": 3,
+         "note": "theme may be missing"
+        },
+        {
+         "line": 7,
+         "note": "?? uses 14 only when fontSize is null or undefined"
+        },
+        {
+         "line": 10,
+         "note": "prints 14 dark"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using || for defaults and losing valid 0 or '' values",
+       "Assuming readonly freezes the object at runtime",
+       "Reading an optional property's methods without ?. or a check"
+      ],
+      "memory": "? = 'maybe there', ?? = 'if it's not there, use this', readonly = 'look, don't touch' (but only the compiler is watching).",
+      "docs": [
+       {
+        "title": "Object Types: property modifiers",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/objects.html#property-modifiers"
+       },
+       {
+        "title": "Nullish coalescing operator (??) on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Nullish_coalescing"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-optional",
+        "kind": "predict_output",
+        "prompt": "nickname is optional and missing. What does this print?",
+        "language": "typescript",
+        "code": "interface Profile {\n  name: string\n  nickname?: string\n}\nconst p: Profile = { name: 'Ada' }\nconsole.log(p.nickname, p.nickname?.length)",
+        "answer": "undefined undefined"
+       },
+       {
+        "id": "fix-nullish",
+        "kind": "fix_bug",
+        "prompt": "A media player restores the saved volume. Muted users (level 0) come back at 50. Default to 50 only when no level was saved.",
+        "language": "typescript",
+        "code": "interface Volume {\n  level?: number\n}\nfunction levelOf(v: Volume): number {\n  return v.level || 50\n}",
+        "solution": "interface Volume {\n  level?: number\n}\nfunction levelOf(v: Volume): number {\n  return v.level ?? 50\n}",
+        "tests": [
+         "levelOf({ level: 0 }) === 0",
+         "levelOf({}) === 50",
+         "levelOf({ level: 80 }) === 80"
+        ],
+        "explanation": "|| treats 0 as missing; ?? only replaces null and undefined."
+       },
+       {
+        "id": "fill-optional",
+        "kind": "fill_missing",
+        "prompt": "Orders may or may not have a coupon. Make coupon optional so the object below is valid.",
+        "language": "typescript",
+        "code": "interface Order {\n  id: number\n  coupon___: string\n}\nconst o: Order = { id: 7 }\nconsole.log(o.id)",
+        "answer": "?",
+        "solution": "interface Order {\n  id: number\n  coupon?: string\n}\nconst o: Order = { id: 7 }\nconsole.log(o.id)"
+       },
+       {
+        "id": "write-display",
+        "kind": "write_from_memory",
+        "prompt": "Write displayName(u: { first: string; last?: string }): string. It returns 'first last', or just first when last is missing.",
+        "language": "typescript",
+        "solution": "function displayName(u: { first: string; last?: string }): string {\n  return u.last ? `${u.first} ${u.last}` : u.first\n}",
+        "tests": [
+         "displayName({ first: 'Ada', last: 'Lovelace' }) === 'Ada Lovelace'",
+         "displayName({ first: 'Lin' }) === 'Lin'"
+        ]
+       },
+       {
+        "id": "check-readonly",
+        "kind": "concept_check",
+        "prompt": "A property is declared `readonly`. What stops a plain JavaScript caller from changing it at runtime?",
+        "language": "none",
+        "options": [
+         "readonly itself",
+         "Nothing, unless you also use something like Object.freeze",
+         "TypeScript inserts a runtime check"
+        ],
+        "correct": 1,
+        "explanation": "readonly is a compile-time rule only; the emitted JavaScript has no trace of it."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Type of an optional property `x?: number` when read?",
+        "back": "number | undefined"
+       },
+       {
+        "front": "?? vs ||",
+        "back": "?? falls back only on null/undefined; || also on 0, '', false, NaN."
+       },
+       {
+        "front": "Does readonly exist at runtime?",
+        "back": "No. Use Object.freeze for runtime immutability."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "typescript.objects.generics",
+     "title": "Generics",
+     "summary": "Write functions and types that work for many types while keeping them connected.",
+     "content": {
+      "explanation": "A generic has a type parameter, written `<T>`, that is filled in when it is used. In `function first<T>(items: T[]): T | undefined` the return type follows the input: an array of strings gives a string, an array of numbers gives a number. TypeScript usually infers T from the arguments, so you rarely write it out.\n\nTypes can be generic too: `interface Page<T> { items: T[]; total: number }` describes a page of anything. Arrays are generic already: `string[]` is the same as `Array<string>`.\n\nConstrain a type parameter when you need some property: `<T extends { id: number }>` accepts any object with a numeric id and still returns the full original type.",
+      "syntax": "function first<T>(items: T[]): T | undefined\ninterface Page<T> { items: T[]; total: number }\nfunction byId<T extends { id: number }>(items: T[], id: number): T | undefined",
+      "example": "function first<T>(items: T[]): T | undefined {\n  return items[0]\n}\ninterface Page<T> {\n  items: T[]\n  total: number\n}\nconst page: Page<string> = { items: ['a', 'b'], total: 2 }\nconsole.log(first(page.items), first([10, 20]))",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "T is a placeholder; the return type is tied to the input"
+        },
+        {
+         "line": 4,
+         "note": "a generic interface: a page of any item type"
+        },
+        {
+         "line": 8,
+         "note": "Page<string>: items must be strings"
+        },
+        {
+         "line": 9,
+         "note": "T is inferred as string, then number; prints a 10"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using any instead of a type parameter, which loses the link between input and output",
+       "Adding type parameters that appear only once (they add nothing)",
+       "Forgetting a constraint, then accessing a property T may not have"
+      ],
+      "memory": "A generic is a labelled shipping box: whatever type goes in, the same label comes out the other side.",
+      "docs": [
+       {
+        "title": "Generics (TypeScript Handbook)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/generics.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-wrap",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "typescript",
+        "code": "function wrap<T>(value: T): T[] {\n  return [value]\n}\nconsole.log(wrap(3), wrap('x').length)",
+        "answer": "[3] 1"
+       },
+       {
+        "id": "fix-last",
+        "kind": "fix_bug",
+        "prompt": "A chat app shows the latest message with lastItem, but it always shows nothing. Fix it.",
+        "language": "typescript",
+        "code": "function lastItem<T>(items: T[]): T | undefined {\n  return items[items.length]\n}",
+        "solution": "function lastItem<T>(items: T[]): T | undefined {\n  return items[items.length - 1]\n}",
+        "tests": [
+         "lastItem([1, 2, 3]) === 3",
+         "lastItem(['a']) === 'a'",
+         "lastItem([]) === undefined"
+        ],
+        "explanation": "Indexes start at 0, so the last one is length - 1."
+       },
+       {
+        "id": "write-count",
+        "kind": "write_from_memory",
+        "prompt": "Write countBy<T>(items: T[], key: (item: T) => string): Record<string, number>, counting how many items fall under each key.",
+        "language": "typescript",
+        "solution": "function countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {\n  const counts: Record<string, number> = {}\n  for (const item of items) {\n    const k = key(item)\n    counts[k] = (counts[k] ?? 0) + 1\n  }\n  return counts\n}",
+        "tests": [
+         "countBy(['apple', 'avocado', 'banana'], (s) => s[0]).a === 2",
+         "countBy(['apple', 'avocado', 'banana'], (s) => s[0]).b === 1",
+         "Object.keys(countBy([], (s: string) => s)).length === 0"
+        ]
+       },
+       {
+        "id": "check-constraint",
+        "kind": "concept_check",
+        "prompt": "What does `<T extends { id: number }>` mean?",
+        "language": "none",
+        "options": [
+         "T must be exactly { id: number }",
+         "T can be any type that has a numeric id property",
+         "T is converted to { id: number }"
+        ],
+        "correct": 1,
+        "explanation": "A constraint sets a minimum shape; extra properties are kept in T."
+       },
+       {
+        "id": "compare-pygeneric",
+        "kind": "concept_compare",
+        "prompt": "Both return the first element with a type tied to the input. Which is true?",
+        "language": "typescript",
+        "code": "function first<T>(items: T[]): T | undefined {\n  return items[0]\n}",
+        "compare_language": "python",
+        "compare_code": "def first[T](items: list[T]) -> T | None:\n    return items[0] if items else None",
+        "options": [
+         "T is a type parameter in both (Python 3.12+ syntax)",
+         "Python's T is checked when the function runs",
+         "TypeScript needs T written at every call"
+        ],
+        "correct": 0,
+        "explanation": "Both declare a type parameter for static checking only. TypeScript usually infers T from the arguments."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What is T in first<T>(items: T[])?",
+        "back": "A type parameter, inferred from the argument."
+       },
+       {
+        "front": "string[] vs Array<string>?",
+        "back": "The same type."
+       },
+       {
+        "front": "How do you require an id property on T?",
+        "back": "<T extends { id: number }>"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "practice",
+   "title": "Practice: typing real functions",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "typescript.practice.typed-cart-total",
+     "title": "Practice: typing a checkout total",
+     "summary": "Type a real cart-total function with interfaces, an optional coupon and a discriminated union.",
+     "content": {
+      "explanation": "Scenario: a shop's checkout computes the amount to charge. Prices are stored in integer cents to avoid floating-point rounding (0.1 + 0.2 is not exactly 0.3). A cart item is an interface; a coupon is either a percentage or a fixed amount, which is a discriminated union on kind.\n\nThe coupon parameter is optional, so it may be undefined: check it before reading its fields. Inside `coupon.kind === 'percent'` TypeScript knows value exists; in the other branch, cents.\n\nBusiness rules belong in code, not only in types: the total must never go below 0, so clamp it with Math.max.",
+      "syntax": "",
+      "example": "interface CartItem {\n  sku: string\n  priceCents: number\n  qty: number\n}\ntype Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction cartTotal(items: CartItem[], coupon?: Coupon): number {\n  const subtotal = items.reduce((sum, i) => sum + i.priceCents * i.qty, 0)\n  if (!coupon) return subtotal\n  const off = coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.cents\n  return Math.max(0, subtotal - off)\n}\nconsole.log(cartTotal([{ sku: 'pen', priceCents: 250, qty: 2 }], { kind: 'fixed', cents: 100 }))",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "the shape of one line in the cart"
+        },
+        {
+         "line": 6,
+         "note": "a coupon is one of two shapes, told apart by kind"
+        },
+        {
+         "line": 7,
+         "note": "coupon? makes the argument optional"
+        },
+        {
+         "line": 8,
+         "note": "subtotal in cents: 250 x 2 = 500"
+        },
+        {
+         "line": 10,
+         "note": "kind narrows the coupon: value or cents"
+        },
+        {
+         "line": 11,
+         "note": "never charge less than 0"
+        },
+        {
+         "line": 13,
+         "note": "prints 400"
+        }
+       ]
+      },
+      "mistakes": [
+       "Storing money as floating-point euros or dollars",
+       "Reading coupon.value without checking kind",
+       "Letting a fixed coupon produce a negative total"
+      ],
+      "memory": "Money in cents, coupons by kind, totals never below zero: 'cents, kind, clamp'.",
+      "docs": [
+       {
+        "title": "Discriminated unions (Narrowing)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions"
+       },
+       {
+        "title": "Optional parameters (More on Functions)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/functions.html#optional-parameters"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-percent",
+        "kind": "predict_output",
+        "prompt": "A 10% coupon on a 1000-cent cart. What is printed?",
+        "language": "typescript",
+        "code": "type Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction applyCoupon(subtotal: number, coupon: Coupon): number {\n  const off = coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.cents\n  return Math.max(0, subtotal - off)\n}\nconsole.log(applyCoupon(1000, { kind: 'percent', value: 10 }), applyCoupon(300, { kind: 'fixed', cents: 500 }))",
+        "answer": "900 0"
+       },
+       {
+        "id": "fix-negative",
+        "kind": "fix_bug",
+        "prompt": "Support reports a customer who was offered a refund at checkout: a 5 EUR coupon on a 3 EUR cart produced a negative total. Fix cartTotal.",
+        "language": "typescript",
+        "code": "interface CartItem {\n  sku: string\n  priceCents: number\n  qty: number\n}\ntype Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction cartTotal(items: CartItem[], coupon?: Coupon): number {\n  const subtotal = items.reduce((sum, i) => sum + i.priceCents * i.qty, 0)\n  if (!coupon) return subtotal\n  const off = coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.cents\n  return subtotal - off\n}",
+        "solution": "interface CartItem {\n  sku: string\n  priceCents: number\n  qty: number\n}\ntype Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction cartTotal(items: CartItem[], coupon?: Coupon): number {\n  const subtotal = items.reduce((sum, i) => sum + i.priceCents * i.qty, 0)\n  if (!coupon) return subtotal\n  const off = coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.cents\n  return Math.max(0, subtotal - off)\n}",
+        "tests": [
+         "cartTotal([{ sku: 'a', priceCents: 300, qty: 1 }], { kind: 'fixed', cents: 500 }) === 0",
+         "cartTotal([{ sku: 'a', priceCents: 1000, qty: 1 }], { kind: 'percent', value: 25 }) === 750",
+         "cartTotal([{ sku: 'a', priceCents: 200, qty: 3 }]) === 600"
+        ]
+       },
+       {
+        "id": "write-count",
+        "kind": "write_from_memory",
+        "prompt": "Declare the CartItem interface (sku, priceCents, qty) and write itemCount(items: CartItem[]): number, the total quantity in the cart.",
+        "language": "typescript",
+        "solution": "interface CartItem {\n  sku: string\n  priceCents: number\n  qty: number\n}\nfunction itemCount(items: CartItem[]): number {\n  return items.reduce((sum, i) => sum + i.qty, 0)\n}",
+        "tests": [
+         "itemCount([{ sku: 'a', priceCents: 1, qty: 2 }, { sku: 'b', priceCents: 1, qty: 3 }]) === 5",
+         "itemCount([]) === 0"
+        ]
+       },
+       {
+        "id": "fill-kind",
+        "kind": "fill_missing",
+        "prompt": "Pick the field that tells the two coupon shapes apart.",
+        "language": "typescript",
+        "code": "type Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction label(c: Coupon): string {\n  return c.___ === 'percent' ? `${c.value}% off` : `${c.cents / 100} off`\n}\nconsole.log(label({ kind: 'percent', value: 15 }))",
+        "answer": "kind",
+        "solution": "type Coupon = { kind: 'percent'; value: number } | { kind: 'fixed'; cents: number }\nfunction label(c: Coupon): string {\n  return c.kind === 'percent' ? `${c.value}% off` : `${c.cents / 100} off`\n}\nconsole.log(label({ kind: 'percent', value: 15 }))"
+       },
+       {
+        "id": "check-cents",
+        "kind": "concept_check",
+        "prompt": "Why does the cart store prices as integer cents?",
+        "language": "none",
+        "options": [
+         "Integers are faster to type",
+         "Binary floating point cannot represent many decimal amounts exactly",
+         "TypeScript has no decimal number type annotation"
+        ],
+        "correct": 1,
+        "explanation": "0.1 + 0.2 === 0.30000000000000004 in JavaScript; integer cents add up exactly."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you make a parameter optional?",
+        "back": "Add ? after its name: coupon?: Coupon"
+       },
+       {
+        "front": "Why money in cents?",
+        "back": "Integers add exactly; floating-point decimals do not."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "typescript.practice.typed-result",
+     "title": "Practice: typing results and untrusted data",
+     "summary": "Return success or failure with a Result type and check unknown data with a type guard.",
+     "content": {
+      "explanation": "Scenario: a sign-up service parses form fields and JSON from an API. Instead of throwing, a parser can return a Result: `{ ok: true; value: T } | { ok: false; error: string }`. Callers must check ok before they can read value, so the error case cannot be forgotten.\n\nData from outside your program (JSON.parse, fetch, localStorage) should be typed `unknown`, not `any`. unknown forces you to check it before use. A type guard, a function returning `value is User`, wraps those checks so TypeScript narrows the value wherever the guard returns true.\n\nThe guard must check at runtime everything it claims: the object is not null and each property has the right type. A guard that lies is worse than no guard.",
+      "syntax": "type Result<T> = { ok: true; value: T } | { ok: false; error: string }\nfunction isUser(v: unknown): v is User { ... }",
+      "example": "type Result<T> = { ok: true; value: T } | { ok: false; error: string }\nfunction parseAge(input: string): Result<number> {\n  const n = Number(input)\n  if (!Number.isInteger(n) || n < 0) {\n    return { ok: false, error: `not a valid age: ${input}` }\n  }\n  return { ok: true, value: n }\n}\nconst r = parseAge('42')\nif (r.ok) {\n  console.log('age', r.value)\n} else {\n  console.log(r.error)\n}",
+      "example_language": "typescript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "a generic Result: success with a value or failure with an error"
+        },
+        {
+         "line": 4,
+         "note": "reject non-integers and negative numbers"
+        },
+        {
+         "line": 7,
+         "note": "success carries the parsed number"
+        },
+        {
+         "line": 10,
+         "note": "checking ok narrows r to one member"
+        },
+        {
+         "line": 11,
+         "note": "prints age 42"
+        }
+       ]
+      },
+      "mistakes": [
+       "Typing parsed JSON as any, which switches type checking off",
+       "Writing a type guard that checks fewer fields than the type claims",
+       "Forgetting that typeof null === 'object' inside a guard"
+      ],
+      "memory": "unknown is a sealed parcel: you must open and inspect it (a guard) before using what is inside.",
+      "docs": [
+       {
+        "title": "Using type predicates (Narrowing)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates"
+       },
+       {
+        "title": "unknown (More on Functions)",
+        "url": "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-result",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "typescript",
+        "code": "type Result<T> = { ok: true; value: T } | { ok: false; error: string }\nfunction parseAge(input: string): Result<number> {\n  const n = Number(input)\n  if (!Number.isInteger(n) || n < 0) return { ok: false, error: `not a valid age: ${input}` }\n  return { ok: true, value: n }\n}\nfor (const s of ['7', 'x']) {\n  const r = parseAge(s)\n  console.log(r.ok ? r.value : r.error)\n}",
+        "answer": "7\nnot a valid age: x"
+       },
+       {
+        "id": "fix-guard",
+        "kind": "fix_bug",
+        "prompt": "The profile page crashes when the API returns null, and accepts users without a name. Fix the isUser type guard.",
+        "language": "typescript",
+        "code": "interface User {\n  id: number\n  name: string\n}\nfunction isUser(value: unknown): value is User {\n  return typeof value === 'object' && typeof (value as User).id === 'number'\n}",
+        "solution": "interface User {\n  id: number\n  name: string\n}\nfunction isUser(value: unknown): value is User {\n  if (typeof value !== 'object' || value === null) return false\n  const v = value as Record<string, unknown>\n  return typeof v.id === 'number' && typeof v.name === 'string'\n}",
+        "tests": [
+         "isUser(null) === false",
+         "isUser({ id: 1, name: 'Ada' }) === true",
+         "isUser({ id: 1 }) === false",
+         "isUser('Ada') === false"
+        ],
+        "explanation": "typeof null is 'object', and the guard must check every field it promises."
+       },
+       {
+        "id": "write-unwrap",
+        "kind": "write_from_memory",
+        "prompt": "Using type Result<T> = { ok: true; value: T } | { ok: false; error: string }, write unwrapOr<T>(r: Result<T>, fallback: T): T that returns the value on success and the fallback on failure.",
+        "language": "typescript",
+        "solution": "type Result<T> = { ok: true; value: T } | { ok: false; error: string }\nfunction unwrapOr<T>(r: Result<T>, fallback: T): T {\n  return r.ok ? r.value : fallback\n}",
+        "tests": [
+         "unwrapOr({ ok: true, value: 5 }, 0) === 5",
+         "unwrapOr({ ok: false, error: 'x' }, 0) === 0"
+        ]
+       },
+       {
+        "id": "check-unknown",
+        "kind": "concept_check",
+        "prompt": "Why type the result of JSON.parse as unknown instead of any?",
+        "language": "none",
+        "options": [
+         "unknown is faster at runtime",
+         "unknown forces you to check the value before using it; any disables checking",
+         "any cannot hold objects"
+        ],
+        "correct": 1,
+        "explanation": "With any, a typo or a wrong shape compiles fine and fails later at runtime."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does `value is User` in a return type mean?",
+        "back": "The function is a type guard: when it returns true, value is narrowed to User."
+       },
+       {
+        "front": "unknown vs any?",
+        "back": "unknown must be narrowed before use; any skips type checking."
+       },
+       {
+        "front": "Result type shape?",
+        "back": "{ ok: true; value: T } | { ok: false; error: string }"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

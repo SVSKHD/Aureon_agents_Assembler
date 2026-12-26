@@ -1,0 +1,1053 @@
+{
+ "id": "javascript-foundations",
+ "version": "1.0.0",
+ "title": "JavaScript foundations",
+ "summary": "Modern JavaScript from the ground up: variables, functions, arrays and objects, and asynchronous code with promises and async/await.",
+ "technology": "javascript",
+ "technology_name": "JavaScript",
+ "category": "programming",
+ "level": "beginner",
+ "objective": "Write modern JavaScript confidently: declare values with let and const, build functions and strings, transform data with array methods, destructuring and spread, and handle asynchronous work with promises and async/await. Every lesson is practised with runnable exercises and debugging challenges.",
+ "language": "javascript",
+ "prerequisites": [
+  "Basic programming ideas such as variables, conditions and loops (helpful, not required)"
+ ],
+ "sources": [
+  {
+   "title": "JavaScript on MDN",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/"
+  },
+  {
+   "title": "JavaScript Guide on MDN",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"
+  },
+  {
+   "title": "JavaScript reference on MDN",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference"
+  }
+ ],
+ "modules": [
+  {
+   "key": "values-functions",
+   "title": "Values and functions",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "javascript.values-functions.let-const",
+     "title": "let and const",
+     "summary": "Declare block-scoped variables with let (reassignable) and const (not reassignable).",
+     "content": {
+      "explanation": "`let` and `const` declare variables that live inside the nearest block: the pair of braces of an if, a loop or a function. Outside that block the name does not exist.\n\n`let` can be reassigned later. `const` must be given a value when it is declared and can never be reassigned. A `const` that holds an object or an array still lets you change what is inside it (push to the array, set a property): only the binding is constant, not the value.\n\nReading a `let` or `const` before its declaration line throws a ReferenceError (the \"temporal dead zone\"). The older `var` is function-scoped and silently gives `undefined` before its line, which is why modern code uses `const` by default and `let` only when the value must change.",
+      "syntax": "const name = value      // never reassigned\nlet counter = 0         // may be reassigned\ncounter = counter + 1",
+      "example": "const taxRate = 0.2\nlet total = 0\nfor (const price of [10, 20]) {\n  total += price\n}\nconsole.log(total, taxRate)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "taxRate never changes, so it is a const"
+        },
+        {
+         "line": 2,
+         "note": "total will grow, so it is a let"
+        },
+        {
+         "line": 3,
+         "note": "each loop turn gets a fresh const price"
+        },
+        {
+         "line": 4,
+         "note": "reassigning the let is allowed"
+        },
+        {
+         "line": 6,
+         "note": "prints 30 0.2"
+        }
+       ]
+      },
+      "mistakes": [
+       "Declaring an accumulator with const and then trying to add to it (TypeError: Assignment to constant variable)",
+       "Thinking const makes an object or array immutable: its contents can still change",
+       "Using a variable before its let/const line, which throws a ReferenceError",
+       "Reaching for var, whose function scope leaks out of blocks"
+      ],
+      "memory": "const is a name tattooed on a box: you can change what is in the box, never the tattoo. let is a sticky note you can move to another box.",
+      "docs": [
+       {
+        "title": "let on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/let"
+       },
+       {
+        "title": "const on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/const"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-scope",
+        "kind": "predict_output",
+        "prompt": "Each block has its own let. What does this print?",
+        "language": "javascript",
+        "code": "let count = 1\n{\n  let count = 2\n  console.log(count)\n}\nconsole.log(count)",
+        "answer": "2\n1"
+       },
+       {
+        "id": "fix-counter",
+        "kind": "fix_bug",
+        "prompt": "A shop's cart page shows the number of items. countItems throws a TypeError. Fix it so it returns the sum of every item's qty.",
+        "language": "javascript",
+        "code": "function countItems(cart) {\n  const n = 0\n  for (const item of cart) {\n    n += item.qty\n  }\n  return n\n}",
+        "solution": "function countItems(cart) {\n  let n = 0\n  for (const item of cart) {\n    n += item.qty\n  }\n  return n\n}",
+        "tests": [
+         "countItems([{ qty: 2 }, { qty: 3 }]) === 5",
+         "countItems([]) === 0"
+        ],
+        "explanation": "n is reassigned on every turn, so it must be declared with let."
+       },
+       {
+        "id": "fill-const",
+        "kind": "fill_missing",
+        "prompt": "The settings object is never replaced, only one of its properties changes. Use the declaration modern code prefers.",
+        "language": "javascript",
+        "code": "___ settings = { theme: 'dark' }\nsettings.theme = 'light'\nconsole.log(settings.theme)",
+        "answer": "const",
+        "solution": "const settings = { theme: 'dark' }\nsettings.theme = 'light'\nconsole.log(settings.theme)"
+       },
+       {
+        "id": "check-push",
+        "kind": "concept_check",
+        "prompt": "What happens when you run `const tags = ['a']; tags.push('b')`?",
+        "language": "none",
+        "options": [
+         "TypeError: Assignment to constant variable",
+         "It works: tags is now ['a', 'b']",
+         "SyntaxError"
+        ],
+        "correct": 1,
+        "explanation": "push changes the array's contents; the binding tags still points at the same array, so const allows it."
+       },
+       {
+        "id": "check-tdz",
+        "kind": "concept_check",
+        "prompt": "What does `console.log(x); let x = 1` do?",
+        "language": "none",
+        "options": [
+         "Prints undefined",
+         "Prints 1",
+         "Throws a ReferenceError"
+        ],
+        "correct": 2,
+        "explanation": "let and const are in the temporal dead zone until their declaration runs. (With var it would print undefined.)"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "let vs const?",
+        "back": "let can be reassigned; const cannot. Both are block-scoped."
+       },
+       {
+        "front": "Can you push to a const array?",
+        "back": "Yes. const freezes the binding, not the value."
+       },
+       {
+        "front": "Reading a let before its declaration?",
+        "back": "ReferenceError (temporal dead zone)."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "javascript.values-functions.functions",
+     "title": "Functions and arrow functions",
+     "summary": "Write reusable logic with function declarations and concise arrow functions.",
+     "content": {
+      "explanation": "A function declaration, `function area(w, h) { return w * h }`, is available in its whole scope, even above the line where it is written (it is hoisted). Parameters can have default values, used when the argument is missing or `undefined`.\n\nAn arrow function, `(w, h) => w * h`, is a shorter function expression usually stored in a const. With an expression body it returns that expression automatically. With a brace body `{ ... }` you must write `return`, otherwise it returns `undefined`.\n\nTo return an object literal from an expression body, wrap it in parentheses: `() => ({ id: 1 })`. Arrow functions also have no `this` of their own: they use the `this` of the surrounding code, which makes them ideal as callbacks, but not as object methods that need `this`.",
+      "syntax": "function name(a, b = 1) {\n  return a * b\n}\nconst name2 = (a, b = 1) => a * b\nconst makeObj = (id) => ({ id })",
+      "example": "function area(width, height = width) {\n  return width * height\n}\nconst perimeter = (w, h) => 2 * (w + h)\nconsole.log(area(3), area(2, 5), perimeter(2, 5))",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "height defaults to width when it is not passed"
+        },
+        {
+         "line": 2,
+         "note": "a declaration needs an explicit return"
+        },
+        {
+         "line": 4,
+         "note": "an arrow with an expression body returns it automatically"
+        },
+        {
+         "line": 5,
+         "note": "prints 9 10 14"
+        }
+       ]
+      },
+      "mistakes": [
+       "Writing braces in an arrow function and forgetting return",
+       "Returning an object literal without parentheses: () => { id: 1 } returns undefined",
+       "Using an arrow function as an object method that relies on this"
+      ],
+      "memory": "Arrow without braces = an arrow that hits the target (returns). Add braces and you must throw it yourself with return.",
+      "docs": [
+       {
+        "title": "Functions guide on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions"
+       },
+       {
+        "title": "Arrow function expressions on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions"
+       },
+       {
+        "title": "Default parameters on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Default_parameters"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-default",
+        "kind": "predict_output",
+        "prompt": "A greeting falls back to 'guest'. What does this print?",
+        "language": "javascript",
+        "code": "const greet = (name = 'guest') => 'Hi ' + name\nconsole.log(greet())\nconsole.log(greet('Ada'))",
+        "answer": "Hi guest\nHi Ada"
+       },
+       {
+        "id": "fix-return",
+        "kind": "fix_bug",
+        "prompt": "A signup form turns a name into a user record, but toUser returns undefined. Fix it.",
+        "language": "javascript",
+        "code": "const toUser = (name) => {\n  const user = { name, active: true }\n}",
+        "solution": "const toUser = (name) => {\n  const user = { name, active: true }\n  return user\n}",
+        "tests": [
+         "toUser('ada').name === 'ada'",
+         "toUser('ada').active === true"
+        ],
+        "explanation": "An arrow function with a brace body needs an explicit return."
+       },
+       {
+        "id": "write-discount",
+        "kind": "write_from_memory",
+        "prompt": "Write an arrow function applyDiscount(price, percent) where percent defaults to 10. It returns the price reduced by that percentage.",
+        "language": "javascript",
+        "solution": "const applyDiscount = (price, percent = 10) => price - (price * percent) / 100",
+        "tests": [
+         "applyDiscount(200) === 180",
+         "applyDiscount(50, 50) === 25",
+         "applyDiscount(80, 0) === 80"
+        ]
+       },
+       {
+        "id": "check-object",
+        "kind": "concept_check",
+        "prompt": "Which arrow function returns an object with id 1?",
+        "language": "none",
+        "options": [
+         "() => { id: 1 }",
+         "() => ({ id: 1 })",
+         "() => [id: 1]"
+        ],
+        "correct": 1,
+        "explanation": "Without parentheses the braces are read as a function body, so nothing is returned."
+       },
+       {
+        "id": "compare-lambda",
+        "kind": "concept_compare",
+        "prompt": "Both lines define a squaring function. Which statement is true?",
+        "language": "javascript",
+        "code": "const square = (x) => x * x",
+        "compare_language": "python",
+        "compare_code": "square = lambda x: x * x",
+        "options": [
+         "Both return their single expression without a return keyword",
+         "A Python lambda can contain several statements",
+         "A JavaScript arrow function always needs return"
+        ],
+        "correct": 0,
+        "explanation": "Both have an implicit return for an expression body. A Python lambda is limited to one expression; a JS arrow can have a brace body with statements and an explicit return."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "When does an arrow function return automatically?",
+        "back": "When its body is an expression (no braces)."
+       },
+       {
+        "front": "How do you return an object from an arrow function?",
+        "back": "Wrap it in parentheses: () => ({ id: 1 })"
+       },
+       {
+        "front": "When is a default parameter used?",
+        "back": "When the argument is missing or undefined."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "javascript.values-functions.template-literals",
+     "title": "Template literals",
+     "summary": "Build strings with backticks, ${} placeholders and multiple lines.",
+     "content": {
+      "explanation": "A template literal is a string written between backticks. Inside it, `${expression}` evaluates any JavaScript expression and inserts its result, converted to a string.\n\nTemplate literals can span several lines without `\\n`, which makes them handy for messages, small HTML snippets and log lines. Placeholders only work in backticks: in 'single' or \"double\" quotes, `${name}` is just ordinary text.\n\nKeep the expressions inside `${}` short. If the logic grows, compute the value in a variable first and insert the variable.",
+      "syntax": "`Hello ${name}, you have ${count + 1} messages`",
+      "example": "const item = 'coffee'\nconst price = 3.5\nconst qty = 2\nconst line = `${qty} x ${item}: ${(price * qty).toFixed(2)} EUR`\nconsole.log(line)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "plain values to put into a receipt line"
+        },
+        {
+         "line": 4,
+         "note": "each ${} is evaluated; toFixed(2) formats 7 as '7.00'"
+        },
+        {
+         "line": 5,
+         "note": "prints 2 x coffee: 7.00 EUR"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using single or double quotes and expecting ${} to be replaced",
+       "Putting long logic inside ${} instead of a named variable",
+       "Forgetting that an object inside ${} becomes [object Object]"
+      ],
+      "memory": "Backticks are the only quotes with a 'dollar door': ${ opens it, } closes it, and code walks in.",
+      "docs": [
+       {
+        "title": "Template literals on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Template_literals"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-sum",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "const a = 2\nconst b = 3\nconsole.log(`${a} + ${b} = ${a + b}`)",
+        "answer": "2 + 3 = 5"
+       },
+       {
+        "id": "predict-quotes",
+        "kind": "predict_output",
+        "prompt": "Watch the quote style. What does this print?",
+        "language": "javascript",
+        "code": "console.log('${1 + 1}')",
+        "answer": "${1 + 1}"
+       },
+       {
+        "id": "fix-greeting",
+        "kind": "fix_bug",
+        "prompt": "The dashboard greets the person by name, but shows the placeholder literally. Fix greeting.",
+        "language": "javascript",
+        "code": "function greeting(name) {\n  return 'Welcome back, ${name}!'\n}",
+        "solution": "function greeting(name) {\n  return `Welcome back, ${name}!`\n}",
+        "tests": [
+         "greeting('Ada') === 'Welcome back, Ada!'",
+         "greeting('Lin') === 'Welcome back, Lin!'"
+        ],
+        "explanation": "Placeholders only work inside backticks."
+       },
+       {
+        "id": "fill-unread",
+        "kind": "fill_missing",
+        "prompt": "Insert the number of unread messages into the notification text.",
+        "language": "javascript",
+        "code": "const user = 'Lin'\nconst unread = 4\nconsole.log(`${user} has ${___} new messages`)",
+        "answer": "unread",
+        "solution": "const user = 'Lin'\nconst unread = 4\nconsole.log(`${user} has ${unread} new messages`)"
+       },
+       {
+        "id": "compare-fstring",
+        "kind": "concept_compare",
+        "prompt": "Both build the same receipt line. What corresponds to JavaScript's ${qty}?",
+        "language": "javascript",
+        "code": "const line = `${qty} x ${item}`",
+        "compare_language": "python",
+        "compare_code": "line = f\"{qty} x {item}\"",
+        "options": [
+         "{qty} inside an f-string",
+         "%qty inside any string",
+         "$qty inside double quotes"
+        ],
+        "correct": 0,
+        "explanation": "Python's f-strings (prefix f) use {expression}; JavaScript template literals use ${expression} inside backticks."
+       },
+       {
+        "id": "check-multiline",
+        "kind": "concept_check",
+        "prompt": "How do you write a string over two lines in a template literal?",
+        "language": "none",
+        "options": [
+         "You can't; use \\n only",
+         "Just press Enter inside the backticks",
+         "Wrap each line in ${}"
+        ],
+        "correct": 1,
+        "explanation": "A line break inside backticks is part of the string."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which quotes support ${} placeholders?",
+        "back": "Only backticks (template literals)."
+       },
+       {
+        "front": "What can go inside ${}?",
+        "back": "Any JavaScript expression; its result is converted to a string."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "arrays-objects",
+   "title": "Arrays and objects",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "javascript.arrays-objects.map-filter-reduce",
+     "title": "map, filter and reduce",
+     "summary": "Transform, select and summarise arrays without writing manual loops.",
+     "content": {
+      "explanation": "`map` calls a function for every element and returns a new array of the results, same length. `filter` returns a new array with only the elements for which the function returns a truthy value. Neither changes the original array.\n\n`reduce` walks the array carrying an accumulator and returns a single value: a sum, an object, a count. Its second argument is the starting value of the accumulator. Always pass it: without it, the first element is used, which breaks on empty arrays and on arrays of objects.\n\nChaining reads like a sentence: keep the paid orders, take their totals, add them up.",
+      "syntax": "array.map((item, index) => newItem)\narray.filter((item) => keep)\narray.reduce((acc, item) => nextAcc, initialValue)",
+      "example": "const orders = [\n  { id: 1, total: 40, paid: true },\n  { id: 2, total: 15, paid: false },\n  { id: 3, total: 25, paid: true }\n]\nconst paid = orders.filter((o) => o.paid)\nconst totals = paid.map((o) => o.total)\nconst revenue = totals.reduce((sum, t) => sum + t, 0)\nconsole.log(revenue)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "three orders, one unpaid"
+        },
+        {
+         "line": 6,
+         "note": "filter keeps orders 1 and 3"
+        },
+        {
+         "line": 7,
+         "note": "map turns them into [40, 25]"
+        },
+        {
+         "line": 8,
+         "note": "reduce starts at 0: 0 + 40 + 25"
+        },
+        {
+         "line": 9,
+         "note": "prints 65"
+        }
+       ]
+      },
+      "mistakes": [
+       "Omitting reduce's initial value, which throws on an empty array",
+       "Expecting map or filter to change the original array",
+       "Using map when you only need side effects (use forEach or for...of)"
+      ],
+      "memory": "map = repaint every box, filter = sieve, reduce = a snowball rolling down the array, starting from the size you give it.",
+      "docs": [
+       {
+        "title": "Array.prototype.map() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map"
+       },
+       {
+        "title": "Array.prototype.filter() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/filter"
+       },
+       {
+        "title": "Array.prototype.reduce() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-chain",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "console.log([1, 2, 3, 4].filter((n) => n % 2 === 0).map((n) => n * 10))",
+        "answer": "[20,40]"
+       },
+       {
+        "id": "predict-reduce",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "console.log(['a', 'b', 'c'].reduce((acc, s) => acc + s.toUpperCase(), ''))",
+        "answer": "ABC"
+       },
+       {
+        "id": "fix-total",
+        "kind": "fix_bug",
+        "prompt": "The checkout shows a strange total and crashes on an empty cart. Fix cartTotal so it returns the sum of the prices.",
+        "language": "javascript",
+        "code": "function cartTotal(items) {\n  return items.reduce((sum, item) => sum + item.price)\n}",
+        "solution": "function cartTotal(items) {\n  return items.reduce((sum, item) => sum + item.price, 0)\n}",
+        "tests": [
+         "cartTotal([{ price: 5 }, { price: 7 }]) === 12",
+         "cartTotal([]) === 0"
+        ],
+        "explanation": "Without an initial value the first item object is the accumulator, and an empty array throws a TypeError."
+       },
+       {
+        "id": "write-active",
+        "kind": "write_from_memory",
+        "prompt": "Write activeNames(users): it returns the names of the users whose active property is true, in order.",
+        "language": "javascript",
+        "solution": "function activeNames(users) {\n  return users.filter((u) => u.active).map((u) => u.name)\n}",
+        "tests": [
+         "JSON.stringify(activeNames([{ name: 'a', active: true }, { name: 'b', active: false }])) === '[\"a\"]'",
+         "activeNames([]).length === 0"
+        ]
+       },
+       {
+        "id": "check-which",
+        "kind": "concept_check",
+        "prompt": "You need the number of unread messages in an array of messages. The most direct single method is:",
+        "language": "none",
+        "options": [
+         "map",
+         "filter followed by .length (or reduce)",
+         "forEach returning a number"
+        ],
+        "correct": 1,
+        "explanation": "filter(m => !m.read).length counts them; forEach always returns undefined."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Does map change the original array?",
+        "back": "No, it returns a new array of the same length."
+       },
+       {
+        "front": "What is reduce's second argument?",
+        "back": "The initial value of the accumulator."
+       },
+       {
+        "front": "filter keeps an element when the callback returns...",
+        "back": "A truthy value."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "javascript.arrays-objects.destructuring",
+     "title": "Destructuring",
+     "summary": "Unpack values from arrays and properties from objects into variables.",
+     "content": {
+      "explanation": "Object destructuring pulls properties into variables with the same name: `const { name, role } = user`. Rename with a colon, `{ role: position }`, and add a default with `=`, used when the property is `undefined`.\n\nArray destructuring works by position: `const [first, second] = list`. Skip positions with an empty slot (`[a, , c]`) and swap two variables with `[a, b] = [b, a]`.\n\nDestructuring is common in function parameters, where it documents which fields a function uses: `function send({ to, subject = 'No subject' }) { ... }`.",
+      "syntax": "const { a, b: renamed, c = 'default' } = obj\nconst [x, , z = 0] = arr\nfunction f({ id, tags = [] }) {}",
+      "example": "const user = { name: 'Ada', role: 'admin', email: 'ada@example.com' }\nconst { name, role: position } = user\nconst [first, , third = 'none'] = ['a', 'b']\nconsole.log(name, position, first, third)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 2,
+         "note": "name keeps its name; role is renamed to position"
+        },
+        {
+         "line": 3,
+         "note": "'b' is skipped; there is no third element, so the default 'none' is used"
+        },
+        {
+         "line": 4,
+         "note": "prints Ada admin a none"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting { role: position } to create a variable named role (it creates position)",
+       "Destructuring from undefined or null, which throws a TypeError",
+       "Expecting a default to replace null (defaults apply only to undefined)"
+      ],
+      "memory": "Object destructuring matches by NAME (like a guest list), array destructuring matches by SEAT number.",
+      "docs": [
+       {
+        "title": "Destructuring on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Destructuring_assignment"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-mixed",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "const [x, y] = [1, 2, 3]\nconst { a = 5, b } = { b: 7 }\nconsole.log(x, y, a, b)",
+        "answer": "1 2 5 7"
+       },
+       {
+        "id": "predict-swap",
+        "kind": "predict_output",
+        "prompt": "A classic swap. What does this print?",
+        "language": "javascript",
+        "code": "let a = 1\nlet b = 2\n;[a, b] = [b, a]\nconsole.log(a, b)",
+        "answer": "2 1"
+       },
+       {
+        "id": "fix-currency",
+        "kind": "fix_bug",
+        "prompt": "A price label should default to EUR when the API omits currency, but shows 'undefined'. Fix formatPrice.",
+        "language": "javascript",
+        "code": "function formatPrice({ amount, currency }) {\n  return amount.toFixed(2) + ' ' + currency\n}",
+        "solution": "function formatPrice({ amount, currency = 'EUR' }) {\n  return amount.toFixed(2) + ' ' + currency\n}",
+        "tests": [
+         "formatPrice({ amount: 3 }) === '3.00 EUR'",
+         "formatPrice({ amount: 1.5, currency: 'USD' }) === '1.50 USD'"
+        ]
+       },
+       {
+        "id": "fill-nested",
+        "kind": "fill_missing",
+        "prompt": "Pull items out of the nested data of an API response.",
+        "language": "javascript",
+        "code": "const response = { status: 200, data: { items: [1, 2] } }\nconst { data: { ___ } } = response\nconsole.log(items.length)",
+        "answer": "items",
+        "solution": "const response = { status: 200, data: { items: [1, 2] } }\nconst { data: { items } } = response\nconsole.log(items.length)"
+       },
+       {
+        "id": "check-rename",
+        "kind": "concept_check",
+        "prompt": "After `const { title: heading } = book`, which variable exists?",
+        "language": "none",
+        "options": [
+         "title",
+         "heading",
+         "both title and heading"
+        ],
+        "correct": 1,
+        "explanation": "The part after the colon is the new variable name."
+       },
+       {
+        "id": "compare-unpack",
+        "kind": "concept_compare",
+        "prompt": "Both unpack a pair of coordinates. What is the difference?",
+        "language": "javascript",
+        "code": "const [lat, lng] = point",
+        "compare_language": "python",
+        "compare_code": "lat, lng = point",
+        "options": [
+         "None in meaning: both unpack by position",
+         "Python unpacks by name, JavaScript by position",
+         "JavaScript requires the array to have exactly two items"
+        ],
+        "correct": 0,
+        "explanation": "Both are positional. Note that JavaScript ignores extra items and fills missing ones with undefined, while Python raises a ValueError if the counts differ."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Rename while destructuring?",
+        "back": "const { oldName: newName } = obj"
+       },
+       {
+        "front": "When does a destructuring default apply?",
+        "back": "Only when the value is undefined (not null)."
+       },
+       {
+        "front": "Swap a and b in one line?",
+        "back": "[a, b] = [b, a]"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "javascript.arrays-objects.spread-rest",
+     "title": "Spread and rest",
+     "summary": "Copy and merge arrays and objects with ..., and collect extra arguments.",
+     "content": {
+      "explanation": "Spread syntax `...` expands an array or object in place. `[...a, 3]` builds a new array with a's items plus 3, and `{ ...defaults, ...saved }` builds a new object where later properties win. This is the standard way to update state without mutating the original (React and Vue code relies on it).\n\nSpread copies are shallow: nested objects and arrays are shared between the copy and the original. Use `structuredClone` when you need a deep copy.\n\nThe same three dots in a parameter list are rest syntax: `function sum(...nums)` collects all remaining arguments into a real array.",
+      "syntax": "const copy = [...arr, extra]\nconst merged = { ...defaults, ...overrides }\nfunction f(first, ...rest) {}",
+      "example": "const defaults = { theme: 'light', fontSize: 14 }\nconst saved = { fontSize: 16 }\nconst settings = { ...defaults, ...saved }\nconst scores = [3, 9, 4]\nconst best = Math.max(...scores)\nconsole.log(settings, best)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 3,
+         "note": "saved comes last, so its fontSize 16 wins"
+        },
+        {
+         "line": 5,
+         "note": "spread passes 3, 9, 4 as separate arguments"
+        },
+        {
+         "line": 6,
+         "note": "prints {\"theme\":\"light\",\"fontSize\":16} 9"
+        }
+       ]
+      },
+      "mistakes": [
+       "Assigning an object to a new variable and thinking it is a copy (it is the same object)",
+       "Putting the overrides first, so the defaults overwrite them",
+       "Forgetting that nested objects are shared after a spread copy"
+      ],
+      "memory": "Spread = unpacking a suitcase onto a new bed; rest = sweeping the leftovers into one bag.",
+      "docs": [
+       {
+        "title": "Spread syntax on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax"
+       },
+       {
+        "title": "Rest parameters on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/rest_parameters"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-copy",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "const a = [1, 2]\nconst b = [...a, 3]\nb.push(4)\nconsole.log(a, b)",
+        "answer": "[1,2] [1,2,3,4]"
+       },
+       {
+        "id": "predict-order",
+        "kind": "predict_output",
+        "prompt": "Which x wins?",
+        "language": "javascript",
+        "code": "console.log({ ...{ x: 1, y: 2 }, x: 5 })",
+        "answer": "{\"x\":5,\"y\":2}"
+       },
+       {
+        "id": "fix-mutation",
+        "kind": "fix_bug",
+        "prompt": "A to-do app marks a task done, but the original task in the list changes too, so the undo history breaks. Make markDone return a new object.",
+        "language": "javascript",
+        "code": "function markDone(task) {\n  const copy = task\n  copy.done = true\n  return copy\n}",
+        "solution": "function markDone(task) {\n  return { ...task, done: true }\n}",
+        "tests": [
+         "(() => { const t = { title: 'Ship', done: false }; const r = markDone(t); return r.done === true && t.done === false })()",
+         "markDone({ title: 'x', done: false }).title === 'x'"
+        ],
+        "explanation": "const copy = task copies the reference, not the object."
+       },
+       {
+        "id": "write-sum",
+        "kind": "write_from_memory",
+        "prompt": "Write sum(...nums) that returns the total of any number of arguments (0 when there are none).",
+        "language": "javascript",
+        "solution": "function sum(...nums) {\n  return nums.reduce((total, n) => total + n, 0)\n}",
+        "tests": [
+         "sum(1, 2, 3) === 6",
+         "sum() === 0",
+         "sum(5) === 5"
+        ]
+       },
+       {
+        "id": "check-shallow",
+        "kind": "concept_check",
+        "prompt": "After `const copy = { ...user }`, you run `copy.address.city = 'Rome'`. What happens to user.address.city?",
+        "language": "none",
+        "options": [
+         "It stays unchanged",
+         "It also becomes 'Rome'",
+         "It throws an error"
+        ],
+        "correct": 1,
+        "explanation": "Spread is shallow: copy.address and user.address are the same nested object."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which wins in { ...a, ...b }?",
+        "back": "b's properties (later spreads overwrite earlier ones)."
+       },
+       {
+        "front": "Is a spread copy deep?",
+        "back": "No, shallow. Use structuredClone for a deep copy."
+       },
+       {
+        "front": "What does ...rest in a parameter list produce?",
+        "back": "A real array of the remaining arguments."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "async",
+   "title": "Asynchronous JavaScript",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "javascript.async.promises",
+     "title": "Promises",
+     "summary": "Represent a value that arrives later and react to success or failure.",
+     "content": {
+      "explanation": "A Promise stands for a result that is not ready yet, such as a network response or a timer. It starts pending and settles once: fulfilled with a value or rejected with an error.\n\n`.then(fn)` runs fn with the value when it is fulfilled and returns a NEW promise, so calls can be chained. `.catch(fn)` handles a rejection anywhere earlier in the chain, and `.finally(fn)` runs in both cases. `Promise.all([...])` waits for several promises and fulfils with an array of their values (it rejects as soon as one rejects).\n\nCallbacks given to then never run immediately: they run after the current synchronous code has finished, even when the promise is already resolved.",
+      "syntax": "new Promise((resolve, reject) => { ... })\npromise.then(value => ...).catch(err => ...).finally(() => ...)\nPromise.all([p1, p2]).then(([a, b]) => ...)",
+      "example": "const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))\nconsole.log('start')\nwait(50)\n  .then(() => 'loaded')\n  .then((msg) => console.log(msg))\nconsole.log('end')",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 1,
+         "note": "wait returns a promise that fulfils after ms milliseconds"
+        },
+        {
+         "line": 2,
+         "note": "prints start"
+        },
+        {
+         "line": 3,
+         "note": "the timer starts; nothing waits here"
+        },
+        {
+         "line": 4,
+         "note": "the value returned by a then becomes the next then's input"
+        },
+        {
+         "line": 6,
+         "note": "prints end before loaded: the timer has not fired yet"
+        }
+       ]
+      },
+      "mistakes": [
+       "Forgetting to return the promise from a function, so callers can't wait for it",
+       "Not handling rejections (no .catch), which hides errors",
+       "Expecting code after .then(...) to wait for the promise"
+      ],
+      "memory": "A promise is a restaurant buzzer: you get it now, it buzzes once later (food or 'sorry'), and you keep doing other things meanwhile.",
+      "docs": [
+       {
+        "title": "Using promises on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises"
+       },
+       {
+        "title": "Promise on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise"
+       },
+       {
+        "title": "Promise.all() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-order",
+        "kind": "predict_output",
+        "prompt": "In what order are the letters printed?",
+        "language": "javascript",
+        "code": "console.log('A')\nPromise.resolve('B').then((v) => console.log(v))\nconsole.log('C')",
+        "answer": "A\nC\nB"
+       },
+       {
+        "id": "predict-catch",
+        "kind": "predict_output",
+        "prompt": "The request fails. What does this print?",
+        "language": "javascript",
+        "code": "Promise.reject(new Error('offline'))\n  .then(() => console.log('ok'))\n  .catch((e) => console.log('failed:', e.message))\n  .finally(() => console.log('done'))",
+        "answer": "failed: offline\ndone"
+       },
+       {
+        "id": "fix-delay",
+        "kind": "fix_bug",
+        "prompt": "A retry helper needs delay(ms, value) to return a promise that fulfils with value after ms. Callers get undefined instead. Fix it.",
+        "language": "javascript",
+        "code": "function delay(ms, value) {\n  new Promise((resolve) => setTimeout(() => resolve(value), ms))\n}",
+        "solution": "function delay(ms, value) {\n  return new Promise((resolve) => setTimeout(() => resolve(value), ms))\n}",
+        "tests": [
+         "delay(1, 'x') instanceof Promise",
+         "typeof delay(1).then === 'function'"
+        ],
+        "explanation": "The promise was created but never returned."
+       },
+       {
+        "id": "fill-all",
+        "kind": "fill_missing",
+        "prompt": "Load two resources in parallel and print both values once both are ready.",
+        "language": "javascript",
+        "code": "Promise.___([Promise.resolve(1), Promise.resolve(2)]).then((v) => console.log(v))",
+        "answer": "all",
+        "solution": "Promise.all([Promise.resolve(1), Promise.resolve(2)]).then((v) => console.log(v))"
+       },
+       {
+        "id": "check-states",
+        "kind": "concept_check",
+        "prompt": "A promise that has been fulfilled can later...",
+        "language": "none",
+        "options": [
+         "be rejected",
+         "be fulfilled again with another value",
+         "never change: a promise settles only once"
+        ],
+        "correct": 2,
+        "explanation": "Once settled, a promise keeps its value or error forever."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "The three states of a promise?",
+        "back": "pending, fulfilled, rejected."
+       },
+       {
+        "front": "What does .then return?",
+        "back": "A new promise (so calls can be chained)."
+       },
+       {
+        "front": "Promise.all rejects when...?",
+        "back": "Any one of the input promises rejects."
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "javascript.async.async-await",
+     "title": "async and await",
+     "summary": "Write promise-based code that reads top to bottom, with try/catch for errors.",
+     "content": {
+      "explanation": "An `async` function always returns a promise: returning a value fulfils it, throwing rejects it. Inside an async function, `await promise` pauses that function until the promise settles, then gives you its value (or throws its error).\n\nOnly the async function pauses: code outside it keeps running. Using `await` inside a normal function is a SyntaxError (modules also allow it at the top level).\n\nHandle failures with an ordinary `try { ... } catch (err) { ... }` around the awaits. For independent work, start the promises first and `await Promise.all([...])`, instead of awaiting them one after the other.",
+      "syntax": "async function load() {\n  try {\n    const data = await getData()\n    return data\n  } catch (err) {\n    // handle\n  }\n}",
+      "example": "const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))\nasync function loadProfile() {\n  await wait(20)\n  return { name: 'Ada' }\n}\nasync function main() {\n  try {\n    const profile = await loadProfile()\n    console.log('Hello', profile.name)\n  } catch (err) {\n    console.log('Could not load:', err.message)\n  }\n}\nmain()",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Step by step",
+       "steps": [
+        {
+         "line": 2,
+         "note": "an async function: its return value is wrapped in a promise"
+        },
+        {
+         "line": 3,
+         "note": "pause loadProfile for 20 ms without blocking anything else"
+        },
+        {
+         "line": 8,
+         "note": "await unwraps the fulfilled value"
+        },
+        {
+         "line": 9,
+         "note": "prints Hello Ada"
+        },
+        {
+         "line": 10,
+         "note": "a rejection would land here, like a thrown error"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using await in a function that is not marked async (SyntaxError)",
+       "Forgetting await, so you work with a Promise object instead of its value",
+       "Awaiting independent requests one by one instead of using Promise.all"
+      ],
+      "memory": "async puts a promise wrapper around the function; await is the pause button that only works inside that wrapper.",
+      "docs": [
+       {
+        "title": "async function on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function"
+       },
+       {
+        "title": "await on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-wrap",
+        "kind": "predict_output",
+        "prompt": "What does this print?",
+        "language": "javascript",
+        "code": "async function getNumber() {\n  return 7\n}\nconst result = getNumber()\nconsole.log(result instanceof Promise)\nresult.then((n) => console.log(n))",
+        "answer": "true\n7"
+       },
+       {
+        "id": "predict-pause",
+        "kind": "predict_output",
+        "prompt": "Only the async function pauses. What is printed?",
+        "language": "javascript",
+        "code": "async function run() {\n  console.log('1')\n  await null\n  console.log('3')\n}\nrun()\nconsole.log('2')",
+        "answer": "1\n2\n3"
+       },
+       {
+        "id": "fix-async",
+        "kind": "fix_bug",
+        "prompt": "An editor auto-saves drafts. This file does not even load: the console reports a SyntaxError. Fix saveDraft.",
+        "language": "javascript",
+        "code": "const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))\nfunction saveDraft(text) {\n  await wait(10)\n  return text.trim()\n}",
+        "solution": "const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))\nasync function saveDraft(text) {\n  await wait(10)\n  return text.trim()\n}",
+        "tests": [
+         "saveDraft(' hi ') instanceof Promise",
+         "saveDraft.constructor.name === 'AsyncFunction'"
+        ],
+        "explanation": "await is only valid inside an async function (or at the top level of a module)."
+       },
+       {
+        "id": "fill-await",
+        "kind": "fill_missing",
+        "prompt": "The price must be a number before adding the shipping cost. Fill in the missing keyword.",
+        "language": "javascript",
+        "code": "const getPrice = async () => 20\nasync function main() {\n  const price = ___ getPrice()\n  console.log(price + 5)\n}\nmain()",
+        "answer": "await",
+        "solution": "const getPrice = async () => 20\nasync function main() {\n  const price = await getPrice()\n  console.log(price + 5)\n}\nmain()"
+       },
+       {
+        "id": "check-catch",
+        "kind": "concept_check",
+        "prompt": "Inside an async function, `await` receives a promise that rejects. What happens?",
+        "language": "none",
+        "options": [
+         "await returns undefined",
+         "await throws the error, so a surrounding try/catch catches it",
+         "The rejection is ignored"
+        ],
+        "correct": 1,
+        "explanation": "A rejected promise makes await throw its reason."
+       },
+       {
+        "id": "compare-asyncio",
+        "kind": "concept_compare",
+        "prompt": "Both wait one second before continuing. Which statement is true?",
+        "language": "javascript",
+        "code": "async function tick() {\n  await new Promise((r) => setTimeout(r, 1000))\n}",
+        "compare_language": "python",
+        "compare_code": "import asyncio\n\nasync def tick():\n    await asyncio.sleep(1)",
+        "options": [
+         "Both use async to declare and await to pause until the result is ready",
+         "Python's await blocks the whole program",
+         "JavaScript needs a library to use await"
+        ],
+        "correct": 0,
+        "explanation": "Both languages use async/await over an event loop. In Python you start it with asyncio.run(...); in JavaScript the runtime's event loop is always running."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does an async function return?",
+        "back": "Always a promise."
+       },
+       {
+        "front": "Where can you use await?",
+        "back": "Inside async functions (and at the top level of modules)."
+       },
+       {
+        "front": "How do you handle errors with await?",
+        "back": "try/catch around the await."
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

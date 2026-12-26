@@ -30,7 +30,9 @@ CONCEPT = r"^[a-z0-9][a-z0-9-]{0,31}(\.[a-z0-9][a-z0-9_-]{0,47}){2}$"
 Level = Literal["beginner", "intermediate", "advanced", "expert"]
 MAX_MODULES = 12
 MAX_LESSONS_PER_MODULE = 10
-RUNNABLE = frozenset({"javascript"})
+# languages whose code the app can execute and grade (JavaScript directly, TypeScript after its
+# types are stripped in the app; erasable syntax only)
+RUNNABLE = frozenset({"javascript", "typescript"})
 
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
@@ -233,6 +235,44 @@ def check_lesson(data: Any, concept_id: str) -> tuple[Lesson, dict[str, list[str
     return lesson, {k: v for k, v in problems.items() if v}
 
 
+class Core(_M):
+    """The first half of a lesson: everything but the exercises."""
+
+    explanation: str = Field(min_length=40, max_length=6000)
+    syntax: str = Field(default="", max_length=3000)
+    example: str = Field(default="", max_length=6000)
+    example_language: str = Field(default="none", max_length=32)
+    visual: Visual = Field(default_factory=Visual)
+    mistakes: list[str] = Field(default_factory=list, max_length=8)
+    memory: str = Field(default="", max_length=1500)
+    docs: list[Source] = Field(default_factory=list, max_length=6)
+    flashcards: list[Card] = Field(default_factory=list, max_length=10)
+
+
+def check_core(data: Any) -> Core:
+    try:
+        core = Core.model_validate(data)
+    except ValidationError as exc:
+        raise Bad("the lesson did not have the required shape: " + _first(exc)) from None
+    if core.visual.kind == "trace":
+        n = len(core.example.splitlines())
+        if not core.visual.steps or any(s.line > n for s in core.visual.steps):
+            raise Bad("the trace points at lines the example does not have")
+    return core
+
+
+def check_exercises(
+    data: Any, core: dict[str, Any], concept_id: str
+) -> tuple[Lesson, dict[str, list[str]]]:
+    """Joins checked exercises to a checked core into a full lesson (check_lesson's rules)."""
+    if not isinstance(data, dict) or not isinstance(data.get("exercises"), list):
+        raise Bad("the answer had no exercises list")
+    return check_lesson({**core, "exercises": data["exercises"]}, concept_id)
+
+
+TRUNCATED = "the answer was cut off at the output limit"
+
+
 # --- duplicates and prerequisites (deterministic) -------------------------------------------
 
 _WORD = re.compile(r"[a-z0-9+#]+")
@@ -368,22 +408,29 @@ Return JSON: {"title", "technology" (lower-case slug, e.g. "rust"), "technology_
 Granular: one lesson per concept or syntax element (e.g. map, filter and reduce are three lessons).
 Between 3 and %(max_mod)s modules, at most %(max_les)s lessons each. Prefer fewer, sharper lessons."""
 
-LESSON_TASK = """Write the lesson "%(title)s" (concept id %(concept)s) of the course "%(course)s" (%(level)s).
-Exercise language: %(language)s.
-Return JSON: {"explanation" (concise, 2-5 short paragraphs), "syntax" (signature and parameters, or ""),
-"example" (a short runnable example), "example_language", "visual": {"kind": "trace" | "parts" | "none", "title",
-"steps": [{"line" (1-based line of the example), "note"}] for a trace, "parts": [{"id", "label", "explain"}] for parts},
-"mistakes": [common mistakes], "memory" (a memory technique: mnemonic, analogy or association),
-"docs": [{"title", "url"}] official only, "exercises": [...], "flashcards": [{"front", "back"}]}.
-Exercises (4 to 6, mixed): each {"id" (slug), "kind", "prompt", "language", ...}:
-- "predict_output": "code" that prints with console.log/print, "answer" = the exact output lines;
-- "fill_missing": "code" with exactly one ___, "answer" = the missing text, "solution" = complete code;
+# A lesson is written in two calls, each small enough never to approach the output limit (a long
+# single answer was cut off mid-JSON): the core (explanation, example, visual, memory, cards) and
+# then its exercises, written against the core so they test what it teaches. Each part is saved
+# as soon as it passes the checks, so a retry never rewrites a part that already passed.
+CORE_TASK = """Write the lesson "%(title)s" (concept id %(concept)s) of the course "%(course)s" (%(level)s).
+Code language: %(language)s. Be concise: the whole answer must stay under about 1500 words.
+Return JSON: {"explanation" (2-4 short paragraphs), "syntax" (signature and parameters, or ""),
+"example" (a short runnable example, at most 15 lines), "example_language",
+"visual": {"kind": "trace" | "parts" | "none", "title", "steps": [{"line" (1-based line of the example), "note"}] for a trace,
+"parts": [{"id", "label", "explain"}] for parts}, "mistakes": [2-4 common mistakes],
+"memory" (one memory technique: mnemonic, analogy or association), "docs": [{"title", "url"}] official only (1-3),
+"flashcards": [{"front", "back"}] (2-4)}."""
+
+EXERCISES_TASK = """Write the exercises for the lesson "%(title)s" (concept id %(concept)s) of "%(course)s" (%(level)s).
+Code language: %(language)s. The lesson's explanation and example are in the data. Keep each exercise short (code at most 12 lines).
+Return JSON: {"exercises": [4 to 5 exercises]}, each {"id" (slug), "kind", "prompt", "language", ...}:
+- "predict_output": "code" that prints (console.log / print), "answer" = the exact output lines (console.log prints a string as is and any other value as JSON);
+- "fill_missing": "code" with exactly one ___, "answer" = the missing text, "solution" = the complete code;
 - "fix_bug": buggy "code", correct "solution", "tests": JavaScript boolean expressions that call the solution's functions;
 - "write_from_memory": "prompt", "solution", "tests" (same form);
-- "concept_check": "options" (2-6), "correct" (index), "explanation";
-- "concept_compare": the same idea in two languages: "code" + "language", "compare_code" + "compare_language", a question with "options" and "correct".
-Include one debugging exercise and one cross-language comparison when they make sense. Tests must pass on the
-solution and fail on the buggy code."""
+- "concept_check": "options" (2-4), "correct" (index), "explanation";
+- "concept_compare": the same idea in two languages: "code" + "language", "compare_code" + "compare_language", "options", "correct".
+Include one fix_bug. Tests must pass on the solution and fail on the buggy code."""
 
 MORE_TASK = """The learner asked for more on the lesson "%(title)s" (%(concept)s): %(ask)s
 Return JSON: {"extras": [{"kind": "explanation" | "example", "title", "text", "code" (or ""), "language"}]} with 1 to 3 items."""
@@ -415,20 +462,32 @@ def plan_prompt(
     return f"{task}\n<data>\n{json.dumps(data, ensure_ascii=False)}\n</data>"
 
 
-def lesson_prompt(course: dict[str, Any], lesson: dict[str, Any], neighbours: Sequence[str]) -> str:
-    task = LESSON_TASK % {
+def _lesson_data(course: dict[str, Any], lesson: dict[str, Any]) -> dict[str, str]:
+    return {
         "title": lesson["title"],
         "concept": lesson["concept_id"],
         "course": course["title"],
         "level": course["level"],
         "language": course.get("language") or "none",
     }
+
+
+def core_prompt(course: dict[str, Any], lesson: dict[str, Any], neighbours: Sequence[str]) -> str:
     data = {
         "objective": course.get("objective", ""),
         "lesson_summary": lesson.get("summary", ""),
         "other_lessons_in_this_module": list(neighbours)[:12],
     }
-    return f"{task}\n<data>\n{json.dumps(data, ensure_ascii=False)}\n</data>"
+    return f"{CORE_TASK % _lesson_data(course, lesson)}\n<data>\n{json.dumps(data, ensure_ascii=False)}\n</data>"
+
+
+def exercises_prompt(course: dict[str, Any], lesson: dict[str, Any], core: dict[str, Any]) -> str:
+    data = {
+        "explanation": core.get("explanation", "")[:3000],
+        "syntax": core.get("syntax", ""),
+        "example": core.get("example", ""),
+    }
+    return f"{EXERCISES_TASK % _lesson_data(course, lesson)}\n<data>\n{json.dumps(data, ensure_ascii=False)}\n</data>"
 
 
 def more_prompt(lesson: dict[str, Any], ask: str) -> str:

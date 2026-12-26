@@ -1,0 +1,1131 @@
+{
+ "id": "nodejs-foundations",
+ "version": "1.0.0",
+ "title": "Node.js foundations",
+ "summary": "How Node.js runs JavaScript: the event loop, modules, npm scripts, async error handling, JSON, events and testable HTTP handlers.",
+ "technology": "nodejs",
+ "technology_name": "Node.js",
+ "category": "backend",
+ "level": "beginner",
+ "objective": "Understand how Node.js schedules work on one thread and organises code into modules. Write async code that handles failures, validate JSON input, and structure HTTP and config logic as small, testable functions.",
+ "language": "javascript",
+ "prerequisites": [
+  "JavaScript basics: functions, objects, arrays",
+  "Promises at a basic level"
+ ],
+ "sources": [
+  {
+   "title": "Node.js documentation",
+   "url": "https://nodejs.org/api/"
+  },
+  {
+   "title": "Learn Node.js",
+   "url": "https://nodejs.org/en/learn/getting-started/introduction-to-nodejs"
+  },
+  {
+   "title": "npm documentation",
+   "url": "https://docs.npmjs.com/"
+  }
+ ],
+ "modules": [
+  {
+   "key": "runtime",
+   "title": "The Node.js runtime",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "nodejs.runtime.event-loop",
+     "title": "The event loop",
+     "summary": "How Node orders synchronous code, microtasks and timers on one thread.",
+     "content": {
+      "explanation": "Node.js runs your JavaScript on a single main thread. While a piece of synchronous code runs, nothing else in your program can run: no timer callback, no other request handler. Slow work such as file and network I/O is handed to the operating system (or libuv's thread pool), and its callback is queued for later.\n\nWhen the current synchronous code finishes, Node first drains the microtask queues: callbacks from process.nextTick, then promise reactions (.then, code after await) and queueMicrotask. Only then does the event loop move on through its phases: timers (setTimeout, setInterval), poll (I/O callbacks), check (setImmediate) and close callbacks. Microtasks are drained again after every single callback.\n\nPractical rule: sync code first, then microtasks, then the next timer or I/O callback. A setTimeout of 0 ms never runs before promise callbacks that were already queued, and a long synchronous loop delays every request your server is handling.",
+      "syntax": "setTimeout(fn, ms)        // a macrotask: timers phase\nsetImmediate(fn)          // a macrotask: check phase (Node only)\nqueueMicrotask(fn)        // a microtask\nPromise.resolve().then(fn) // a microtask\nprocess.nextTick(fn)      // Node's nextTick queue, drained before promise microtasks",
+      "example": "console.log('A: sync start')\nsetTimeout(() => console.log('D: timer'), 0)\nPromise.resolve().then(() => console.log('C: promise'))\nconsole.log('B: sync end')",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Who runs when",
+       "steps": [
+        {
+         "line": 1,
+         "note": "synchronous: prints immediately"
+        },
+        {
+         "line": 2,
+         "note": "the timer callback is queued for the timers phase"
+        },
+        {
+         "line": 3,
+         "note": "the promise callback is queued as a microtask"
+        },
+        {
+         "line": 4,
+         "note": "synchronous: prints, then the call stack is empty"
+        },
+        {
+         "line": 3,
+         "note": "microtasks drain first: C prints"
+        },
+        {
+         "line": 2,
+         "note": "the event loop reaches the timers phase: D prints last"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting setTimeout(fn, 0) to run before already queued promise callbacks",
+       "Running CPU-heavy synchronous loops inside a request handler, which blocks every other request",
+       "Thinking async functions run in parallel threads: they only interleave on one thread",
+       "Recursively scheduling process.nextTick or microtasks, which starves timers and I/O"
+      ],
+      "memory": "Think of a chef with one pair of hands: finish the current dish (sync), handle the sticky notes on the counter (microtasks), then check the oven timers and the doorbell (event loop phases).",
+      "docs": [
+       {
+        "title": "The Node.js event loop",
+        "url": "https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick"
+       },
+       {
+        "title": "Timers in Node.js",
+        "url": "https://nodejs.org/api/timers.html"
+       },
+       {
+        "title": "process.nextTick()",
+        "url": "https://nodejs.org/api/process.html#processnexttickcallback-args"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-micro",
+        "kind": "predict_output",
+        "prompt": "A logging middleware schedules work three ways. What does this print?",
+        "language": "javascript",
+        "code": "setTimeout(() => console.log('timeout'), 0)\nqueueMicrotask(() => console.log('microtask'))\nconsole.log('sync')",
+        "answer": "sync\nmicrotask\ntimeout"
+       },
+       {
+        "id": "predict-nested",
+        "kind": "predict_output",
+        "prompt": "Two timers fire; the first one queues a promise callback. What is printed (Node 11 and later)?",
+        "language": "javascript",
+        "code": "setTimeout(() => {\n  console.log('t1')\n  Promise.resolve().then(() => console.log('p-inside-t1'))\n}, 0)\nsetTimeout(() => console.log('t2'), 0)",
+        "answer": "t1\np-inside-t1\nt2"
+       },
+       {
+        "id": "predict-await",
+        "kind": "predict_output",
+        "prompt": "A request handler logs around an await. What is the order?",
+        "language": "javascript",
+        "code": "async function handle() {\n  console.log('1: start')\n  await null\n  console.log('3: after await')\n}\nhandle()\nconsole.log('2: caller continues')",
+        "answer": "1: start\n2: caller continues\n3: after await"
+       },
+       {
+        "id": "fill-micro",
+        "kind": "fill_missing",
+        "prompt": "Schedule the cache warm-up as a microtask so it runs before the timer.",
+        "language": "javascript",
+        "code": "setTimeout(() => console.log('timer'), 0)\n___(() => console.log('warm cache'))\nconsole.log('sync')",
+        "answer": "queueMicrotask",
+        "solution": "setTimeout(() => console.log('timer'), 0)\nqueueMicrotask(() => console.log('warm cache'))\nconsole.log('sync')"
+       },
+       {
+        "id": "check-nexttick",
+        "kind": "concept_check",
+        "prompt": "In a CommonJS script, after the synchronous code ends, which callback runs first?",
+        "language": "none",
+        "options": [
+         "The process.nextTick callback",
+         "The Promise.then callback",
+         "The setTimeout(fn, 0) callback"
+        ],
+        "correct": 0,
+        "explanation": "Node drains the nextTick queue before the promise microtask queue, and both run before any timer."
+       },
+       {
+        "id": "check-blocking",
+        "kind": "concept_check",
+        "prompt": "A route handler runs a 2-second synchronous loop. What happens to other incoming requests meanwhile?",
+        "language": "none",
+        "options": [
+         "They wait, because the single JavaScript thread is busy",
+         "They run in parallel on other JavaScript threads",
+         "Node stops the loop to serve them"
+        ],
+        "correct": 0,
+        "explanation": "JavaScript on the main thread is never interrupted; move CPU-heavy work to a worker thread or another service."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Order after sync code ends?",
+        "back": "nextTick queue, then promise microtasks / queueMicrotask, then event loop phases (timers, poll, check, close)"
+       },
+       {
+        "front": "Does setTimeout(fn, 0) beat a resolved promise's .then?",
+        "back": "No: microtasks always drain first"
+       },
+       {
+        "front": "What blocks the event loop?",
+        "back": "Long synchronous work on the main thread (big loops, sync I/O, huge JSON.parse)"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "nodejs.runtime.modules",
+     "title": "CommonJS and ES modules",
+     "summary": "The two module systems, how Node picks one, and module caching.",
+     "content": {
+      "explanation": "Node.js has two module systems. CommonJS (CJS) is the original one: you load code with require() and export with module.exports. ES modules (ESM) are the JavaScript standard: import and export statements, loaded asynchronously, with top-level await allowed.\n\nNode decides per file: .mjs is always ESM, .cjs is always CommonJS, and a .js file follows the nearest package.json \"type\" field (\"module\" means ESM, \"commonjs\" or no field means CJS). In ESM there is no require, __dirname or __filename; use import, import.meta.url, or import.meta.dirname (Node 20.11+). Built-in modules are best imported with the node: prefix, for example node:fs/promises.\n\nBoth systems cache modules: the first import runs the file, and every later import gets the same exports object. That is why a module that creates a database pool or a config object behaves like a singleton.",
+      "syntax": "// CommonJS: math.cjs\nfunction add(a, b) { return a + b }\nmodule.exports = { add }\n// and elsewhere: const { add } = require('./math.cjs')\n\n// ES module: math.mjs\nexport function add(a, b) { return a + b }\n// and elsewhere: import { add } from './math.mjs'",
+      "example": "// how a module cache works: a file runs once, then is shared\nconst cache = {}\nfunction load(name, factory) {\n  if (!(name in cache)) cache[name] = factory()\n  return cache[name]\n}\nlet runs = 0\nconst counterModule = () => { runs++; return { count: 0 } }\nconst a = load('counter', counterModule)\nconst b = load('counter', counterModule)\na.count++\nconsole.log(b.count, runs)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "A cache like require's",
+       "steps": [
+        {
+         "line": 2,
+         "note": "the cache maps a module name to its exports"
+        },
+        {
+         "line": 4,
+         "note": "the module body runs only if it is not cached yet"
+        },
+        {
+         "line": 9,
+         "note": "first load: the factory runs, runs becomes 1"
+        },
+        {
+         "line": 10,
+         "note": "second load: the cached object is returned"
+        },
+        {
+         "line": 12,
+         "note": "a and b are the same object: prints 1 1"
+        }
+       ]
+      },
+      "mistakes": [
+       "Using require or __dirname in a file that Node treats as an ES module",
+       "Forgetting the file extension in ESM relative imports (import './util.js', not './util')",
+       "Assigning exports = {...} in CommonJS instead of module.exports = {...}",
+       "Expecting a module to run again on every import (it is cached)"
+      ],
+      "memory": "CJS = Classic: require and module.exports. ESM = Everyone's Standard Module: import and export. The file ending decides first (.mjs / .cjs); a plain .js asks package.json's \"type\".",
+      "docs": [
+       {
+        "title": "CommonJS modules",
+        "url": "https://nodejs.org/api/modules.html"
+       },
+       {
+        "title": "ECMAScript modules",
+        "url": "https://nodejs.org/api/esm.html"
+       },
+       {
+        "title": "Packages: the \"type\" field",
+        "url": "https://nodejs.org/api/packages.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-mjs",
+        "kind": "concept_check",
+        "prompt": "Which file is always loaded as an ES module, whatever package.json says?",
+        "language": "none",
+        "options": [
+         "server.mjs",
+         "server.cjs",
+         "server.js"
+        ],
+        "correct": 0,
+        "explanation": ".mjs is always ESM and .cjs is always CommonJS; only .js depends on the \"type\" field."
+       },
+       {
+        "id": "check-type",
+        "kind": "concept_check",
+        "prompt": "A package.json contains \"type\": \"module\". How does Node load app.js in that package?",
+        "language": "none",
+        "options": [
+         "As an ES module",
+         "As CommonJS",
+         "As CommonJS if the file contains require"
+        ],
+        "correct": 0,
+        "explanation": "The \"type\" field sets how .js files in the package are interpreted."
+       },
+       {
+        "id": "fill-exports",
+        "kind": "fill_missing",
+        "prompt": "Complete the CommonJS file so other files can require greet.",
+        "language": "none",
+        "code": "function greet(name) {\n  return 'Hello, ' + name\n}\n___ = { greet }",
+        "answer": "module.exports",
+        "explanation": "module.exports is what require() returns; reassigning the local exports variable does not change it."
+       },
+       {
+        "id": "fill-fs-import",
+        "kind": "fill_missing",
+        "prompt": "Import the promise-based file system API in an ES module.",
+        "language": "none",
+        "code": "import { readFile } from 'node:fs/___'",
+        "answer": "promises"
+       },
+       {
+        "id": "predict-cache",
+        "kind": "predict_output",
+        "prompt": "Two route files load the same config module. What is printed?",
+        "language": "javascript",
+        "code": "const cache = {}\nfunction load(name, factory) {\n  if (!(name in cache)) cache[name] = factory()\n  return cache[name]\n}\nlet runs = 0\nconst config = () => { runs++; return { env: 'dev' } }\nload('config', config).env = 'prod'\nconsole.log(load('config', config).env, runs)",
+        "answer": "prod 1"
+       },
+       {
+        "id": "fix-cache",
+        "kind": "fix_bug",
+        "prompt": "This module loader should run each module once and share its exports, but every load creates a new instance.",
+        "language": "javascript",
+        "code": "const cache = {}\nfunction load(name, factory) {\n  cache[name] = factory()\n  return cache[name]\n}",
+        "solution": "const cache = {}\nfunction load(name, factory) {\n  if (!(name in cache)) cache[name] = factory()\n  return cache[name]\n}",
+        "tests": [
+         "(() => { const f = () => ({}); return load('db', f) === load('db', f) })()",
+         "(() => { let n = 0; const f = () => ({ id: ++n }); load('pool', f); load('pool', f); return n === 1 })()"
+        ],
+        "explanation": "Check the cache before running the factory, as Node's module cache does."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Which extension is always ESM? Always CJS?",
+        "back": ".mjs is ESM, .cjs is CommonJS"
+       },
+       {
+        "front": "What decides how a .js file loads?",
+        "back": "The nearest package.json \"type\" field (\"module\" = ESM, otherwise CommonJS)"
+       },
+       {
+        "front": "ESM replacement for __dirname?",
+        "back": "import.meta.dirname (Node 20.11+) or derive it from import.meta.url"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "nodejs.runtime.npm-scripts",
+     "title": "npm scripts",
+     "summary": "Running project tasks with the scripts field of package.json.",
+     "content": {
+      "explanation": "package.json is a JSON file that describes a project: its name, dependencies and scripts. The \"scripts\" field maps a name to a shell command, so every developer and the CI server run the same commands: npm run build, npm run lint, npm test.\n\nnpm run <name> runs a script. A few names have shortcuts: npm test and npm start (also npm stop and npm restart). While a script runs, npm puts node_modules/.bin on the PATH, so locally installed tools such as tsc or eslint work without a global install. Arguments after -- are passed on to the script: npm run test -- --watch.\n\nIf scripts named pre<name> or post<name> exist, npm runs them before and after <name>: prebuild, build, postbuild. Node 18+ also ships a built-in test runner, so a test script can simply be node --test.",
+      "syntax": "{\n  \"scripts\": {\n    \"start\": \"node server.js\",\n    \"test\": \"node --test\",\n    \"prebuild\": \"rm -rf dist\",\n    \"build\": \"tsc\"\n  }\n}\n// npm start | npm test | npm run build | npm run test -- --watch",
+      "example": "const text = '{\"name\":\"api\",\"scripts\":{\"start\":\"node server.js\",\"test\":\"node --test\",\"build\":\"tsc\"}}'\nconst pkg = JSON.parse(text)\nconsole.log(Object.keys(pkg.scripts).join(', '))\nconsole.log(pkg.scripts.test)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Reading package.json",
+       "steps": [
+        {
+         "line": 1,
+         "note": "package.json is plain JSON text"
+        },
+        {
+         "line": 2,
+         "note": "parse it into an object"
+        },
+        {
+         "line": 3,
+         "note": "the script names: start, test, build"
+        },
+        {
+         "line": 4,
+         "note": "the command npm test would run: node --test"
+        }
+       ]
+      },
+      "mistakes": [
+       "Typing npm build instead of npm run build (only a few scripts have shortcuts)",
+       "Installing tools globally because a script 'needs' them; local devDependencies work through node_modules/.bin",
+       "Forgetting -- before arguments meant for the script itself",
+       "Putting comments in package.json: JSON does not allow comments"
+      ],
+      "memory": "package.json scripts are the project's remote control: each button has a name; npm run presses it; pre and post buttons light up automatically around it.",
+      "docs": [
+       {
+        "title": "npm scripts",
+        "url": "https://docs.npmjs.com/cli/v10/using-npm/scripts"
+       },
+       {
+        "title": "npm run-script",
+        "url": "https://docs.npmjs.com/cli/v10/commands/npm-run-script"
+       },
+       {
+        "title": "Node.js test runner",
+        "url": "https://nodejs.org/api/test.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "check-test",
+        "kind": "concept_check",
+        "prompt": "Which command is equivalent to npm test?",
+        "language": "none",
+        "options": [
+         "npm run test",
+         "npm exec test",
+         "node test"
+        ],
+        "correct": 0,
+        "explanation": "test is one of the scripts with a shortcut; npm run test does the same."
+       },
+       {
+        "id": "check-bin",
+        "kind": "concept_check",
+        "prompt": "A script runs tsc, but TypeScript is only a devDependency of the project. Why does it work?",
+        "language": "none",
+        "options": [
+         "npm adds node_modules/.bin to the PATH while a script runs",
+         "npm installs missing tools globally on first use",
+         "Node.js includes the TypeScript compiler"
+        ],
+        "correct": 0,
+        "explanation": "Locally installed packages expose their commands in node_modules/.bin, which npm puts on the PATH for scripts."
+       },
+       {
+        "id": "fill-args",
+        "kind": "fill_missing",
+        "prompt": "Pass --watch to the test script itself, not to npm.",
+        "language": "none",
+        "code": "npm run test ___ --watch",
+        "answer": "--"
+       },
+       {
+        "id": "predict-scripts",
+        "kind": "predict_output",
+        "prompt": "The CI job reads the build command from package.json. What is printed?",
+        "language": "javascript",
+        "code": "const pkg = JSON.parse('{\"scripts\":{\"prebuild\":\"rm -rf dist\",\"build\":\"tsc\"}}')\nconsole.log(pkg.scripts.build, Object.keys(pkg.scripts).length)",
+        "answer": "tsc 2"
+       },
+       {
+        "id": "fix-order",
+        "kind": "fix_bug",
+        "prompt": "commandsFor(scripts, name) should list the commands npm runs for npm run <name>: pre<name>, then <name>, then post<name> (only those that exist).",
+        "language": "javascript",
+        "code": "function commandsFor(scripts, name) {\n  const names = [name, 'pre' + name, 'post' + name]\n  return names.filter((n) => n in scripts).map((n) => scripts[n])\n}",
+        "solution": "function commandsFor(scripts, name) {\n  const names = ['pre' + name, name, 'post' + name]\n  return names.filter((n) => n in scripts).map((n) => scripts[n])\n}",
+        "tests": [
+         "commandsFor({ prebuild: 'rm -rf dist', build: 'tsc', postbuild: 'echo done' }, 'build').join(' && ') === 'rm -rf dist && tsc && echo done'",
+         "commandsFor({ build: 'tsc' }, 'build').length === 1",
+         "commandsFor({ prelint: 'echo lint', lint: 'eslint .' }, 'lint')[0] === 'echo lint'"
+        ],
+        "explanation": "The pre script runs first, then the script, then the post script."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "How do you run a script named build?",
+        "back": "npm run build"
+       },
+       {
+        "front": "How do you pass --watch to the test script?",
+        "back": "npm run test -- --watch"
+       },
+       {
+        "front": "Which scripts run around build automatically?",
+        "back": "prebuild before it and postbuild after it, if they exist"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "async-data",
+   "title": "Async code, data and events",
+   "kind": "core",
+   "lessons": [
+    {
+     "concept_id": "nodejs.async-data.async-errors",
+     "title": "async/await error handling",
+     "summary": "Catching failures from awaited promises and running work concurrently.",
+     "content": {
+      "explanation": "An async function always returns a promise. Inside it, await pauses that function (not the whole program) until a promise settles. If the promise rejects, await throws the rejection reason, so ordinary try/catch works around awaited calls.\n\nThe catch only sees errors that happen while the try block is running. return somePromise() without await leaves the try block before the promise rejects, so the error escapes to the caller. Use return await inside try when you want to handle the failure there.\n\nFor independent work, start the promises together: Promise.all resolves with every result or rejects with the first failure; Promise.allSettled always resolves with a status per promise. A rejection nobody handles makes Node exit with an error by default (since Node 15), so every promise needs a catch somewhere.",
+      "syntax": "async function run() {\n  try {\n    const value = await task()\n  } catch (err) {\n    // handle or rethrow\n  }\n}\nconst [a, b] = await Promise.all([taskA(), taskB()])\nconst results = await Promise.allSettled([taskA(), taskB()])",
+      "example": "async function fetchUser(id) {\n  if (id <= 0) throw new Error('invalid id')\n  return { id, name: 'Ada' }\n}\nasync function main() {\n  try {\n    const user = await fetchUser(0)\n    console.log(user.name)\n  } catch (err) {\n    console.log('failed: ' + err.message)\n  }\n}\nmain()",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Where the error goes",
+       "steps": [
+        {
+         "line": 2,
+         "note": "throwing in an async function rejects its promise"
+        },
+        {
+         "line": 7,
+         "note": "await sees the rejection and throws it here"
+        },
+        {
+         "line": 8,
+         "note": "skipped: the line after the failed await never runs"
+        },
+        {
+         "line": 10,
+         "note": "the catch block handles it: prints failed: invalid id"
+        }
+       ]
+      },
+      "mistakes": [
+       "return promise() inside try without await, so the catch never sees the rejection",
+       "Awaiting independent calls one after another instead of starting them together with Promise.all",
+       "Calling an async function without await or .catch, leaving an unhandled rejection",
+       "Using forEach with an async callback and expecting it to wait"
+      ],
+      "memory": "await is a door: a rejected promise comes through it as a thrown error. Only a try block standing at that door can catch it, so the await must be inside the try.",
+      "docs": [
+       {
+        "title": "async function on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function"
+       },
+       {
+        "title": "Promise.allSettled() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled"
+       },
+       {
+        "title": "Unhandled rejections (Node CLI)",
+        "url": "https://nodejs.org/api/cli.html#--unhandled-rejectionsmode"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-all",
+        "kind": "predict_output",
+        "prompt": "A dashboard loads two widgets; the database one fails. What is printed?",
+        "language": "javascript",
+        "code": "async function main() {\n  try {\n    await Promise.all([Promise.resolve('cpu'), Promise.reject(new Error('db timeout'))])\n    console.log('all loaded')\n  } catch (e) {\n    console.log('caught ' + e.message)\n  }\n}\nmain()",
+        "answer": "caught db timeout"
+       },
+       {
+        "id": "predict-settled",
+        "kind": "predict_output",
+        "prompt": "A health check pings two services. What is printed?",
+        "language": "javascript",
+        "code": "const api = Promise.resolve('ok')\nconst mail = Promise.reject(new Error('down'))\nPromise.allSettled([api, mail]).then((results) => {\n  console.log(results.map((r) => r.status).join(','))\n})",
+        "answer": "fulfilled,rejected"
+       },
+       {
+        "id": "predict-escape",
+        "kind": "predict_output",
+        "prompt": "This handler tries to catch a failed load. What is printed?",
+        "language": "javascript",
+        "code": "async function load() {\n  throw new Error('boom')\n}\nasync function handler() {\n  try {\n    return load()\n  } catch (e) {\n    return 'handled'\n  }\n}\nhandler().then((v) => console.log(v), (e) => console.log('escaped: ' + e.message))",
+        "answer": "escaped: boom"
+       },
+       {
+        "id": "fill-return-await",
+        "kind": "fill_missing",
+        "prompt": "Make the catch block handle the failure of load().",
+        "language": "javascript",
+        "code": "async function load() {\n  throw new Error('boom')\n}\nasync function handler() {\n  try {\n    return ___ load()\n  } catch (e) {\n    return 'handled'\n  }\n}\nhandler().then((v) => console.log(v))",
+        "answer": "await",
+        "solution": "async function load() {\n  throw new Error('boom')\n}\nasync function handler() {\n  try {\n    return await load()\n  } catch (e) {\n    return 'handled'\n  }\n}\nhandler().then((v) => console.log(v))"
+       },
+       {
+        "id": "check-unhandled",
+        "kind": "concept_check",
+        "prompt": "With default settings in Node 15 and later, what happens when a rejected promise is never handled?",
+        "language": "none",
+        "options": [
+         "The process exits with an error",
+         "Node ignores it silently",
+         "Node retries the promise once"
+        ],
+        "correct": 0,
+        "explanation": "The default --unhandled-rejections mode is throw: the rejection is raised as an uncaught exception."
+       },
+       {
+        "id": "compare-python",
+        "kind": "concept_compare",
+        "prompt": "Python's asyncio uses the same idea. In both versions, where is the failure handled?",
+        "language": "javascript",
+        "code": "async function main() {\n  try {\n    const user = await fetchUser(0)\n  } catch (err) {\n    console.log('failed: ' + err.message)\n  }\n}",
+        "compare_code": "async def main():\n    try:\n        user = await fetch_user(0)\n    except ValueError as err:\n        print(f\"failed: {err}\")",
+        "compare_language": "python",
+        "options": [
+         "At the await, inside the surrounding try block",
+         "Only in a global error handler",
+         "Nowhere: awaited errors are swallowed"
+        ],
+        "correct": 0,
+        "explanation": "In both languages an awaited failure is raised at the await expression, so try/catch (try/except) around it handles it."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does an async function return?",
+        "back": "Always a promise"
+       },
+       {
+        "front": "return p() vs return await p() inside try?",
+        "back": "Only return await lets the catch handle p's rejection"
+       },
+       {
+        "front": "Promise.all vs Promise.allSettled?",
+        "back": "all rejects on the first failure; allSettled waits for all and reports each status"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "nodejs.async-data.json",
+     "title": "Parsing and validating JSON",
+     "summary": "Turning untrusted JSON text into checked data without crashing.",
+     "content": {
+      "explanation": "Request bodies, config files and API responses arrive as text. JSON.parse turns JSON text into values and throws a SyntaxError if the text is not valid JSON: keys and strings need double quotes, and trailing commas and comments are not allowed. Wrap parsing of untrusted input in try/catch so one bad request cannot crash a handler.\n\nValid JSON is not the same as valid data. After parsing, check that the fields you need exist and have the right types and ranges, and answer with a clear error (in an API usually 400 Bad Request) when they do not. Libraries such as Zod or Ajv do this declaratively, but the idea is the same.\n\nJSON.stringify goes the other way. It drops undefined values and functions in objects, turns Date objects into ISO strings, and throws on circular references and BigInt values.",
+      "syntax": "const value = JSON.parse(text)          // throws SyntaxError on bad input\nconst text = JSON.stringify(value)      // object -> JSON text\nJSON.stringify(value, null, 2)          // pretty-printed with 2 spaces",
+      "example": "function parseOrder(text) {\n  let data\n  try {\n    data = JSON.parse(text)\n  } catch {\n    return { ok: false, error: 'invalid JSON' }\n  }\n  if (typeof data.qty !== 'number' || data.qty < 1) {\n    return { ok: false, error: 'qty must be a positive number' }\n  }\n  return { ok: true, value: data }\n}\nconsole.log(parseOrder('{\"qty\": 2}').ok)\nconsole.log(parseOrder('{qty: 2}').error)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Parse, then validate",
+       "steps": [
+        {
+         "line": 4,
+         "note": "JSON.parse may throw on malformed text"
+        },
+        {
+         "line": 6,
+         "note": "malformed text becomes an error result, not a crash"
+        },
+        {
+         "line": 8,
+         "note": "valid JSON still needs a type and range check"
+        },
+        {
+         "line": 13,
+         "note": "prints true"
+        },
+        {
+         "line": 14,
+         "note": "unquoted key: invalid JSON, prints invalid JSON"
+        }
+       ]
+      },
+      "mistakes": [
+       "Calling JSON.parse on request bodies without try/catch",
+       "Assuming parsed data has the right shape because it parsed",
+       "Writing single quotes or trailing commas in JSON",
+       "Forgetting that numbers sent as strings (\"5\") stay strings after parsing"
+      ],
+      "memory": "Two gates at the door: first the syntax gate (JSON.parse in a try), then the bouncer (field and type checks). Passing the first gate does not get you past the bouncer.",
+      "docs": [
+       {
+        "title": "JSON.parse() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse"
+       },
+       {
+        "title": "JSON.stringify() on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-stringify",
+        "kind": "predict_output",
+        "prompt": "An API serialises a user record before sending it. What is printed?",
+        "language": "javascript",
+        "code": "const user = { name: 'Ada', password: undefined, greet() { return 'hi' }, admin: false }\nconsole.log(JSON.stringify(user))",
+        "answer": "{\"name\":\"Ada\",\"admin\":false}"
+       },
+       {
+        "id": "predict-types",
+        "kind": "predict_output",
+        "prompt": "A form sends the quantity as a string. What is printed?",
+        "language": "javascript",
+        "code": "const body = JSON.parse('{\"qty\": \"5\"}')\nconsole.log(typeof body.qty, body.qty + 1)",
+        "answer": "string 51"
+       },
+       {
+        "id": "fix-safe-parse",
+        "kind": "fix_bug",
+        "prompt": "safeParse should return the parsed value, or null when the text is not valid JSON, instead of crashing the handler.",
+        "language": "javascript",
+        "code": "function safeParse(text) {\n  return JSON.parse(text)\n}",
+        "solution": "function safeParse(text) {\n  try {\n    return JSON.parse(text)\n  } catch {\n    return null\n  }\n}",
+        "tests": [
+         "safeParse('{\"a\": 1}').a === 1",
+         "safeParse('{oops}') === null",
+         "safeParse(\"{'a': 1}\") === null"
+        ],
+        "explanation": "Catch the SyntaxError thrown by JSON.parse."
+       },
+       {
+        "id": "write-validate",
+        "kind": "write_from_memory",
+        "prompt": "Write validateUser(obj) returning an array of error messages (empty when valid): name must be a non-empty string, age must be an integer of 0 or more.",
+        "language": "javascript",
+        "solution": "function validateUser(obj) {\n  const errors = []\n  if (typeof obj.name !== 'string' || obj.name.trim() === '') errors.push('name is required')\n  if (!Number.isInteger(obj.age) || obj.age < 0) errors.push('age must be a whole number >= 0')\n  return errors\n}",
+        "tests": [
+         "validateUser({ name: 'Ada', age: 36 }).length === 0",
+         "validateUser({ name: '', age: 3 }).length === 1",
+         "validateUser({ age: -1 }).length === 2",
+         "validateUser({ name: 'Bo', age: 1.5 }).length === 1",
+         "validateUser({ name: 'Cy', age: '7' }).length === 1"
+        ],
+        "explanation": ""
+       },
+       {
+        "id": "check-quotes",
+        "kind": "concept_check",
+        "prompt": "What does JSON.parse(\"{'id': 1}\") do?",
+        "language": "none",
+        "options": [
+         "Throws a SyntaxError",
+         "Returns { id: 1 }",
+         "Returns null"
+        ],
+        "correct": 0,
+        "explanation": "JSON requires double quotes around keys and strings."
+       },
+       {
+        "id": "check-valid",
+        "kind": "concept_check",
+        "prompt": "A request body parses without error. Is it safe to use body.email as a string?",
+        "language": "none",
+        "options": [
+         "No: validate the type and presence of each field first",
+         "Yes: JSON.parse checks the types",
+         "Yes, if the Content-Type header is application/json"
+        ],
+        "correct": 0,
+        "explanation": "JSON.parse only checks syntax; the shape of the data must be validated separately."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "What does JSON.parse do with invalid text?",
+        "back": "Throws a SyntaxError"
+       },
+       {
+        "front": "What does JSON.stringify drop from objects?",
+        "back": "Properties whose value is undefined, a function or a symbol"
+       },
+       {
+        "front": "Parsed fine means valid data?",
+        "back": "No: check fields, types and ranges after parsing"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "nodejs.async-data.events",
+     "title": "The EventEmitter pattern",
+     "summary": "Decoupling code with named events and listeners, as Node's EventEmitter does.",
+     "content": {
+      "explanation": "Many Node APIs are event emitters: an HTTP server emits 'request', a stream emits 'data' and 'end'. The pattern is simple: listeners register a function for an event name with on(), and emit() calls every listener of that name with the given arguments. The emitter does not need to know who listens.\n\nIn Node's built-in EventEmitter (from node:events), emit() calls the listeners synchronously, in the order they were added, and returns true if the event had listeners. once() registers a listener that is removed after its first call, and off() (alias removeListener) removes one. An 'error' event emitted with no listener throws, so always listen for 'error'.\n\nBuilding a small emitter yourself is the best way to understand it: an object that maps event names to arrays of functions.",
+      "syntax": "import { EventEmitter } from 'node:events'\nconst bus = new EventEmitter()\nbus.on('order', (id) => {})\nbus.once('ready', () => {})\nbus.emit('order', 42)   // true if there were listeners\nbus.off('order', handler)",
+      "example": "class Emitter {\n  constructor() { this.listeners = {} }\n  on(name, fn) {\n    (this.listeners[name] ||= []).push(fn)\n    return this\n  }\n  emit(name, ...args) {\n    const fns = this.listeners[name] || []\n    for (const fn of fns) fn(...args)\n    return fns.length > 0\n  }\n}\nconst orders = new Emitter()\norders.on('created', (id) => console.log('email for ' + id))\norders.on('created', (id) => console.log('stock for ' + id))\nconsole.log(orders.emit('created', 42))",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Emit, step by step",
+       "steps": [
+        {
+         "line": 4,
+         "note": "listeners are stored per event name, in order"
+        },
+        {
+         "line": 9,
+         "note": "emit calls each listener right away, synchronously"
+        },
+        {
+         "line": 14,
+         "note": "first listener: prints email for 42"
+        },
+        {
+         "line": 15,
+         "note": "second listener: prints stock for 42"
+        },
+        {
+         "line": 16,
+         "note": "emit returns true because there were listeners"
+        }
+       ]
+      },
+      "mistakes": [
+       "Expecting listeners to run later: emit runs them synchronously",
+       "Not listening for 'error', so an emitted error crashes the process",
+       "Passing a new arrow function to off() instead of the same function that was added",
+       "Adding listeners in a loop or per request and leaking them"
+      ],
+      "memory": "An emitter is a radio station: on() tunes a radio to a channel, emit() broadcasts right now to every radio on that channel, off() switches one radio off.",
+      "docs": [
+       {
+        "title": "Events (EventEmitter)",
+        "url": "https://nodejs.org/api/events.html"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-sync",
+        "kind": "predict_output",
+        "prompt": "Is emit synchronous? What does this print?",
+        "language": "javascript",
+        "code": "const listeners = []\nconst on = (fn) => listeners.push(fn)\nconst emit = () => listeners.forEach((fn) => fn())\non(() => console.log('listener'))\nconsole.log('before')\nemit()\nconsole.log('after')",
+        "answer": "before\nlistener\nafter"
+       },
+       {
+        "id": "fix-off",
+        "kind": "fix_bug",
+        "prompt": "off(name, fn) should remove only fn, but after removing one listener the wrong one keeps firing.",
+        "language": "javascript",
+        "code": "class Emitter {\n  constructor() { this.listeners = {} }\n  on(name, fn) { (this.listeners[name] ||= []).push(fn) }\n  off(name, fn) { this.listeners[name] = (this.listeners[name] || []).filter((f) => f === fn) }\n  emit(name, ...args) { for (const fn of this.listeners[name] || []) fn(...args) }\n}",
+        "solution": "class Emitter {\n  constructor() { this.listeners = {} }\n  on(name, fn) { (this.listeners[name] ||= []).push(fn) }\n  off(name, fn) { this.listeners[name] = (this.listeners[name] || []).filter((f) => f !== fn) }\n  emit(name, ...args) { for (const fn of this.listeners[name] || []) fn(...args) }\n}",
+        "tests": [
+         "(() => { const e = new Emitter(); let s = ''; const a = () => { s += 'a' }; const b = () => { s += 'b' }; e.on('x', a); e.on('x', b); e.off('x', a); e.emit('x'); return s === 'b' })()",
+         "(() => { const e = new Emitter(); let s = ''; const a = () => { s += 'a' }; e.on('x', a); e.emit('x'); return s === 'a' })()"
+        ],
+        "explanation": "Keep every listener that is NOT the one being removed."
+       },
+       {
+        "id": "write-once",
+        "kind": "write_from_memory",
+        "prompt": "Write an Emitter class with on(name, fn), emit(name, ...args) and once(name, fn); a once listener runs at most one time.",
+        "language": "javascript",
+        "solution": "class Emitter {\n  constructor() { this.listeners = {} }\n  on(name, fn) { (this.listeners[name] ||= []).push(fn) }\n  off(name, fn) { this.listeners[name] = (this.listeners[name] || []).filter((f) => f !== fn) }\n  once(name, fn) {\n    const wrapper = (...args) => { this.off(name, wrapper); fn(...args) }\n    this.on(name, wrapper)\n  }\n  emit(name, ...args) { for (const fn of [...(this.listeners[name] || [])]) fn(...args) }\n}",
+        "tests": [
+         "(() => { const e = new Emitter(); let n = 0; e.once('ready', () => n++); e.emit('ready'); e.emit('ready'); return n === 1 })()",
+         "(() => { const e = new Emitter(); let n = 0; e.on('tick', () => n++); e.emit('tick'); e.emit('tick'); return n === 2 })()",
+         "(() => { const e = new Emitter(); let got = 0; e.once('job', (x) => { got = x }); e.emit('job', 7); return got === 7 })()"
+        ],
+        "explanation": "Wrap the listener so it removes itself before calling the original."
+       },
+       {
+        "id": "check-error",
+        "kind": "concept_check",
+        "prompt": "Node's EventEmitter emits 'error' and no 'error' listener is registered. What happens?",
+        "language": "none",
+        "options": [
+         "The error is thrown",
+         "Nothing: the event is ignored",
+         "Node logs a warning and continues"
+        ],
+        "correct": 0,
+        "explanation": "An unhandled 'error' event is thrown, which crashes the process unless caught."
+       },
+       {
+        "id": "check-order",
+        "kind": "concept_check",
+        "prompt": "Two listeners are registered for 'request'. How does EventEmitter call them?",
+        "language": "none",
+        "options": [
+         "Synchronously, in the order they were added",
+         "In parallel on worker threads",
+         "In random order on the next tick"
+        ],
+        "correct": 0,
+        "explanation": "emit() loops over the listeners synchronously in registration order."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Does emit() call listeners synchronously?",
+        "back": "Yes, in the order they were registered"
+       },
+       {
+        "front": "What does emit() return?",
+        "back": "true if the event had listeners, otherwise false"
+       },
+       {
+        "front": "Why always listen for 'error'?",
+        "back": "An 'error' event with no listener is thrown and crashes the process"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "practice",
+   "title": "Practice: a small service",
+   "kind": "practice",
+   "lessons": [
+    {
+     "concept_id": "nodejs.practice.request-handler",
+     "title": "A testable request handler",
+     "summary": "Writing HTTP logic as a pure function from a request object to a response object.",
+     "content": {
+      "explanation": "Node's node:http module calls your function with two objects for every request: req (method, url, headers, and a stream for the body) and res (writeHead, setHeader, end). If all your logic writes straight to res, it can only be tested by starting a server and sending real requests.\n\nA practical design is to keep the logic in a pure function: a plain request object in, a plain response object ({ status, headers, body }) out. A thin adapter reads the real req, calls the function and writes the result to res. The pure part is easy to test, reuse and reason about.\n\nParse req.url with new URL(req.url, 'http://localhost') so query strings do not break route matching, answer 404 for unknown paths, 405 for a known path with the wrong method, and 400 for invalid input. Every response must end with res.end(), or the client waits forever.",
+      "syntax": "import { createServer } from 'node:http'\ncreateServer((req, res) => {\n  const out = handle({ method: req.method, url: req.url })\n  res.writeHead(out.status, out.headers)\n  res.end(out.body)\n}).listen(3000)",
+      "example": "function handle(req) {\n  const url = new URL(req.url, 'http://localhost')\n  if (url.pathname !== '/health') {\n    return { status: 404, headers: { 'content-type': 'text/plain' }, body: 'Not found' }\n  }\n  if (req.method !== 'GET') {\n    return { status: 405, headers: { allow: 'GET' }, body: '' }\n  }\n  return { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: true }) }\n}\nconsole.log(handle({ method: 'GET', url: '/health?verbose=1' }).status)\nconsole.log(handle({ method: 'POST', url: '/health' }).status)\nconsole.log(handle({ method: 'GET', url: '/nope' }).status)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "trace",
+       "title": "Routing a request",
+       "steps": [
+        {
+         "line": 2,
+         "note": "the URL class separates the path from the query string"
+        },
+        {
+         "line": 3,
+         "note": "unknown path: 404"
+        },
+        {
+         "line": 6,
+         "note": "known path, wrong method: 405 with an Allow header"
+        },
+        {
+         "line": 9,
+         "note": "success: a JSON body"
+        },
+        {
+         "line": 11,
+         "note": "the query string does not break matching: 200"
+        }
+       ]
+      },
+      "mistakes": [
+       "Comparing req.url to a path directly, which fails as soon as a query string is added",
+       "Forgetting res.end(), leaving the client hanging",
+       "Returning 404 for a wrong method instead of 405",
+       "Mixing business logic with res calls so it cannot be unit tested"
+      ],
+      "memory": "Sandwich: the real req and res are the bread, the pure handle() function is the filling. You can taste-test the filling without baking the bread.",
+      "docs": [
+       {
+        "title": "HTTP module",
+        "url": "https://nodejs.org/api/http.html"
+       },
+       {
+        "title": "URL class",
+        "url": "https://nodejs.org/api/url.html"
+       },
+       {
+        "title": "HTTP response status codes on MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-url",
+        "kind": "predict_output",
+        "prompt": "A search endpoint reads its query string. What is printed?",
+        "language": "javascript",
+        "code": "const url = new URL('/search?q=node&page=2', 'http://localhost')\nconsole.log(url.pathname, url.searchParams.get('page'), url.searchParams.get('sort'))",
+        "answer": "/search 2 null"
+       },
+       {
+        "id": "fix-routing",
+        "kind": "fix_bug",
+        "prompt": "GET /users should answer 200, any other method on /users 405, any other path 404. Requests with a query string such as /users?limit=1 get a 404 by mistake.",
+        "language": "javascript",
+        "code": "function handle(req) {\n  if (req.url !== '/users') return { status: 404, body: 'Not found' }\n  if (req.method !== 'GET') return { status: 405, body: '' }\n  return { status: 200, body: '[]' }\n}",
+        "solution": "function handle(req) {\n  const { pathname } = new URL(req.url, 'http://localhost')\n  if (pathname !== '/users') return { status: 404, body: 'Not found' }\n  if (req.method !== 'GET') return { status: 405, body: '' }\n  return { status: 200, body: '[]' }\n}",
+        "tests": [
+         "handle({ method: 'GET', url: '/users?limit=1' }).status === 200",
+         "handle({ method: 'GET', url: '/users' }).status === 200",
+         "handle({ method: 'DELETE', url: '/users' }).status === 405",
+         "handle({ method: 'GET', url: '/nope' }).status === 404"
+        ],
+        "explanation": "Match on the pathname, not on the full URL with its query string."
+       },
+       {
+        "id": "write-create-order",
+        "kind": "write_from_memory",
+        "prompt": "Write createOrder(req) for POST /orders. req.body is the raw JSON text. Answer 400 if it is not valid JSON or qty is not a positive integer; otherwise 201 with body JSON.stringify({ qty }).",
+        "language": "javascript",
+        "solution": "function createOrder(req) {\n  let data\n  try {\n    data = JSON.parse(req.body)\n  } catch {\n    return { status: 400, body: 'invalid JSON' }\n  }\n  if (!Number.isInteger(data.qty) || data.qty < 1) return { status: 400, body: 'qty must be a positive integer' }\n  return { status: 201, body: JSON.stringify({ qty: data.qty }) }\n}",
+        "tests": [
+         "createOrder({ body: '{\"qty\": 3}' }).status === 201",
+         "JSON.parse(createOrder({ body: '{\"qty\": 3}' }).body).qty === 3",
+         "createOrder({ body: '{qty: 3}' }).status === 400",
+         "createOrder({ body: '{\"qty\": 0}' }).status === 400",
+         "createOrder({ body: '{\"qty\": \"2\"}' }).status === 400"
+        ],
+        "explanation": ""
+       },
+       {
+        "id": "check-end",
+        "kind": "concept_check",
+        "prompt": "A handler sets the status and headers but never calls res.end(). What does the client see?",
+        "language": "none",
+        "options": [
+         "The request hangs until a timeout",
+         "An empty 200 response right away",
+         "Node sends a 500 automatically"
+        ],
+        "correct": 0,
+        "explanation": "The response is only finished when res.end() is called."
+       },
+       {
+        "id": "check-405",
+        "kind": "concept_check",
+        "prompt": "GET /users exists. A client sends DELETE /users. Which status fits best?",
+        "language": "none",
+        "options": [
+         "405 Method Not Allowed",
+         "404 Not Found",
+         "500 Internal Server Error"
+        ],
+        "correct": 0,
+        "explanation": "The resource exists but does not support that method; include an Allow header."
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Why keep handlers pure?",
+        "back": "Plain object in, plain object out: testable without a server"
+       },
+       {
+        "front": "How to get the path without the query string?",
+        "back": "new URL(req.url, 'http://localhost').pathname"
+       },
+       {
+        "front": "404 vs 405?",
+        "back": "404: no such resource. 405: the resource exists but not with that method"
+       }
+      ]
+     }
+    },
+    {
+     "concept_id": "nodejs.practice.config-loader",
+     "title": "Loading configuration safely",
+     "summary": "Combining a config file, environment variables and defaults at startup.",
+     "content": {
+      "explanation": "A typical service reads its settings at startup from three places: built-in defaults, a config file read with node:fs/promises, and environment variables (process.env) set by the deployment. A clear order of precedence avoids surprises: environment variables override the file, and the file overrides defaults.\n\nRead files with the promise API (await readFile(path, 'utf8')). The synchronous readFileSync is fine for a one-time read at startup, but inside a request handler it blocks the event loop. Without an encoding, readFile returns a Buffer rather than a string. Environment variables are always strings, so convert them: Number(process.env.PORT).\n\nKeep the merge logic in a pure function that takes the file text and an env object. It can then be tested without touching the disk, and it should fail fast with a clear message when a required setting is missing.",
+      "syntax": "import { readFile } from 'node:fs/promises'\nconst text = await readFile('config.json', 'utf8')   // top-level await in an ES module\nconst config = loadConfig(text, process.env)",
+      "example": "const defaults = { port: 3000, logLevel: 'info' }\nfunction loadConfig(fileText, env) {\n  const fromFile = fileText ? JSON.parse(fileText) : {}\n  const config = { ...defaults, ...fromFile }\n  if (env.PORT) config.port = Number(env.PORT)\n  return config\n}\nconst cfg = loadConfig('{\"logLevel\":\"debug\"}', { PORT: '8080' })\nconsole.log(cfg.port, cfg.logLevel)",
+      "example_language": "javascript",
+      "visual": {
+       "kind": "parts",
+       "title": "Where each setting comes from",
+       "parts": [
+        {
+         "id": "defaults",
+         "label": "Defaults",
+         "explain": "Values in code that always exist (port 3000, logLevel info)."
+        },
+        {
+         "id": "file",
+         "label": "Config file",
+         "explain": "Read with readFile(path, 'utf8'), parsed as JSON; overrides defaults."
+        },
+        {
+         "id": "env",
+         "label": "Environment",
+         "explain": "process.env from the deployment; strings, converted; overrides the file."
+        },
+        {
+         "id": "result",
+         "label": "Final config",
+         "explain": "One checked object the rest of the app uses."
+        }
+       ]
+      },
+      "mistakes": [
+       "Spreading defaults last, so they overwrite the file's values",
+       "Using environment variables as numbers without converting them",
+       "Calling readFileSync inside request handlers",
+       "Starting with a missing required setting and failing later at runtime"
+      ],
+      "memory": "Layers of paint: defaults are the primer, the file is the base coat, env vars are the top coat. The last layer painted is the one you see.",
+      "docs": [
+       {
+        "title": "File system promises API",
+        "url": "https://nodejs.org/api/fs.html#promises-api"
+       },
+       {
+        "title": "process.env",
+        "url": "https://nodejs.org/api/process.html#processenv"
+       }
+      ],
+      "exercises": [
+       {
+        "id": "predict-env",
+        "kind": "predict_output",
+        "prompt": "A deployment sets PORT. What is printed?",
+        "language": "javascript",
+        "code": "const env = { PORT: '8080' }\nconsole.log(typeof env.PORT, env.PORT + 1, Number(env.PORT) + 1)",
+        "answer": "string 80801 8081"
+       },
+       {
+        "id": "fix-precedence",
+        "kind": "fix_bug",
+        "prompt": "loadConfig should apply defaults, then the file, then the PORT environment variable. Values from the file are being ignored.",
+        "language": "javascript",
+        "code": "const defaults = { port: 3000, logLevel: 'info' }\nfunction loadConfig(fileText, env) {\n  const fromFile = fileText ? JSON.parse(fileText) : {}\n  const config = { ...fromFile, ...defaults }\n  if (env.PORT) config.port = Number(env.PORT)\n  return config\n}",
+        "solution": "const defaults = { port: 3000, logLevel: 'info' }\nfunction loadConfig(fileText, env) {\n  const fromFile = fileText ? JSON.parse(fileText) : {}\n  const config = { ...defaults, ...fromFile }\n  if (env.PORT) config.port = Number(env.PORT)\n  return config\n}",
+        "tests": [
+         "loadConfig('{\"port\": 4000}', {}).port === 4000",
+         "loadConfig('', {}).port === 3000",
+         "loadConfig('{\"port\": 4000}', { PORT: '5000' }).port === 5000",
+         "loadConfig('{\"logLevel\": \"debug\"}', {}).logLevel === 'debug'"
+        ],
+        "explanation": "Later spreads win: spread the defaults first, then the file."
+       },
+       {
+        "id": "write-require",
+        "kind": "write_from_memory",
+        "prompt": "Write requireKeys(config, keys): throw an Error whose message names every missing key, or return true when all keys are present (not undefined).",
+        "language": "javascript",
+        "solution": "function requireKeys(config, keys) {\n  const missing = keys.filter((k) => config[k] === undefined)\n  if (missing.length) throw new Error('missing config: ' + missing.join(', '))\n  return true\n}",
+        "tests": [
+         "requireKeys({ dbUrl: 'x', port: 1 }, ['dbUrl', 'port']) === true",
+         "(() => { try { requireKeys({ port: 1 }, ['dbUrl', 'port', 'secret']); return false } catch (e) { return e.message.includes('dbUrl') && e.message.includes('secret') } })()",
+         "(() => { try { requireKeys({}, ['port']); return false } catch (e) { return e instanceof Error } })()"
+        ],
+        "explanation": ""
+       },
+       {
+        "id": "check-buffer",
+        "kind": "concept_check",
+        "prompt": "What does await readFile('config.json') return when no encoding is given?",
+        "language": "none",
+        "options": [
+         "A Buffer",
+         "A string",
+         "A parsed object"
+        ],
+        "correct": 0,
+        "explanation": "Pass 'utf8' to get a string; JSON.parse is still up to you."
+       },
+       {
+        "id": "check-sync",
+        "kind": "concept_check",
+        "prompt": "Why avoid readFileSync inside a request handler?",
+        "language": "none",
+        "options": [
+         "It blocks the event loop, delaying every other request",
+         "It is deprecated",
+         "It cannot read JSON files"
+        ],
+        "correct": 0,
+        "explanation": "Synchronous file I/O stops the single JavaScript thread until the read completes."
+       },
+       {
+        "id": "fill-encoding",
+        "kind": "fill_missing",
+        "prompt": "Read the config file as text.",
+        "language": "none",
+        "code": "const text = await readFile('config.json', '___')",
+        "answer": "utf8"
+       }
+      ],
+      "flashcards": [
+       {
+        "front": "Precedence for settings?",
+        "back": "Environment variables > config file > defaults"
+       },
+       {
+        "front": "Type of every process.env value?",
+        "back": "string (or undefined if not set)"
+       },
+       {
+        "front": "readFile without an encoding returns?",
+        "back": "A Buffer"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
