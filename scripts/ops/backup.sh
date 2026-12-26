@@ -118,7 +118,16 @@ cleanup_partial() {
   exit "$rc"
 }
 SNAP_PID=""
-release_snapshot() { :; }
+SNAP_IN=""
+# Ends the snapshot transaction (below) if one is held; a no-op before it starts.
+release_snapshot() {
+  if [[ -n "${SNAP_PID:-}" ]]; then
+    { printf 'COMMIT;\n' >&"$SNAP_IN"; } 2>/dev/null || true
+    { exec {SNAP_IN}>&-; } 2>/dev/null || true
+    wait "$SNAP_PID" 2>/dev/null || true
+    SNAP_PID=""
+  fi
+}
 trap cleanup_partial EXIT
 
 # --- one consistent snapshot ----------------------------------------------------------
@@ -129,14 +138,6 @@ trap cleanup_partial EXIT
 coproc SNAP { psql_q "$PG_DB" -v aureon_role=snapshot; }
 SNAP_IN="${SNAP[1]}"
 SNAP_OUT="${SNAP[0]}"
-release_snapshot() {
-  if [[ -n "${SNAP_PID:-}" ]]; then
-    { printf 'COMMIT;\n' >&"$SNAP_IN"; } 2>/dev/null || true
-    { exec {SNAP_IN}>&-; } 2>/dev/null || true
-    wait "$SNAP_PID" 2>/dev/null || true
-    SNAP_PID=""
-  fi
-}
 printf '%s\n' "SET idle_in_transaction_session_timeout = 0;" \
   "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SELECT pg_export_snapshot();" >&"$SNAP_IN"
 snapshot=""
@@ -177,7 +178,7 @@ rm -f -- "$PARTIAL/row-counts.raw"
 got_tables="$(grep -c '|' "$PARTIAL/row-counts.txt" || true)"
 [[ "$expected_tables" =~ ^[0-9]+$ && "$got_tables" == "$expected_tables" ]] ||
   die "row counts incomplete: $got_tables of ${expected_tables:-unknown} tables" 3
-if grep -v -E '^[a-z_][a-z0-9_]*\.[A-Za-z0-9_]+\|[0-9]+$' "$PARTIAL/row-counts.txt" | grep -q .; then
+if grep -q . < <(grep -v -E '^[a-z_][a-z0-9_]*\.[A-Za-z0-9_]+\|[0-9]+$' "$PARTIAL/row-counts.txt"); then
   die "row counts contain unexpected output" 3
 fi
 alembic_rev="$(snap_q <<<'SELECT version_num FROM public.aureon_alembic_version;')" ||

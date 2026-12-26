@@ -177,7 +177,7 @@ catalog_sql | dpsql "$DB" -f - >"$WORK/catalog.txt" || : >"$WORK/catalog.txt"
 rev="$(head -n 1 "$WORK/revision.txt")"
 known_rev=false
 if [[ "$rev" =~ ^[A-Za-z0-9_]+$ ]] &&
-  grep -Eqs "^revision(: str)? = ['\"]$rev['\"]" "$AUREON_DIR"/alembic/versions/*.py; then
+  grep -Eqs "^revision(: str)? = ['\"]${rev}['\"]" "$AUREON_DIR"/alembic/versions/*.py; then
   known_rev=true
 fi
 
