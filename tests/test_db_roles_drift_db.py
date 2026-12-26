@@ -199,6 +199,8 @@ def test_the_narrowed_tables_stay_narrow(replayed: Cluster) -> None:
         ("plugins.artifacts", "DELETE"): "f",
         ("plugins.lifecycle_requests", "UPDATE"): "f",
         ("plugins.lifecycle_requests", "DELETE"): "f",
+        ("builder.ai_reservations", "UPDATE"): "f",  # Phase 5 (0056): settlement columns only
+        ("builder.ai_reservations", "DELETE"): "f",
     }
     for (table, priv), want in expect.items():
         got = _psql(replayed.admin, f"SELECT has_table_privilege('{app}', '{table}', '{priv}')")
@@ -207,3 +209,20 @@ def test_the_narrowed_tables_stay_narrow(replayed: Cluster) -> None:
             _psql(replayed.admin, f"SELECT has_table_privilege('{app}', '{table}', 'INSERT')")
             == "t"
         ), table
+
+
+@pytest.mark.db
+def test_reservation_settlement_columns_survive_reapplying(
+    replayed: Cluster, tmp_path: Path
+) -> None:
+    """roles.sql revokes the table-level UPDATE on builder.ai_reservations, which also drops
+    column grants; the four settlement columns must be granted again, nothing else."""
+    assert _apply(replayed, tmp_path / "again").returncode == 0
+    app = replayed.roles["app"]
+    for col, want in {"state": "t", "usage_id": "t", "call_id": "t", "settled_at": "t",
+                      "owner_user_id": "f", "day": "f", "purpose": "f"}.items():  # fmt: skip
+        got = _psql(
+            replayed.admin,
+            f"SELECT has_column_privilege('{app}', 'builder.ai_reservations', '{col}', 'UPDATE')",
+        )
+        assert got == want, col

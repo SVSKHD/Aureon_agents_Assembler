@@ -9,6 +9,8 @@ admins read all rows but act on them only through the approval engine.
 - plugin_proposals        capability specs and generated packages (content immutable once set)
 - ai_calls                every builder model call or refusal, linked to ai.usage when one
                           was recorded (append-only)
+- ai_reservations         the daily builder AI limit: one row per call a user may send, taken
+                          before the call and committed on its own (migration 0056)
 - requirement_mappings    requirement key → published workflow version (reuse; global, like
                           orch.workflows)
 
@@ -19,7 +21,7 @@ code: the API process and the workers never import or execute it.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -27,6 +29,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -68,6 +71,8 @@ PLUGIN_STAGES = (
 )  # fmt: skip
 AI_PURPOSES = ("requirement_interpretation", "workflow_generation", "capability_generation")
 AI_RESULTS = ("ok", "invalid_output", "refused", "blocked", "error")
+# reserved (outcome unknown; counts) -> sent (counts) | released (never sent; does not count)
+RESERVATION_STATES = ("reserved", "sent", "released")
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -255,6 +260,37 @@ class BuilderAiCall(Base):
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     cost_known: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+
+
+class BuilderAiReservation(Base):
+    """One builder model call a user is allowed to send today (migration 0056). Written and
+    settled in its own committed transaction (`app.builder.ai.BuilderAi.reserve`), never in
+    the caller's: a reservation outlives a builder operation that rolls back."""
+
+    __tablename__ = "ai_reservations"
+    __table_args__ = (
+        CheckConstraint(_in("state", RESERVATION_STATES), name="state"),
+        CheckConstraint(_in("purpose", AI_PURPOSES), name="purpose"),
+        Index("ix_builder_ai_reservations_owner_day", "owner_user_id", "day"),
+        {"schema": S},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey(USERS, ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date, nullable=False)  # Asia/Kolkata calendar day
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    purpose: Mapped[str] = mapped_column(String(40), nullable=False)
+    correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default="reserved")
+    usage_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("ai.usage.id", ondelete="SET NULL")
+    )
+    call_id: Mapped[int | None] = mapped_column(BigInteger)  # no FK: ai_calls may roll back
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BuilderRequirementMapping(Base):

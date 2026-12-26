@@ -14,11 +14,19 @@ Gate chain (`block`), cheapest first; no prompt is built and nothing touches the
 6. the user's sent builder calls today (Asia/Kolkata day) >= `BUILDER_AI_CALLS_PER_DAY`
                                                        -> `daily_limit`
 
-A "sent" call, for the daily limit, is a `builder.ai_calls` row of the user with a non-null
-`usage_id`: the gateway reserved an ai.usage row for it, i.e. the request was priced, passed the
-budget and was handed to the provider (results ok, invalid_output, error, and a model refusal,
-which also spends tokens). Blocked rows and pre-send gateway refusals (budget_exceeded,
-model_not_priced, ai_not_configured) carry no usage_id and never count.
+The daily limit is ATOMIC (Phase 5, Workstream C; migration 0056). `block()` is only a cheap
+early answer for callers that check before building a prompt; the decision is `reserve()`:
+under `pg_advisory_xact_lock(hashtext('builder_ai_daily'), hashtext(<user id>))` it counts the
+user's reservations of the day and inserts one more, in its OWN transaction that commits
+before the model is called (so it is visible to every other process at once, and survives a
+builder operation that rolls back). A reservation ends `sent` (the request went down the
+provider path: ok, invalid_output, error, and a model refusal, which also spends tokens) or
+`released` (a pre-send gateway refusal with no ai.usage row: budget_exceeded,
+model_not_priced, ai_not_configured). `reserved` and `sent` count; a reservation a crash or a
+cancellation never settled stays `reserved` and keeps counting (fail closed). builder.ai_calls
+rows with a usage_id that no reservation links (written before migration 0056) also count.
+Without a session maker (no PgUsageStore and none given) the reservation is taken in the
+caller's transaction instead, still under the lock.
 
 `call_json` runs the gate chain; a blocked call writes a `result='blocked'` row and raises
 `BuilderAiRefused(<block>)` without building a request. Otherwise it binds a TraceContext whose
@@ -40,16 +48,18 @@ flags any ai.usage row of the requirement that no ai_calls row links (`unlinked_
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.registry import CLAUDE
 from app.ai.attribution import ai_usage_for
@@ -66,7 +76,12 @@ from app.builder.contracts import AiBlock, AiMode
 from app.builder.settings import BuilderSettings, builder_settings
 from app.core.config import Settings
 from app.models.ai import Usage
-from app.models.builder import AI_PURPOSES, BuilderAiCall, BuilderRequirement
+from app.models.builder import (
+    AI_PURPOSES,
+    BuilderAiCall,
+    BuilderAiReservation,
+    BuilderRequirement,
+)
 from app.plugins.context import AiCategory, AiNecessity, AiPurpose, TraceContext, ai_purpose, bind
 
 AGENT = "builder"
@@ -78,6 +93,14 @@ NECESSITY = AiNecessity.user_requested
 REFUSED_CODES = frozenset(
     {"budget_exceeded", "model_not_priced", "refused", "ai_auth_failed", "ai_not_configured"}
 )
+# Gateway codes raised before anything reaches the provider: with no ai.usage row, the
+# reservation is released. Every other failure keeps it (sent).
+PRE_SEND_CODES = frozenset({"budget_exceeded", "model_not_priced", "ai_not_configured"})
+COUNTED = ("reserved", "sent")
+DAILY_LOCK_SQL = text(
+    "SELECT pg_advisory_xact_lock(hashtext('builder_ai_daily'), hashtext(CAST(:u AS text)))"
+)
+log = logging.getLogger(__name__)
 # The smallest amount the budget check asks for: `refusal(..., EPS)` is "spend has reached the
 # cap" with budget.py's own rules (shared monthly cap, metered budgets, the builder cap).
 EPS = Decimal("0.000001")
@@ -93,6 +116,11 @@ def day_start(now: datetime) -> datetime:
     """The start of `now`'s Asia/Kolkata calendar day, in UTC (the daily-limit window)."""
     local = now.astimezone(IST)
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+
+
+def ist_day(now: datetime) -> date:
+    """`now`'s Asia/Kolkata calendar date (the day a reservation counts against)."""
+    return now.astimezone(IST).date()
 
 
 # --- output parsing (the app/ai/assist.py `_json` / `_validate` pattern, with problems) --------
@@ -137,8 +165,10 @@ class BuilderAi:
         core_settings: Settings | None = None,
         paused: Callable[[], bool] = lambda: False,
         clock: Callable[[], datetime] = _now,
+        maker: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self.gateway = gateway
+        self._maker = maker
         self._settings = settings
         self._core = core_settings
         self.paused = paused
@@ -154,6 +184,15 @@ class BuilderAi:
             return bool(flags.get(CLAUDE.id))
 
         return cls(getattr(state, "ai", None), settings=settings, paused=paused)
+
+    @property
+    def maker(self) -> async_sessionmaker[AsyncSession] | None:
+        """Where reservations are committed on their own: the given maker, else the gateway
+        store's (PgUsageStore). None: reservations go in the caller's transaction."""
+        if self._maker is not None:
+            return self._maker
+        store = getattr(self.gateway, "store", None) if self.gateway is not None else None
+        return getattr(store, "maker", None)
 
     @property
     def settings(self) -> BuilderSettings:
@@ -193,15 +232,94 @@ class BuilderAi:
         return None
 
     async def calls_today(self, db: Any, user_id: uuid.UUID) -> int:
-        """The user's builder calls sent today (rows with a usage_id; see the module doc)."""
-        n = await db.scalar(
+        """What the user has used of today's limit: reservations still `reserved` or `sent`,
+        plus calls with a usage_id that no reservation links (see the module doc)."""
+        now = self.clock()
+        held = await db.scalar(
+            select(func.count())
+            .select_from(BuilderAiReservation)
+            .where(BuilderAiReservation.owner_user_id == user_id)
+            .where(BuilderAiReservation.day == ist_day(now))
+            .where(BuilderAiReservation.state.in_(COUNTED))
+        )
+        linked = select(BuilderAiReservation.call_id).where(
+            BuilderAiReservation.owner_user_id == user_id,
+            BuilderAiReservation.call_id.is_not(None),
+        )
+        unlinked = await db.scalar(
             select(func.count())
             .select_from(BuilderAiCall)
             .where(BuilderAiCall.owner_user_id == user_id)
             .where(BuilderAiCall.usage_id.is_not(None))
-            .where(BuilderAiCall.at >= day_start(self.clock()))
+            .where(BuilderAiCall.at >= day_start(now))
+            .where(BuilderAiCall.id.not_in(linked))
         )
-        return int(n or 0)
+        return int(held or 0) + int(unlinked or 0)
+
+    # --- the daily reservation --------------------------------------------------------------
+
+    async def reserve(
+        self, db: Any, *, user_id: uuid.UUID, purpose: str, correlation_id: uuid.UUID | None
+    ) -> int | None:
+        """Take one of today's calls for the user: the reservation id, or None when the
+        limit is reached. Atomic across processes (the advisory lock and the count are in the
+        same transaction as the insert); committed before returning when a maker exists."""
+        maker = self.maker
+        if maker is None:
+            return await self._reserve_in(db, user_id, purpose, correlation_id)
+        async with maker() as own, own.begin():
+            return await self._reserve_in(own, user_id, purpose, correlation_id)
+
+    async def _reserve_in(
+        self, db: Any, user_id: uuid.UUID, purpose: str, cid: uuid.UUID | None
+    ) -> int | None:
+        await db.execute(DAILY_LOCK_SQL, {"u": str(user_id)})
+        if await self.calls_today(db, user_id) >= self.settings.BUILDER_AI_CALLS_PER_DAY:
+            return None
+        row = BuilderAiReservation(
+            owner_user_id=user_id,
+            day=ist_day(self.clock()),
+            purpose=purpose,
+            correlation_id=cid,
+            state="reserved",
+        )
+        db.add(row)
+        await db.flush()
+        return int(row.id)
+
+    async def settle(
+        self,
+        db: Any,
+        reservation: int,
+        *,
+        sent: bool,
+        usage_id: int | None = None,
+        call_id: int | None = None,
+    ) -> None:
+        """reserved -> sent | released, once. A failure here is logged and swallowed: the
+        reservation then stays `reserved`, which still counts (the safe side)."""
+        stmt = (
+            update(BuilderAiReservation)
+            .where(BuilderAiReservation.id == reservation)
+            .where(BuilderAiReservation.state == "reserved")
+            .values(
+                state="sent" if sent else "released",
+                usage_id=usage_id,
+                call_id=call_id,
+                settled_at=func.now(),
+            )
+        )
+        try:
+            maker = self.maker
+            if maker is None:
+                async with db.begin_nested():
+                    await db.execute(stmt)
+                return
+            async with maker() as own, own.begin():
+                await own.execute(stmt)
+        except Exception:
+            log.warning("builder AI reservation %s not settled; it keeps counting", reservation,
+                        exc_info=True)  # fmt: skip
 
     # --- the call ---------------------------------------------------------------------------
 
@@ -248,6 +366,12 @@ class BuilderAi:
             raise BuilderAiRefused(blocked.value, f"builder AI blocked: {blocked.value}",
                                    call_id=row.id)  # fmt: skip
 
+        reservation = await self.reserve(db, user_id=user_id, purpose=purpose, correlation_id=cid)
+        if reservation is None:
+            code = AiBlock.daily_limit.value
+            row = await self._record(db, base, result="blocked", error_code=code)
+            raise BuilderAiRefused(code, f"builder AI blocked: {code}", call_id=row.id)
+
         gw = self.gateway
         assert gw is not None  # block() returned None
         bs = self.settings
@@ -278,6 +402,8 @@ class BuilderAi:
                 db, sent, result=result, error_code=exc.code, usage_id=usage_id,
                 duration_ms=duration,
             )  # fmt: skip
+            went = usage_id is not None or exc.code not in PRE_SEND_CODES
+            await self.settle(db, reservation, sent=went, usage_id=usage_id, call_id=row.id)
             raise BuilderAiRefused(exc.code, str(exc), call_id=row.id) from None
         duration = int((time.monotonic() - t0) * 1000)
 
@@ -311,6 +437,7 @@ class BuilderAi:
         if problems:
             code = "invalid_json" if data is None else "schema_invalid"
             row = await self._record(db, sent, result="invalid_output", error_code=code, **figures)
+            await self.settle(db, reservation, sent=True, usage_id=res.usage_id, call_id=row.id)
             raise BuilderAiInvalidOutput(
                 problems,
                 call_id=row.id,
@@ -321,6 +448,7 @@ class BuilderAi:
             )
 
         row = await self._record(db, sent, result="ok", **figures)
+        await self.settle(db, reservation, sent=True, usage_id=res.usage_id, call_id=row.id)
         return AiJson(
             value=value,
             call_id=row.id,
@@ -499,10 +627,12 @@ __all__ = [
     "AGENT",
     "BUDGET",
     "NECESSITY",
+    "PRE_SEND_CODES",
     "REFUSED_CODES",
     "BuilderAi",
     "day_start",
     "execution_usage",
+    "ist_day",
     "parse_json_object",
     "usage_for_requirement",
     "validation_problems",
