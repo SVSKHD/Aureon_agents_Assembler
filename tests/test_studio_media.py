@@ -1,0 +1,187 @@
+"""Studio's FFmpeg commands on real files: the frames that come out are the ones asked for."""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+import subprocess
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.core.config import Settings
+from app.studio import media, renders
+from app.studio.errors import StudioError
+from app.studio.run import Cancelled
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg"
+)
+W, H = 64, 112
+
+
+def ffmpeg(*args: str) -> bytes:
+    return subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", *args], check=True, capture_output=True
+    ).stdout
+
+
+@pytest.fixture(scope="module")
+def source(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """100 frames at 25 fps; frame n has the brightness 16 + 2n. B-frames and rare key frames,
+    as real exports have them."""
+    out = tmp_path_factory.mktemp("media") / "source.mp4"
+    ffmpeg(
+        "-f", "lavfi", "-i", f"color=black:s={W}x{H}:r=25:d=4",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=4",
+        "-vf", "format=yuv420p,geq=lum='16+2*N':cb=128:cr=128", "-frames:v", "100",
+        "-c:v", "libx264", "-crf", "12", "-g", "80", "-bf", "3", "-c:a", "aac", str(out),
+    )  # fmt: skip
+    return out
+
+
+def frame_numbers(path: Path) -> list[int]:
+    raw = ffmpeg(
+        "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo",
+        "-pix_fmt", "yuv420p", "pipe:1",
+    )  # fmt: skip
+    size = W * H * 3 // 2
+    middle = W * (H // 2) + W // 2
+    return [round((raw[i + middle] - 16) / 2) for i in range(0, len(raw), size)]
+
+
+def test_facts_of_a_video(settings: Settings, source: Path) -> None:
+    facts = asyncio.run(media.MediaTools(settings).probe(source, "video/mp4"))
+    assert facts["frames"] == 100 and facts["fps"] == "25" and facts["constantRate"] is True
+    assert (facts["width"], facts["height"], facts["codec"]) == (W, H, "h264")
+    assert facts["seconds"] == pytest.approx(4, abs=0.01) and facts["audio"] == "aac"
+    assert frame_numbers(source) == list(range(100))
+
+
+def test_a_variable_frame_rate_is_recognised(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "vfr.mp4"
+    ffmpeg("-i", str(source), "-an", "-vf", "setpts=PTS+gt(N\\,50)*N*0.02/TB",
+           "-fps_mode", "vfr", str(out))  # fmt: skip
+    facts = asyncio.run(media.MediaTools(settings).probe(out, "video/mp4"))
+    assert facts["constantRate"] is False
+
+
+def test_other_files_are_refused(settings: Settings, source: Path, tmp_path: Path) -> None:
+    tools = media.MediaTools(settings)
+    text = tmp_path / "a.mp4"
+    text.write_text("not a video")
+    listing = tmp_path / "b.mp4"
+    listing.write_text(media.list_file([source]))
+    silent = tmp_path / "c.mp3"
+    ffmpeg("-i", str(source), "-an", "-c", "copy", "-f", "mp4", str(silent))
+    for path, kind in ((text, "video/mp4"), (listing, "video/mp4"), (silent, "audio/mpeg")):
+        with pytest.raises(StudioError) as exc:
+            asyncio.run(tools.probe(path, kind))
+        assert exc.value.code == "unreadable_media", path.name
+
+
+async def _run(settings: Settings, argv: list[str], cwd: Path, **kw: Any) -> None:
+    await media.MediaTools(settings).run(
+        argv, cwd=cwd, timeout_s=60, stop=kw.pop("stop", asyncio.Event()), **kw
+    )
+
+
+@pytest.mark.parametrize("segments", [[(0, 40), (55, 100)], [(1, 2)], [(33, 34), (7, 61), (0, 3)]])
+async def test_an_export_has_exactly_the_kept_frames(
+    settings: Settings, source: Path, tmp_path: Path, segments: list[tuple[int, int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    monkeypatch.setattr(renders, "PIECE_SECONDS", 1)  # pieces of 25 frames
+    fps = Fraction(25)
+    edit = {"sourceSha256": "0" * 64, "fps": "25", "segments": segments}
+    pieces, shares = [], []
+    for i, p in enumerate(renders.cut_parts(edit)):
+        out = tmp_path / f"p{i}.mp4"
+        await _run(
+            settings,
+            media.picture_args(source, out, start=p.start, frames=p.frames, fps=fps, threads=2),
+            tmp_path, seconds=p.frames / 25, on_part=shares.append,
+        )  # fmt: skip
+        assert frame_numbers(out) == list(range(p.start, p.start + p.frames))
+        pieces.append(out)
+    listing, out = tmp_path / "list.txt", tmp_path / "export.mp4"
+    listing.write_text(media.list_file(pieces))
+    await _run(
+        settings,
+        media.join_args(
+            listing, out, fps=fps, threads=2, sound=source, cut=media.cut_sound(segments, fps)
+        ),
+        tmp_path,
+    )
+    want = [n for a, b in segments for n in range(a, b)]
+    assert frame_numbers(out) == want
+    facts = await media.MediaTools(settings).probe(out, "video/mp4")
+    assert facts["frames"] == len(want) and facts["constantRate"] and facts["faststart"]
+    assert facts["seconds"] == pytest.approx(len(want) / 25, abs=0.001)
+    assert facts["audio"] == "aac" and facts["sampleRate"] == 48_000
+    assert b"elst" not in out.read_bytes()  # Meta: no edit lists
+    assert shares and max(shares) <= 1
+
+
+async def test_a_delivered_sound_is_made_as_long_as_the_picture(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    sound, picture = tmp_path / "s.mp4", tmp_path / "p.mp4"
+    await _run(settings, media.sound_args(source, sound, seconds=2.4, threads=1), tmp_path)
+    await _run(
+        settings,
+        media.picture_args(source, picture, start=0, frames=60, fps=Fraction(25), threads=1),
+        tmp_path,
+    )
+    listing, out = tmp_path / "list.txt", tmp_path / "o.mp4"
+    listing.write_text(media.list_file([picture]))
+    await _run(
+        settings, media.join_args(listing, out, fps=Fraction(25), threads=1, sound=sound), tmp_path
+    )
+    tools = media.MediaTools(settings)
+    assert (await tools.probe(sound, "audio/mp4"))["seconds"] == pytest.approx(2.4, abs=0.05)
+    facts = await tools.probe(out, "video/mp4")
+    assert (facts["frames"], facts["audio"]) == (60, "aac")
+
+
+async def test_a_proxy_keeps_the_frame_numbers(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "proxy.mp4"
+    await _run(
+        settings, media.proxy_args(source, out, fps=Fraction(25), threads=2), tmp_path, seconds=4
+    )
+    facts = await media.MediaTools(settings).probe(out, "video/mp4")
+    assert (facts["width"], facts["height"], facts["frames"]) == (W, H, 100)  # never enlarged
+    got = frame_numbers(out)
+    assert all(abs(a - b) <= 1 for a, b in zip(got, range(100), strict=True))
+
+
+async def test_a_large_video_gets_a_540_pixel_proxy(settings: Settings, tmp_path: Path) -> None:
+    for w, h, want in ((1080, 1920, (540, 960)), (1280, 720, (960, 540))):
+        src, out = tmp_path / f"{w}.mp4", tmp_path / f"{w}-proxy.mp4"
+        ffmpeg("-f", "lavfi", "-i", f"color=red:s={w}x{h}:r=30000/1001:d=0.3", str(src))
+        fps = Fraction(30000, 1001)
+        await _run(settings, media.proxy_args(src, out, fps=fps, threads=2), tmp_path)
+        facts = await media.MediaTools(settings).probe(out, "video/mp4")
+        assert (facts["width"], facts["height"]) == want and facts["fps"] == "30000/1001"
+        assert facts["audio"] is None
+
+
+async def test_a_stop_ends_ffmpeg_and_a_failure_names_itself(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    stop = asyncio.Event()
+    asyncio.get_running_loop().call_later(0.3, stop.set)
+    slow = ["-v", "error", "-re", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=60", "-f", "null", "-"]
+    with pytest.raises(Cancelled):
+        await asyncio.wait_for(_run(settings, slow, tmp_path, stop=stop), 10)
+    with pytest.raises(StudioError) as exc:
+        await _run(
+            settings, ["-v", "error", "-i", "file:/nothing.mp4", "-f", "null", "-"], tmp_path
+        )
+    assert exc.value.code == "render_failed"

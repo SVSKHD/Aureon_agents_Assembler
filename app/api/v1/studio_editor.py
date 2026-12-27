@@ -1,0 +1,435 @@
+"""Studio editor: edits, uploads, render plans and renders (docs/54-studio.md).
+
+POST   .../projects/{id}/edits | cuts                     a new revision from small changes
+GET    .../projects/{id}/revisions/{n}/outline | clips    parts of a timeline
+GET    .../projects/{id}/revisions/{n}/render-plan        what exists, what has to be made
+POST   .../projects/{id}/parts | renders | proxies        background jobs
+POST   .../projects/{id}/uploads, PUT .../{uid}, POST .../{uid}/complete
+POST   .../projects/{id}/assets                           a file already in the folder
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+import anyio
+from fastapi import APIRouter, Path, Query, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute, asset_out
+from app.auth.deps import DbSession
+from app.models.studio import StudioAsset, StudioJob, StudioRevision
+from app.schemas.studio import (
+    StudioAssetIn,
+    StudioClipsOut,
+    StudioCutIn,
+    StudioEditOut,
+    StudioEditsIn,
+    StudioJobOut,
+    StudioOutlineOut,
+    StudioPartIn,
+    StudioPartOut,
+    StudioProxyIn,
+    StudioRenderIn,
+    StudioRenderOut,
+    StudioRenderPlanOut,
+    StudioRevisionSummary,
+    StudioUploadIn,
+    StudioUploadOut,
+)
+from app.studio import edits, jobs, projects, renders, uploads
+from app.studio.access import BrandContext, CanEdit, CanView
+from app.studio.documents import hash_obj
+from app.studio.errors import StudioError
+from app.studio.files import StudioFiles
+from app.studio.settings import StudioSettingsDep
+
+router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
+PROJECT = "/brands/{brand}/projects/{project_id}"
+RevisionNo = Annotated[int, Path(ge=1)]
+UploadId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+MAX_OPEN_FILES = 100
+BINARY = {"type": "string", "format": "binary"}
+
+
+# --- edits -----------------------------------------------------------------------------------
+
+
+async def _revised(
+    db: AsyncSession, ctx: BrandContext, project_id: str, base: int, note: str, what: str,
+    **changes: Any,
+) -> StudioEditOut:  # fmt: skip
+    old = await projects.get_revision(db, ctx.brand, project_id, base)
+    rev, created, ended = await projects.revise(
+        db, ctx.brand, project_id, base_revision=base, actor=ctx.user_id, note=note, **changes
+    )
+    changed: list[str] = []
+    if created:
+        assets = await projects.get_assets(db, ctx.brand, project_id)
+        before = {p.key for p in renders.plan(old, assets).parts}
+        changed = [p.id for p in renders.plan(rev, assets).parts if p.key not in before]
+        ctx.record(
+            db,
+            "revision_created",
+            project=project_id,
+            revision=rev.number,
+            content_hash=rev.content_hash,
+            changed=[what],
+            approvals_ended=[str(a) for a in ended],
+        )
+    out = StudioEditOut(
+        revision=StudioRevisionSummary.model_validate(rev), created=created, changed_parts=changed
+    )
+    await db.commit()
+    return out
+
+
+async def _timeline(db: AsyncSession, brand: str, pid: str, number: int) -> dict[str, Any]:
+    rev = await projects.get_revision(db, brand, pid, number)
+    if rev.timeline is None:
+        raise StudioError(422, "flattened_project", "A flattened video has no native timeline.")
+    return rev.timeline
+
+
+@router.post(PROJECT + "/edits", response_model=StudioEditOut, openapi_extra=HIDDEN)
+async def edit_timeline(
+    project_id: ProjectId, body: StudioEditsIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Change scenes, clips, tracks or document fields of a native project. All or nothing; ends
+    the active approval."""
+    old = await _timeline(db, ctx.brand, project_id, body.base_revision)
+    new = await anyio.to_thread.run_sync(edits.apply, old, body.edits)
+    return await _revised(
+        db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
+    )
+
+
+@router.post(PROJECT + "/cuts", response_model=StudioEditOut, openapi_extra=HIDDEN)
+async def cut_video(
+    project_id: ProjectId, body: StudioCutIn, ctx: CanEdit, db: DbSession, studio: StudioSettingsDep
+) -> Any:
+    """Keep only these frames of a flattened video. The imported file never changes."""
+    rev = await projects.get_revision(db, ctx.brand, project_id, body.base_revision)
+    if rev.timeline is not None or rev.video_asset_id is None:
+        raise StudioError(422, "native_project", "Edit the scenes of a native project instead.")
+    source = (await projects.get_assets(db, ctx.brand, project_id, [rev.video_asset_id]))[
+        rev.video_asset_id
+    ]
+    edit = renders.frame_edit(source, body.segments, studio.STUDIO_RENDER_MAX_SECONDS)
+    return await _revised(
+        db, ctx, project_id, body.base_revision, body.note, "cuts", frame_edit=edit
+    )
+
+
+@router.get(
+    PROJECT + "/revisions/{number}/outline", response_model=StudioOutlineOut, openapi_extra=HIDDEN
+)
+async def get_outline(
+    project_id: ProjectId, number: RevisionNo, ctx: CanView, db: DbSession
+) -> Any:
+    """A native timeline without its clips."""
+    out = edits.outline(await _timeline(db, ctx.brand, project_id, number))
+    return StudioOutlineOut(revision=number, schema_version=out.pop("schema"), **out)
+
+
+@router.get(
+    PROJECT + "/revisions/{number}/clips", response_model=StudioClipsOut, openapi_extra=HIDDEN
+)
+async def get_clips(
+    project_id: ProjectId,
+    number: RevisionNo,
+    ctx: CanView,
+    db: DbSession,
+    scene_id: Annotated[str | None, Query(max_length=120)] = None,
+    track_id: Annotated[str | None, Query(max_length=120)] = None,
+    without_scene: bool = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> Any:
+    """Clips of one scene or track, or those that belong to no scene."""
+    rows = edits.clips_of(
+        await _timeline(db, ctx.brand, project_id, number),
+        scene_id=scene_id,
+        track_id=track_id,
+        everywhere=without_scene,
+    )
+    return StudioClipsOut(total=len(rows), items=rows[offset : offset + limit])
+
+
+# --- renders ---------------------------------------------------------------------------------
+
+
+@router.get(
+    PROJECT + "/revisions/{number}/render-plan",
+    response_model=StudioRenderPlanOut,
+    openapi_extra=HIDDEN,
+)
+async def render_plan(
+    project_id: ProjectId, number: RevisionNo, ctx: CanView, db: DbSession, files: FilesDep
+) -> Any:
+    """What an export of this revision needs, and which parts of it exist already."""
+    rev = await projects.get_revision(db, ctx.brand, project_id, number)
+    assets = await projects.get_assets(db, ctx.brand, project_id)
+    plan = renders.plan(rev, assets)
+    export: StudioAsset | None
+    if plan.mode == "original":
+        export = assets[str(rev.video_asset_id)]
+    else:
+        export = await renders.export_of(db, files, ctx.brand, project_id, plan.visual_hash)
+    ready = await anyio.to_thread.run_sync(_ready, files, ctx.brand, plan)
+    return StudioRenderPlanOut(
+        revision=number,
+        mode=plan.mode,
+        visual_hash=plan.visual_hash,
+        fps=None if plan.mode == "original" else str(plan.fps),
+        width=plan.width,
+        height=plan.height,
+        frames=plan.frames,
+        parts=[
+            StudioPartOut(
+                id=p.id, kind=p.kind, key=p.key, frames=p.frames,
+                scene_id=p.scene_id, ready=p.key in ready,
+            )
+            for p in plan.parts
+        ],
+        export=asset_out(export) if export else None,
+    )  # fmt: skip
+
+
+def _ready(files: StudioFiles, brand: str, plan: renders.Plan) -> set[str]:
+    return {p.key for p in plan.parts if files.cached(brand, p.key) is not None}
+
+
+@router.post(
+    PROJECT + "/renders", response_model=StudioRenderOut, status_code=202, openapi_extra=HIDDEN
+)
+async def start_render(
+    project_id: ProjectId,
+    body: StudioRenderIn,
+    response: Response,
+    ctx: CanEdit,
+    db: DbSession,
+    files: FilesDep,
+    studio: StudioSettingsDep,
+) -> Any:
+    """Export a revision. 200 with the video when it exists already, else 202 with a job."""
+    export, job, created = await renders.submit(
+        db, files, brand=ctx.brand, project_id=project_id, revision=body.revision,
+        idempotency_key=body.idempotency_key, actor=ctx.user_id,
+        max_seconds=studio.STUDIO_RENDER_MAX_SECONDS,
+    )  # fmt: skip
+    if created:
+        assert job is not None
+        ctx.record(
+            db, "render_requested", project=project_id, revision=body.revision, job=str(job.id)
+        )
+    out = StudioRenderOut(
+        export=asset_out(export) if export else None,
+        job=StudioJobOut.model_validate(job) if job else None,
+    )
+    await db.commit()
+    if export is not None:
+        response.status_code = 200
+    return out
+
+
+async def _job(
+    db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
+    payload: dict[str, Any], *, repeat: bool = False,
+) -> StudioJob:  # fmt: skip
+    """The request itself is the idempotency key: asking twice for the same is one job.
+
+    `repeat`: the result may have been removed since, so a finished job may run again; it
+    returns at once when the result is still there."""
+    job, created = await jobs.submit(
+        db,
+        brand=ctx.brand,
+        project_id=project_id,
+        kind=kind,
+        payload=payload,
+        idempotency_key=hash_obj([project_id, payload]),
+        created_by=ctx.user_id,
+        max_open=MAX_OPEN_FILES,
+    )
+    if not created and (
+        job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded")
+    ):
+        # These keys describe the work itself: asking again means trying again.
+        job = await jobs.again(db, job)
+    if created:
+        ctx.record(db, f"{kind}_requested", project=project_id, job=str(job.id))
+    await db.commit()
+    return job
+
+
+@router.post(PROJECT + "/parts", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN)
+async def deliver_part(
+    project_id: ProjectId, body: StudioPartIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Use a registered file as one part of a native project's export. It must have exactly the
+    part's size, frame rate and number of frames."""
+    await projects.get_project(db, ctx.brand, project_id, active=True)
+    rev: StudioRevision = await projects.get_revision(db, ctx.brand, project_id, body.revision)
+    assets = await projects.get_assets(db, ctx.brand, project_id)
+    if body.asset_id not in assets:
+        raise StudioError(404, "asset_not_found", "This asset is not in this project.")
+    part = next((p for p in renders.plan(rev, assets).parts if p.id == body.part), None)
+    if part is None or part.key != body.key or rev.timeline is None:
+        raise StudioError(409, "part_outdated", "This part changed; read the render plan again.")
+    return await _job(
+        db,
+        ctx,
+        project_id,
+        "part",
+        body.model_dump(),
+        repeat=True,
+    )
+
+
+@router.post(
+    PROJECT + "/proxies", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+)
+async def make_proxy(
+    project_id: ProjectId, body: StudioProxyIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Make a small copy of a video for the editor (540 pixels, a key frame every second)."""
+    await projects.get_project(db, ctx.brand, project_id, active=True)
+    source = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]
+    if not source.media_type.startswith("video/"):
+        raise StudioError(422, "not_a_video", "A proxy is made of a video.")
+    return await _job(
+        db,
+        ctx,
+        project_id,
+        "proxy",
+        body.model_dump(),
+        repeat=True,
+    )
+
+
+# --- files -----------------------------------------------------------------------------------
+
+
+def _owner(ctx: BrandContext, project_id: str) -> dict[str, str]:
+    return {"brand": ctx.brand, "project": project_id, "user": str(ctx.user_id)}
+
+
+@router.post(
+    PROJECT + "/uploads", response_model=StudioUploadOut, status_code=201, openapi_extra=HIDDEN
+)
+async def start_upload(
+    project_id: ProjectId,
+    body: StudioUploadIn,
+    request: Request,
+    ctx: CanEdit,
+    db: DbSession,
+    files: FilesDep,
+) -> StudioUploadOut:
+    """Begin to upload a new file. Send it with PUT in pieces, then complete it."""
+    await projects.get_project(db, ctx.brand, project_id, active=True)
+    await db.commit()
+    uid = await uploads.begin(
+        request.app.state.redis, files, _owner(ctx, project_id), body.model_dump()
+    )
+    return StudioUploadOut(id=uid, offset=0, bytes=body.bytes, max_piece_bytes=uploads.PIECE_BYTES)
+
+
+@router.get(PROJECT + "/uploads/{upload_id}", response_model=StudioUploadOut, openapi_extra=HIDDEN)
+async def get_upload(
+    project_id: ProjectId, upload_id: UploadId, request: Request, ctx: CanEdit, files: FilesDep
+) -> StudioUploadOut:
+    """Where to go on after an interruption."""
+    rec = await uploads.find(request.app.state.redis, upload_id, _owner(ctx, project_id))
+    at = await anyio.to_thread.run_sync(uploads.offset, files, upload_id)
+    return StudioUploadOut(
+        id=upload_id, offset=at, bytes=rec["bytes"], max_piece_bytes=uploads.PIECE_BYTES
+    )
+
+
+@router.put(
+    PROJECT + "/uploads/{upload_id}",
+    response_model=StudioUploadOut,
+    openapi_extra=HIDDEN
+    | {
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": BINARY}},
+        }
+    },
+)  # fmt: skip
+async def upload_piece(
+    project_id: ProjectId,
+    upload_id: UploadId,
+    offset: Annotated[int, Query(ge=0)],
+    request: Request,
+    ctx: CanEdit,
+    db: DbSession,
+    files: FilesDep,
+) -> StudioUploadOut:
+    """The next piece, as the raw body. A 409 `upload_offset` names the byte to go on from."""
+    rec = await uploads.find(request.app.state.redis, upload_id, _owner(ctx, project_id))
+    await db.commit()  # no connection is held while the body arrives
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > uploads.PIECE_BYTES:
+            raise StudioError(413, "invalid_piece", "A piece has at most 1 MiB.")
+    at = await anyio.to_thread.run_sync(
+        uploads.append, files, upload_id, offset, bytes(data), rec["bytes"]
+    )
+    return StudioUploadOut(
+        id=upload_id, offset=at, bytes=rec["bytes"], max_piece_bytes=uploads.PIECE_BYTES
+    )
+
+
+@router.post(
+    PROJECT + "/uploads/{upload_id}/complete",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+)
+async def complete_upload(
+    project_id: ProjectId,
+    upload_id: UploadId,
+    request: Request,
+    ctx: CanEdit,
+    db: DbSession,
+    files: FilesDep,
+) -> Any:
+    """Check and register the uploaded file. The job's result names the new asset."""
+    redis = request.app.state.redis
+    rec = await uploads.find(redis, upload_id, _owner(ctx, project_id))
+    at = await anyio.to_thread.run_sync(uploads.offset, files, upload_id)
+    if at != rec["bytes"]:
+        raise StudioError(409, "upload_offset", f"Continue at byte {at}.")
+    payload = {k: rec[k] for k in ("filename", "role", "sha256", "license", "attribution")}
+    payload |= {"upload": upload_id, "asset_id": f"up-{upload_id}"}
+    job = await _job(db, ctx, project_id, "asset", payload)
+    await uploads.close(redis, upload_id)
+    return job
+
+
+@router.delete(PROJECT + "/uploads/{upload_id}", status_code=204, openapi_extra=HIDDEN)
+async def abandon_upload(
+    project_id: ProjectId, upload_id: UploadId, request: Request, ctx: CanEdit, files: FilesDep
+) -> None:
+    """Throw an unfinished upload away."""
+    redis = request.app.state.redis
+    await uploads.find(redis, upload_id, _owner(ctx, project_id))
+    await uploads.close(redis, upload_id)
+    await anyio.to_thread.run_sync(uploads.discard, files, upload_id)
+
+
+@router.post(
+    PROJECT + "/assets", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+)
+async def add_asset(project_id: ProjectId, body: StudioAssetIn, ctx: CanEdit, db: DbSession) -> Any:
+    """Register a file that was put into the project's folder after the import."""
+    p = await projects.get_project(db, ctx.brand, project_id, active=True)
+    if p.folder is None:
+        raise StudioError(409, "no_folder", "This project has no folder on the disk.")
+    uploads.check_file(body.path, body.role)
+    if (await projects.get_assets(db, ctx.brand, project_id)).get(body.asset_id):
+        raise StudioError(409, "duplicate_asset", f"Asset {body.asset_id} already exists.")
+    payload = body.model_dump(exclude={"path"}) | {"filename": body.path}
+    return await _job(db, ctx, project_id, "asset", payload)

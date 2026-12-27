@@ -14,6 +14,10 @@
   (`STUDIO_PUBLISHING_ENABLED`): logins bound to person, session and brand; posts bound to their
   approval; one post per project and account; a lost answer is looked up, never sent again; late
   posts are missed, not sent. Tested against fakes only. Migration **0060** (3 tables).
+- Editor backend: small edits of one scene, clip or track; frame cuts of flattened videos; render
+  plans whose parts change only with what they show; resumable uploads; 540-pixel proxies with the
+  same frame numbers; exports that reuse every unchanged piece. Imports are probed, so duration,
+  codec, size and frame rate are checked when a post is approved. No migration.
 - `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
   accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).

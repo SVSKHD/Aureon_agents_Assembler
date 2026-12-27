@@ -289,6 +289,28 @@ async def retry_later(
     return rowcount(r) == 1
 
 
+async def again(db: AsyncSession, job: StudioJob) -> StudioJob:
+    """Queue an ended job once more, for work that is identified by its own content."""
+    await db.execute(
+        update(StudioJob)
+        .where(StudioJob.id == job.id, StudioJob.status.in_(("succeeded", "failed", "cancelled")))
+        .values(
+            status="queued",
+            attempts=0,
+            progress=0,
+            cancel_requested=False,
+            run_after=func.now(),
+            result=None,
+            error_code=None,
+            error=None,
+            finished_at=None,
+            updated_at=func.now(),
+        )
+    )
+    await db.refresh(job)
+    return job
+
+
 async def get(db: AsyncSession, brand: str, job_id: uuid.UUID) -> StudioJob:
     job: StudioJob | None = await db.scalar(
         select(StudioJob).where(StudioJob.brand_id == brand, StudioJob.id == job_id)

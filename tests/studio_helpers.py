@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.models.studio import StudioSocialAccount
+from app.studio.errors import StudioError
+from app.studio.media import MediaTools
+from app.studio.run import Cancelled
 from app.studio.settings import StudioSettings
 from app.workers.studio import LANES, StudioWorker
 from tests.test_finance_db import Env
@@ -79,8 +84,58 @@ async def grant(env: Env, who: str, brand: str = BRAND, caps: list[str] | None =
     assert r.status_code == 200, r.text
 
 
-def worker(settings: Settings, maker: async_sessionmaker[AsyncSession]) -> StudioWorker:
-    return StudioWorker(settings, STUDIO, maker)
+def facts_file(**facts: Any) -> bytes:
+    """A stand-in media file: `FakeTools` reads its facts from its content."""
+    base = {"kind": "video", "width": 1080, "height": 1920, "codec": "h264", "fps": "30",
+            "frames": 900, "constantRate": True, "squarePixels": True, "seconds": 30.0,
+            "audio": "aac", "sampleRate": 48000, "channels": 2}  # fmt: skip
+    return json.dumps({"facts": {**base, **facts}}).encode()
+
+
+def _facts(path: Path) -> dict[str, Any]:
+    raw = path.read_bytes()
+    return dict(json.loads(raw)["facts"]) if raw.startswith(b'{"facts"') else {}
+
+
+class FakeTools(MediaTools):
+    """FFmpeg's bookkeeping without FFmpeg: outputs are files that state their facts. What the
+    real commands produce is tested in tests/test_studio_media.py."""
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(settings)
+        self.calls: list[str] = []
+        self.before: Callable[[str, asyncio.Event], Awaitable[None]] | None = None
+
+    async def probe(self, path: Path, media_type: str) -> dict[str, Any]:
+        if path.read_bytes() == b"broken":  # noqa: ASYNC240
+            raise StudioError(422, "unreadable_media", "broken")
+        return _facts(path)
+
+    async def run(self, argv: list[str], *, stop: asyncio.Event, **_: Any) -> None:  # type: ignore[override]
+        inputs = [Path(argv[i + 1].removeprefix("file:")) for i, a in enumerate(argv) if a == "-i"]
+        out = Path(argv[-1].removeprefix("file:"))
+        what = "join" if "concat" in argv else out.stem.partition("-")[0]
+        self.calls.append(what)
+        if self.before is not None:
+            await self.before(what, stop)
+        if stop.is_set():
+            raise Cancelled
+        if what == "join":
+            pieces = [_facts(Path(line[6:-1])) for line in inputs[0].read_text().splitlines()]
+            n = sum(p["frames"] for p in pieces)
+            new = {**pieces[0], "frames": n, "audio": "aac" if len(inputs) > 1 else None}
+        else:
+            new = _facts(inputs[0])
+            if "-frames:v" in argv:
+                new |= {"frames": int(argv[argv.index("-frames:v") + 1]), "audio": None}
+        # A nonce, as two real encodings need not be the same bytes.
+        out.write_bytes(json.dumps({"facts": new, "n": uuid.uuid4().hex}).encode())  # noqa: ASYNC240
+
+
+def worker(
+    settings: Settings, maker: async_sessionmaker[AsyncSession], tools: FakeTools | None = None
+) -> StudioWorker:
+    return StudioWorker(settings, STUDIO, maker, tools=tools or FakeTools(settings))
 
 
 async def drain(w: StudioWorker) -> int:

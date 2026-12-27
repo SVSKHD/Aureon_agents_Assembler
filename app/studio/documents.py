@@ -135,7 +135,7 @@ def _int(value: Any, lo: int, hi: int) -> bool:
     return type(value) is int and lo <= value <= hi
 
 
-def _asset_refs(clip: dict[str, Any]) -> list[Any]:
+def asset_refs(clip: dict[str, Any]) -> list[Any]:
     refs = [clip.get("assetId")]
     scene3d = clip.get("scene3d")
     if isinstance(scene3d, dict):
@@ -172,7 +172,7 @@ def _check_parents(clips: dict[str, dict[str, Any]]) -> None:
 
 
 def timeline_assets(data: dict[str, Any]) -> set[str]:
-    return {r for c in data["clips"] for r in _asset_refs(c)}
+    return {r for c in data["clips"] for r in asset_refs(c)}
 
 
 def validate_timeline(data: Any, brand: str, project_id: str, asset_ids: set[str]) -> str:
@@ -214,7 +214,7 @@ def validate_timeline(data: Any, brand: str, project_id: str, asset_ids: set[str
             raise _bad("A clip is on a track of another type.")
         if not _int(clip.get("start"), 0, 10**9) or not _int(clip.get("duration"), 1, 10**9):
             raise _bad("Invalid clip range.")
-        if any(not isinstance(r, str) or r not in asset_ids for r in _asset_refs(clip)):
+        if any(not isinstance(r, str) or r not in asset_ids for r in asset_refs(clip)):
             raise _bad("The timeline uses an asset that is not registered.", "missing_asset")
     _check_parents(clips)
     return "schema3" if data["schema"] == 3 else "schema4_structural"

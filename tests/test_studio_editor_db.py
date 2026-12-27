@@ -1,0 +1,400 @@
+"""Studio editor on PostgreSQL: edits, uploads, renders, delivered parts and proxies through the
+API and the worker (docs/54-studio.md). FFmpeg is replaced by `FakeTools`."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import Settings
+from app.models.studio import StudioAsset, StudioJob
+from app.studio.settings import set_studio_settings
+from app.workers import studio as ws
+from tests.studio_helpers import (
+    API,
+    BRAND,
+    STUDIO,
+    FakeTools,
+    add_account,
+    approve,
+    drain,
+    facts_file,
+    grant,
+    import_project,
+    make_folder,
+    studio_root,
+    timeline_v4,
+    worker,
+)
+from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
+
+pytestmark = pytest.mark.db
+P = f"{API}/{BRAND}/projects/reel-1"
+
+
+@pytest.fixture(autouse=True)
+def _studio() -> Any:
+    set_studio_settings(STUDIO)
+    yield
+    set_studio_settings(None)
+
+
+async def _setup(env: Env, settings: Settings, timeline: dict[str, Any] | None = None) -> Path:
+    d = make_folder(settings, timeline=timeline)
+    (d / "reel.mp4").write_bytes(facts_file())
+    (d / "cover.jpg").write_bytes(facts_file(kind="image", width=1080, height=1920, codec="mjpeg"))
+    await grant(env, "a")
+    await import_project(env, settings)
+    return d
+
+
+async def _ok(env: Env, method: str, path: str, status: int = 200, **kw: Any) -> Any:
+    r = await env.send("a", method, path, **kw)
+    assert r.status_code == status, r.text
+    return r.json() if r.content else None
+
+
+async def _refused(env: Env, method: str, path: str, code: str, **kw: Any) -> None:
+    r = await env.send("a", method, path, **kw)
+    assert r.status_code >= 400 and r.json()["detail"]["code"] == code, r.text
+
+
+async def _plan(env: Env, n: int) -> Any:
+    return (await env.get("a", f"{P}/revisions/{n}/render-plan")).json()
+
+
+async def _job(env: Env, job: dict[str, Any]) -> Any:
+    return (await env.get("a", f"{API}/{BRAND}/jobs/{job['id']}")).json()
+
+
+def _render(n: int, key: str = "render-key-1") -> dict[str, Any]:
+    return {"json": {"revision": n, "idempotency_key": key}}
+
+
+# --- cuts and exports ------------------------------------------------------------------------
+
+
+async def test_a_cut_is_rendered_once_and_a_second_cut_reuses_its_pieces(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        tools = FakeTools(settings)
+        w = worker(settings, env.maker, tools)
+        out = await _ok(env, "POST", f"{P}/renders", 200, **_render(1))
+        assert out["export"]["id"] == "video" and out["job"] is None  # unchanged: the original
+
+        cut = {"base_revision": 1, "segments": [[0, 450], [600, 900]]}
+        edit = await _ok(env, "POST", f"{P}/cuts", json=cut)
+        assert edit["revision"]["render_required"] and len(edit["changed_parts"]) == 3
+        out = await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        again = await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        assert out["job"]["id"] == again["job"]["id"]
+        assert await drain(w) == 1
+        job = await _job(env, out["job"])
+        assert job["status"] == "succeeded", job
+        assert tools.calls == ["piece", "piece", "piece", "join"]
+        plan = await _plan(env, 2)
+        export = plan["export"]
+        assert export["role"] == "export" and export["media"]["frames"] == 750 == plan["frames"]
+        assert export["visual_hash"] == plan["visual_hash"]
+        assert all(p["ready"] for p in plan["parts"])
+        # A caption is not picture or sound: the same export serves the next revision.
+        rev = {"base_revision": 2, "caption": "New caption"}
+        await _ok(env, "POST", f"{P}/revisions", json=rev)
+        out = await _ok(env, "POST", f"{P}/renders", 200, **_render(3, "render-key-2"))
+        assert out["export"]["id"] == export["id"]
+
+        cut = {"base_revision": 3, "segments": [[0, 450], [610, 900]]}
+        edit = await _ok(env, "POST", f"{P}/cuts", json=cut)
+        assert edit["changed_parts"] == ["frames:610-900"]
+        tools.calls.clear()
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(4, "render-key-3"))
+        await drain(w)
+        assert tools.calls == ["piece", "join"]
+
+        # The export of this revision can be approved, that of another one cannot.
+        account = await add_account(env)
+        project = (await env.get("a", P)).json()
+        assert (await approve(env, project, account)).json()["detail"]["code"] == "render_required"
+        body = {"revision": 4, "video_asset_id": export["id"],
+                "destinations": [{"account_id": str(account), "post_type": "reel"}]}  # fmt: skip
+        await _refused(env, "POST", f"{P}/approvals", "render_required", json=body)
+        body["video_asset_id"] = (await _plan(env, 4))["export"]["id"]
+        a = await _ok(env, "POST", f"{P}/approvals", 201, json=body)
+        assert a["artifact"]["video"]["assetId"] == body["video_asset_id"]
+
+        # Keeping every frame is the original again.
+        whole = {"base_revision": 4, "segments": [[0, 900]]}
+        edit = await _ok(env, "POST", f"{P}/cuts", json=whole)
+        assert not edit["revision"]["render_required"]
+        assert not list((studio_root(settings) / "temp").iterdir())
+
+
+async def test_a_lost_export_is_rendered_again_under_a_new_id(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        w = worker(settings, env.maker)
+        cut = {"base_revision": 1, "segments": [[0, 90]]}
+        await _ok(env, "POST", f"{P}/cuts", json=cut)
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        await drain(w)
+        first = (await _plan(env, 2))["export"]
+        async with env.maker() as db:
+            path = await db.scalar(select(StudioAsset.path).where(StudioAsset.id == first["id"]))
+        root = studio_root(settings)
+        (root / str(path)).unlink()
+        for piece in (root / "cache").rglob("*.mp4"):
+            piece.unlink()
+        assert (await _plan(env, 2))["export"] is None
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2, "render-key-2"))
+        await drain(w)
+        assert (await _plan(env, 2))["export"]["id"] == first["id"] + "-2"
+
+
+async def test_a_stopped_render_goes_on_with_its_finished_pieces(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    monkeypatch.setattr(ws, "BEAT_SECONDS", 0.05)
+    async with make_env() as env:
+        await _setup(env, settings)
+        tools = FakeTools(settings)
+        w = worker(settings, env.maker, tools)
+        await _ok(env, "POST", f"{P}/cuts", json={"base_revision": 1, "segments": [[0, 890]]})
+        job = (await _ok(env, "POST", f"{P}/renders", 202, **_render(2)))["job"]
+
+        async def cancel_second(what: str, stop: asyncio.Event) -> None:
+            if len(tools.calls) == 2:
+                await _ok(env, "POST", f"{API}/{BRAND}/jobs/{job['id']}/cancel")
+                await asyncio.wait_for(stop.wait(), 5)  # the running tool is told at once
+
+        tools.before = cancel_second
+        await drain(w)
+        assert (await _job(env, job))["status"] == "cancelled"
+        assert not list((studio_root(settings) / "temp").iterdir())
+        tools.before = None
+        tools.calls.clear()
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2, "render-key-2"))
+        await drain(w)
+        assert tools.calls == ["piece", "piece", "join"]  # of three pieces
+
+
+async def test_a_changed_source_is_never_rendered(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        d = await _setup(env, settings)
+        await _ok(env, "POST", f"{P}/cuts", json={"base_revision": 1, "segments": [[0, 90]]})
+        job = (await _ok(env, "POST", f"{P}/renders", 202, **_render(2)))["job"]
+        (d / "reel.mp4").write_bytes(facts_file(frames=901))
+        await drain(worker(settings, env.maker))
+        got = await _job(env, job)
+        assert (got["status"], got["error_code"]) == ("failed", "asset_changed")
+
+
+# --- native timelines ------------------------------------------------------------------------
+
+
+def _native() -> dict[str, Any]:
+    t = timeline_v4()
+    t["scenes"].append({"id": "s2", "duration": 30})
+    return t
+
+
+async def test_scenes_are_delivered_once_and_joined(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        d = await _setup(env, settings, _native())
+        tools = FakeTools(settings)
+        w = worker(settings, env.maker, tools)
+        ops = [{"op": "clip.set", "id": "c1", "changes": {"text": "Changed"}}]
+        edit = await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": ops})
+        plan = await _plan(env, 2)
+        assert plan["mode"] == "native" and [p["id"] for p in plan["parts"]] == [
+            "scene:s1", "scene:s2",
+        ]  # fmt: skip
+        await _refused(env, "POST", f"{P}/renders", "parts_missing", **_render(2))
+
+        async def add(name: str, **facts: Any) -> None:
+            (d / f"{name}.mp4").write_bytes(facts_file(**facts))
+            body = {"asset_id": name, "path": f"{name}.mp4", "role": "scene"}
+            await _ok(env, "POST", f"{P}/assets", 202, json=body)
+
+        async def deliver(n: int, part: dict[str, Any], asset: str) -> Any:
+            body = {"revision": n, "part": part["id"], "key": part["key"], "asset_id": asset}
+            job = await _ok(env, "POST", f"{P}/parts", 202, json=body)
+            await drain(w)
+            return await _job(env, job)
+
+        await add("one", frames=60, seconds=2.0)
+        await add("two", frames=30, seconds=1.0)
+        await add("short", frames=59, seconds=1.97)
+        await drain(w)
+        one, two = plan["parts"]
+        got = await deliver(2, one, "short")
+        assert (got["status"], got["error_code"]) == ("failed", "part_mismatch")
+        assert "59 frames, not 60" in got["error"]
+        assert (await deliver(2, one, "one"))["status"] == "succeeded"
+        assert (await deliver(2, two, "two"))["status"] == "succeeded"
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        await drain(w)
+        export = (await _plan(env, 2))["export"]
+        assert export["media"]["frames"] == 90 and export["media"]["audio"] is None
+
+        # One scene changes: the other part stays ready, and an old key is refused.
+        ops = [{"op": "scene.set", "id": "s2", "changes": {"background": "#fff"}}]
+        edit = await _ok(env, "POST", f"{P}/edits", json={"base_revision": 2, "edits": ops})
+        assert edit["changed_parts"] == ["scene:s2"]
+        plan = await _plan(env, 3)
+        assert [p["ready"] for p in plan["parts"]] == [True, False] and plan["export"] is None
+        body = {"revision": 3, "part": "scene:s2", "key": two["key"], "asset_id": "two"}
+        await _refused(env, "POST", f"{P}/parts", "part_outdated", json=body)
+
+        # A part that the cache dropped can be delivered again.
+        for piece in (studio_root(settings) / "cache").rglob("*.mp4"):
+            piece.unlink()
+        assert (await deliver(3, plan["parts"][0], "one"))["result"]["reused"] is False
+        assert (await _plan(env, 3))["parts"][0]["ready"]
+
+
+async def test_edits_are_all_or_nothing_and_readable_in_parts(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings, _native())
+        good = {"op": "clip.set", "id": "c1", "changes": {"text": "x"}}
+        bad = {"op": "clip.set", "id": "c1", "changes": {"trackId": "nope"}}
+        await _refused(
+            env, "POST", f"{P}/edits", "invalid_timeline",
+            json={"base_revision": 1, "edits": [good, bad]},
+        )  # fmt: skip
+        assert (await env.get("a", P)).json()["current_revision"] == 1
+        same = {"op": "clip.set", "id": "c1", "changes": {"text": "Line 1"}}
+        out = await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": [same]})
+        assert not out["created"] and out["revision"]["number"] == 1
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": [good]})
+        await _refused(
+            env, "POST", f"{P}/edits", "revision_conflict",
+            json={"base_revision": 1, "edits": [good]},
+        )  # fmt: skip
+        outline = (await env.get("a", f"{P}/revisions/2/outline")).json()
+        assert outline["frames"] == 90 and [s["clips"] for s in outline["scenes"]] == [2, 0]
+        clips = (await env.get("a", f"{P}/revisions/2/clips?scene_id=s1&limit=1&offset=1")).json()
+        assert clips["total"] == 2 and clips["items"][0]["text"] == "x"
+        await _refused(
+            env, "POST", f"{P}/cuts", "native_project",
+            json={"base_revision": 2, "segments": [[0, 5]]},
+        )  # fmt: skip
+
+
+# --- proxies and files -----------------------------------------------------------------------
+
+
+async def test_a_proxy_is_made_once(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        tools = FakeTools(settings)
+        w = worker(settings, env.maker, tools)
+        for _ in range(2):
+            job = await _ok(env, "POST", f"{P}/proxies", 202, json={"asset_id": "video"})
+            await drain(w)
+        assert (await _job(env, job))["result"]["reused"] and tools.calls == ["proxy"]
+        proxy = next(a for a in (await env.get("a", P)).json()["assets"] if a["proxy_of"])
+        assert proxy["proxy_of"] == "video" and proxy["media"]["frames"] == 900
+        await _refused(env, "POST", f"{P}/proxies", "not_a_video", json={"asset_id": "cover"})
+
+
+async def test_an_upload_is_resumable_private_and_checked(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        await grant(env, "b")
+        data = facts_file(kind="image", width=1080, height=1350, codec="mjpeg")
+        body = {"filename": "new cover.jpg", "role": "cover", "bytes": len(data)}
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
+        url = f"{P}/uploads/{up['id']}"
+        await _ok(env, "PUT", f"{url}?offset=0", content=data[:50])
+        await _refused(env, "PUT", f"{url}?offset=0", "upload_offset", content=data[:50])
+        await _refused(env, "POST", f"{url}/complete", "upload_offset")
+        r = await env.send("b", "PUT", f"{url}?offset=50", content=data[50:])
+        assert r.status_code == 404  # another person of the same brand
+        assert (await env.get("a", url)).json()["offset"] == 50
+        await _ok(env, "PUT", f"{url}?offset=50", content=data[50:])
+        job = await _ok(env, "POST", f"{url}/complete", 202)
+        await drain(worker(settings, env.maker))
+        got = await _job(env, job)
+        assert got["result"] == {"asset_id": f"up-{up['id']}"}, got
+        rev = {"base_revision": 1, "cover_asset_id": f"up-{up['id']}"}
+        assert (await _ok(env, "POST", f"{P}/revisions", json=rev))["number"] == 2
+        assert (await env.get("a", url)).status_code == 404
+
+        body |= {"bytes": 6, "sha256": "0" * 64}
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
+        await _ok(env, "PUT", f"{P}/uploads/{up['id']}?offset=0", content=b"broken")
+        job = await _ok(env, "POST", f"{P}/uploads/{up['id']}/complete", 202)
+        await drain(worker(settings, env.maker))
+        assert (await _job(env, job))["error_code"] == "checksum_mismatch"
+        generated = studio_root(settings) / "generated"
+        assert len([p for p in generated.rglob("*") if p.is_file()]) == 1
+
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
+        await _ok(env, "DELETE", f"{P}/uploads/{up['id']}", 204)
+        assert not list((studio_root(settings) / "temp").iterdir())
+
+
+async def test_unreadable_originals_are_not_imported(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        d = make_folder(settings)
+        (d / "reel.mp4").write_bytes(b"broken")
+        await grant(env, "a")
+        body = {"folder": "reel-1", "idempotency_key": "import-reel-1"}
+        job = await _ok(env, "POST", f"{API}/{BRAND}/imports", 202, json=body)
+        await drain(worker(settings, env.maker))
+        assert (await _job(env, job))["error_code"] == "unreadable_media"
+        # Only the cut lane's own facts allow frame edits.
+        (d / "reel.mp4").write_bytes(facts_file(constantRate=False))
+        body["idempotency_key"] = "import-reel-2"
+        await _ok(env, "POST", f"{API}/{BRAND}/imports", 202, json=body)
+        await drain(worker(settings, env.maker))
+        cut = {"base_revision": 1, "segments": [[0, 5]]}
+        await _refused(env, "POST", f"{P}/cuts", "variable_frame_rate", json=cut)
+
+
+async def test_one_encoder_serves_the_brands_in_turn(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        for brand in (BRAND, "svskhd"):
+            d = make_folder(settings, brand=brand)
+            (d / "reel.mp4").write_bytes(facts_file())
+            await grant(env, "a", brand)
+            await import_project(env, settings, brand=brand)
+        for brand, frames in ((BRAND, 5), (BRAND, 6), ("svskhd", 5)):
+            p = f"{API}/{brand}/projects/reel-1"
+            base = (await env.get("a", p)).json()["current_revision"]
+            cut = {"base_revision": base, "segments": [[0, frames]]}
+            await _ok(env, "POST", f"{p}/cuts", json=cut)
+            await _ok(env, "POST", f"{p}/renders", 202, **_render(base + 1, f"render-{frames}"))
+        media = next(lane for lane in ws.LANES if lane.name == "media")
+        w = worker(settings, env.maker)
+        while await w.run_once(media):
+            pass
+        async with env.maker() as db:
+            rows = await db.scalars(
+                select(StudioJob).where(StudioJob.kind == "render").order_by(StudioJob.started_at)
+            )
+            order = [(j.brand_id, j.status) for j in rows]
+        assert order == [(BRAND, "succeeded"), ("svskhd", "succeeded"), (BRAND, "succeeded")]
+        assert media.total == 1

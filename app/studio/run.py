@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,6 +14,9 @@ from app.core.config import Settings
 from app.models.studio import StudioJob
 from app.studio.files import StudioFiles
 from app.studio.settings import StudioSettings
+
+if TYPE_CHECKING:
+    from app.studio.media import MediaTools
 
 Apply = Callable[[AsyncSession], Awaitable[dict[str, Any] | None]]
 
@@ -56,14 +59,17 @@ class JobRun:
     studio: StudioSettings
     files: StudioFiles
     maker: async_sessionmaker[AsyncSession]
+    tools: MediaTools
     # Tests replace the network here.
     transport: httpx.AsyncBaseTransport | None = None
     progress: int = 0
     cancel: asyncio.Event = field(default_factory=asyncio.Event)
     lost: asyncio.Event = field(default_factory=asyncio.Event)
+    # Set with either of them: a running tool is killed at once.
+    stop: asyncio.Event = field(default_factory=asyncio.Event)
 
     def check(self) -> None:
-        if self.cancel.is_set() or self.lost.is_set():
+        if self.stop.is_set():
             raise Cancelled
 
 

@@ -2,12 +2,14 @@
 so a wrong format or a caption that is too long is reported then and not at posting time.
 
 Limits are those in the platforms' documentation (docs/54-studio.md names the pages). Duration,
-codec and frame rate are checked by the platform itself.
+size, codec and frame rate come from FFprobe's facts of the registered file. A file registered
+without them is only checked by the platform.
 """
 
 from __future__ import annotations
 
 import re
+from fractions import Fraction
 from typing import Any
 
 from app.studio.errors import StudioError
@@ -24,6 +26,15 @@ VIDEO_LIMITS = {
     ("threads", "carousel"): GIB,
     ("youtube", "video"): 256 * GIB,
     ("youtube", "short"): 256 * GIB,
+}
+# (shortest, longest) in seconds. A carousel's own video limits are not documented.
+SECONDS = {
+    ("instagram", "reel"): (3, 15 * 60),
+    ("instagram", "story"): (3, 60),
+    ("threads", "video"): (0, 5 * 60),
+    ("threads", "carousel"): (0, 5 * 60),
+    ("youtube", "video"): (0, 12 * 3600),
+    ("youtube", "short"): (0, 3 * 60),
 }
 OPTIONS: dict[str, dict[str, type]] = {
     "instagram": {"share_to_feed": bool},
@@ -61,6 +72,45 @@ def _video(m: dict[str, Any] | None, platform: str, post_type: str) -> None:
         raise _bad("unsupported_video", f"{platform} accepts MP4 or MOV; {m['assetId']} is not.")
     if m["bytes"] > VIDEO_LIMITS[(platform, post_type)]:
         raise _bad("video_too_large", f"{m['assetId']} is over {platform}'s size limit.")
+
+
+def check_facts(m: dict[str, Any], facts: dict[str, Any], platform: str, post_type: str) -> None:
+    """What only the file's contents tell."""
+    name = m["assetId"]
+    if facts.get("kind") == "image":
+        ratio = facts["width"] / facts["height"]
+        # A rounding pixel is not a wrong format.
+        if platform == "instagram" and post_type in ("image", "carousel"):
+            if not 0.795 <= ratio <= 1.915:
+                raise _bad(
+                    "unsupported_ratio", f"{name}: Instagram accepts 4:5 to 1.91:1 in the feed."
+                )
+        elif platform == "threads" and not 0.1 <= ratio <= 10:
+            raise _bad("unsupported_ratio", f"{name}: Threads accepts up to 10:1.")
+        return
+    if facts.get("kind") != "video":
+        return
+    seconds = facts["seconds"]
+    low, high = SECONDS.get((platform, post_type), (0, float("inf")))
+    if not low <= seconds <= high + 0.05:
+        limit = f"{low} to {high}" if low else f"at most {high}"
+        raise _bad(
+            "unsupported_duration",
+            f"{name} is {seconds:.1f} s long; a {platform} {post_type} has {limit} seconds.",
+        )
+    if post_type == "short" and facts["width"] > facts["height"]:
+        raise _bad("unsupported_ratio", "A YouTube Short is square or vertical.")
+    if platform == "youtube":
+        return
+    fps = float(Fraction(facts["fps"]))
+    if facts["codec"] not in ("h264", "hevc") or facts.get("audio") not in (None, "aac"):
+        raise _bad("unsupported_video", f"{name}: {platform} needs H.264 or HEVC, and AAC sound.")
+    if not 22.9 <= fps <= 60.01:
+        raise _bad("unsupported_video", f"{name}: {platform} needs 23 to 60 frames per second.")
+    if facts["width"] > 1920:
+        raise _bad("unsupported_video", f"{name}: {platform} accepts at most 1920 pixels width.")
+    if (facts.get("sampleRate") or 0) > 48_000:
+        raise _bad("unsupported_video", f"{name}: {platform} accepts at most 48 kHz sound.")
 
 
 def is_image(m: dict[str, Any]) -> bool:

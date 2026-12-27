@@ -29,21 +29,21 @@ from app.models.studio import (
     StudioSocialAccount,
 )
 from app.schemas.studio import (
-    AccountOut,
-    ApprovalIn,
-    ApprovalOut,
-    AssetOut,
-    BrandOut,
-    GrantIn,
-    GrantOut,
-    JobOut,
-    ProjectOut,
-    ProjectPage,
-    ProjectSummary,
-    RevisionIn,
-    RevisionOut,
-    RevisionSummary,
+    StudioAccountOut,
+    StudioApprovalIn,
+    StudioApprovalOut,
+    StudioAssetOut,
+    StudioBrandOut,
+    StudioGrantIn,
+    StudioGrantOut,
     StudioImportIn,
+    StudioJobOut,
+    StudioProjectOut,
+    StudioProjectPage,
+    StudioProjectSummary,
+    StudioRevisionIn,
+    StudioRevisionOut,
+    StudioRevisionSummary,
 )
 from app.services import audit
 from app.services.audit import ClientInfo
@@ -88,8 +88,8 @@ FilesDep = Annotated[StudioFiles, Depends(studio_files)]
 # --- brands and permissions -------------------------------------------------------------------
 
 
-@router.get("/brands", response_model=list[BrandOut], openapi_extra=HIDDEN)
-async def list_brands(current: Current, db: DbSession) -> list[BrandOut]:
+@router.get("/brands", response_model=list[StudioBrandOut], openapi_extra=HIDDEN)
+async def list_brands(current: Current, db: DbSession) -> list[StudioBrandOut]:
     """The brands you have access to, and what you may do for each."""
     rows = await db.execute(
         select(StudioBrand, StudioBrandGrant.capabilities)
@@ -97,11 +97,11 @@ async def list_brands(current: Current, db: DbSession) -> list[BrandOut]:
         .where(StudioBrandGrant.user_id == current.user.id, StudioBrand.enabled)
         .order_by(StudioBrand.name)
     )
-    return [BrandOut(id=b.id, name=b.name, capabilities=caps) for b, caps in rows]
+    return [StudioBrandOut(id=b.id, name=b.name, capabilities=caps) for b, caps in rows]
 
 
-@router.get("/grants", response_model=list[GrantOut], openapi_extra=HIDDEN)
-async def list_grants(_: AdminRequired, db: DbSession) -> list[GrantOut]:
+@router.get("/grants", response_model=list[StudioGrantOut], openapi_extra=HIDDEN)
+async def list_grants(_: AdminRequired, db: DbSession) -> list[StudioGrantOut]:
     """Every person's permissions for every Studio brand."""
     rows = await db.execute(
         select(StudioBrandGrant, User.email)
@@ -111,8 +111,8 @@ async def list_grants(_: AdminRequired, db: DbSession) -> list[GrantOut]:
     return [_grant(g, email) for g, email in rows]
 
 
-def _grant(g: StudioBrandGrant, email: str) -> GrantOut:
-    return GrantOut(
+def _grant(g: StudioBrandGrant, email: str) -> StudioGrantOut:
+    return StudioGrantOut(
         brand_id=g.brand_id,
         user_id=g.user_id,
         email=email,
@@ -122,15 +122,15 @@ def _grant(g: StudioBrandGrant, email: str) -> GrantOut:
     )
 
 
-@router.put("/brands/{brand}/grants/{user_id}", response_model=GrantOut, openapi_extra=HIDDEN)
+@router.put("/brands/{brand}/grants/{user_id}", response_model=StudioGrantOut, openapi_extra=HIDDEN)
 async def put_grant(
     brand: BrandPath,
     user_id: uuid.UUID,
-    body: GrantIn,
+    body: StudioGrantIn,
     request: Request,
     admin: AdminRequired,
     db: DbSession,
-) -> GrantOut:
+) -> StudioGrantOut:
     """Set one person's permissions for one brand ("view" is always included)."""
     user = await db.get(User, user_id)
     if user is None or await db.get(StudioBrand, brand) is None:
@@ -181,7 +181,7 @@ async def delete_grant(
 
 
 @router.post(
-    "/brands/{brand}/imports", response_model=JobOut, status_code=202, openapi_extra=HIDDEN
+    "/brands/{brand}/imports", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
 )
 async def start_import(body: StudioImportIn, ctx: CanEdit, db: DbSession) -> Any:
     """Register the finished folder projects/{brand}/{folder}; the Studio worker reads and
@@ -201,7 +201,7 @@ async def start_import(body: StudioImportIn, ctx: CanEdit, db: DbSession) -> Any
     return job
 
 
-@router.get("/brands/{brand}/jobs", response_model=list[JobOut], openapi_extra=HIDDEN)
+@router.get("/brands/{brand}/jobs", response_model=list[StudioJobOut], openapi_extra=HIDDEN)
 async def list_jobs(
     ctx: CanView,
     db: DbSession,
@@ -213,13 +213,15 @@ async def list_jobs(
     return await jobs.list_jobs(db, ctx.brand, kind=kind, open_only=open_only, limit=limit)
 
 
-@router.get("/brands/{brand}/jobs/{job_id}", response_model=JobOut, openapi_extra=HIDDEN)
+@router.get("/brands/{brand}/jobs/{job_id}", response_model=StudioJobOut, openapi_extra=HIDDEN)
 async def get_job(job_id: uuid.UUID, ctx: CanView, db: DbSession) -> Any:
     """One background job."""
     return await jobs.get(db, ctx.brand, job_id)
 
 
-@router.post("/brands/{brand}/jobs/{job_id}/cancel", response_model=JobOut, openapi_extra=HIDDEN)
+@router.post(
+    "/brands/{brand}/jobs/{job_id}/cancel", response_model=StudioJobOut, openapi_extra=HIDDEN
+)
 async def cancel_job(job_id: uuid.UUID, ctx: CanEdit, db: DbSession) -> Any:
     """Cancel a waiting job, or ask a running one to stop."""
     job = await jobs.cancel(db, ctx.brand, job_id)
@@ -247,9 +249,9 @@ def _summary(p: StudioProject, r: StudioRevision) -> dict[str, Any]:
     }
 
 
-def _asset(a: StudioAsset) -> AssetOut:
+def asset_out(a: StudioAsset) -> StudioAssetOut:
     gone = a.purged_at is not None
-    return AssetOut(
+    return StudioAssetOut(
         id=a.id,
         role=a.role,
         origin=a.origin,
@@ -259,29 +261,34 @@ def _asset(a: StudioAsset) -> AssetOut:
         license=a.license,
         attribution=a.attribution,
         available=not gone,
+        media=a.meta.get("media"),
+        visual_hash=a.visual_hash,
+        proxy_of=a.meta.get("proxyOf"),
         url=None
         if gone
         else f"/api/v1/studio/brands/{a.brand_id}/projects/{a.project_id}/assets/{a.id}/content",
     )
 
 
-@router.get("/brands/{brand}/projects", response_model=ProjectPage, openapi_extra=HIDDEN)
+@router.get("/brands/{brand}/projects", response_model=StudioProjectPage, openapi_extra=HIDDEN)
 async def list_projects(
     ctx: CanView,
     db: DbSession,
     state: Literal["active", "archived"] = "active",
     cursor: Annotated[str | None, Query(max_length=300)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
-) -> ProjectPage:
+) -> StudioProjectPage:
     """Project summaries, last changed first. Timelines are only in a single revision."""
     rows, nxt = await projects.list_projects(db, ctx.brand, state=state, cursor=cursor, limit=limit)
-    return ProjectPage(items=[ProjectSummary(**_summary(p, r)) for p, r in rows], next_cursor=nxt)
+    return StudioProjectPage(
+        items=[StudioProjectSummary(**_summary(p, r)) for p, r in rows], next_cursor=nxt
+    )
 
 
 @router.get(
-    "/brands/{brand}/projects/{project_id}", response_model=ProjectOut, openapi_extra=HIDDEN
+    "/brands/{brand}/projects/{project_id}", response_model=StudioProjectOut, openapi_extra=HIDDEN
 )
-async def get_project(project_id: ProjectId, ctx: CanView, db: DbSession) -> ProjectOut:
+async def get_project(project_id: ProjectId, ctx: CanView, db: DbSession) -> StudioProjectOut:
     """One project with its assets and active approval (the timeline is in its revision)."""
     p = await projects.get_project(db, ctx.brand, project_id)
     r = await projects.get_revision(db, ctx.brand, project_id, p.current_revision)
@@ -293,18 +300,18 @@ async def get_project(project_id: ProjectId, ctx: CanView, db: DbSession) -> Pro
             StudioApproval.status == "active",
         )
     )
-    return ProjectOut(
+    return StudioProjectOut(
         **_summary(p, r),
         caption=r.caption,
         content_hash=r.content_hash,
-        assets=[_asset(a) for a in assets.values()],
-        approval=ApprovalOut.model_validate(approval) if approval else None,
+        assets=[asset_out(a) for a in assets.values()],
+        approval=StudioApprovalOut.model_validate(approval) if approval else None,
     )
 
 
 @router.get(
     "/brands/{brand}/projects/{project_id}/revisions",
-    response_model=list[RevisionSummary],
+    response_model=list[StudioRevisionSummary],
     openapi_extra=HIDDEN,
 )
 async def list_revisions(
@@ -321,7 +328,7 @@ async def list_revisions(
 
 @router.get(
     "/brands/{brand}/projects/{project_id}/revisions/{number}",
-    response_model=RevisionOut,
+    response_model=StudioRevisionOut,
     openapi_extra=HIDDEN,
 )
 async def get_revision(
@@ -333,11 +340,11 @@ async def get_revision(
 
 @router.post(
     "/brands/{brand}/projects/{project_id}/revisions",
-    response_model=RevisionOut,
+    response_model=StudioRevisionOut,
     openapi_extra=HIDDEN,
 )
 async def create_revision(
-    project_id: ProjectId, body: RevisionIn, ctx: CanEdit, db: DbSession
+    project_id: ProjectId, body: StudioRevisionIn, ctx: CanEdit, db: DbSession
 ) -> Any:
     """Save an edit as a new revision. Ends the project's active approval."""
     sent = body.model_fields_set
@@ -396,7 +403,7 @@ async def asset_content(
 
 @router.get(
     "/brands/{brand}/projects/{project_id}/approvals",
-    response_model=list[ApprovalOut],
+    response_model=list[StudioApprovalOut],
     openapi_extra=HIDDEN,
 )
 async def list_approvals(project_id: ProjectId, ctx: CanView, db: DbSession) -> Any:
@@ -414,12 +421,12 @@ async def list_approvals(project_id: ProjectId, ctx: CanView, db: DbSession) -> 
 
 @router.post(
     "/brands/{brand}/projects/{project_id}/approvals",
-    response_model=ApprovalOut,
+    response_model=StudioApprovalOut,
     status_code=201,
     openapi_extra=HIDDEN,
 )
 async def create_approval(
-    project_id: ProjectId, body: ApprovalIn, ctx: CanApprove, db: DbSession, files: FilesDep
+    project_id: ProjectId, body: StudioApprovalIn, ctx: CanApprove, db: DbSession, files: FilesDep
 ) -> Any:
     """Approve exactly this revision: its media bytes, title, caption and destinations."""
     artifact, media = await projects.build_artifact(
@@ -449,7 +456,7 @@ async def create_approval(
 
 @router.delete(
     "/brands/{brand}/projects/{project_id}/approvals/{approval_id}",
-    response_model=ApprovalOut,
+    response_model=StudioApprovalOut,
     openapi_extra=HIDDEN,
 )
 async def withdraw_approval(
@@ -462,7 +469,7 @@ async def withdraw_approval(
     return a
 
 
-@router.get("/brands/{brand}/accounts", response_model=list[AccountOut], openapi_extra=HIDDEN)
+@router.get("/brands/{brand}/accounts", response_model=list[StudioAccountOut], openapi_extra=HIDDEN)
 async def list_accounts(ctx: CanView, db: DbSession) -> Any:
     """This brand's publishing accounts. Tokens are never returned."""
     return list(

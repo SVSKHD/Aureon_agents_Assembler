@@ -15,7 +15,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.studio.documents import FOLDER, IDENT, MAX_CAPTION
+from app.studio.documents import FOLDER, IDENT, MAX_CAPTION, SHA256
+from app.studio.edits import Edit
 
 Capability = Literal["view", "edit", "approve", "publish", "connect"]
 AssetId = Annotated[str, StringConstraints(pattern=IDENT)]
@@ -38,17 +39,17 @@ def _no_nul(v: str | None) -> str | None:
     return v
 
 
-class BrandOut(Out):
+class StudioBrandOut(Out):
     id: str
     name: str
     capabilities: list[Capability]
 
 
-class GrantIn(In):
+class StudioGrantIn(In):
     capabilities: list[Capability] = Field(min_length=1, max_length=5)
 
 
-class GrantOut(Out):
+class StudioGrantOut(Out):
     brand_id: str
     user_id: uuid.UUID
     email: str
@@ -62,7 +63,7 @@ class StudioImportIn(In):
     idempotency_key: IdempotencyKey
 
 
-class JobOut(Out):
+class StudioJobOut(Out):
     id: uuid.UUID
     kind: str
     project_id: str | None
@@ -80,7 +81,7 @@ class JobOut(Out):
     finished_at: datetime | None
 
 
-class AssetOut(Out):
+class StudioAssetOut(Out):
     id: str
     role: str
     origin: str
@@ -92,9 +93,15 @@ class AssetOut(Out):
     available: bool
     # Same-origin URL with byte ranges; null once retention removed the file.
     url: str | None
+    # Size, duration, frame rate and codecs, as FFprobe read them.
+    media: dict[str, Any] | None
+    # Exports: the picture and sound (a revision's visual_hash) this file shows.
+    visual_hash: str | None
+    # Proxies: the video this is a small copy of, with the same frame numbers.
+    proxy_of: str | None
 
 
-class RevisionSummary(Out):
+class StudioRevisionSummary(Out):
     number: int
     title: str
     render_required: bool
@@ -104,7 +111,7 @@ class RevisionSummary(Out):
     created_at: datetime
 
 
-class RevisionOut(RevisionSummary):
+class StudioRevisionOut(StudioRevisionSummary):
     caption: str
     video_asset_id: str | None
     cover_asset_id: str | None
@@ -114,7 +121,7 @@ class RevisionOut(RevisionSummary):
     timeline: dict[str, Any] | None
 
 
-class ProjectSummary(Out):
+class StudioProjectSummary(Out):
     id: str
     brand_id: str
     title: str
@@ -128,12 +135,12 @@ class ProjectSummary(Out):
     updated_at: datetime
 
 
-class ProjectPage(BaseModel):
-    items: list[ProjectSummary]
+class StudioProjectPage(BaseModel):
+    items: list[StudioProjectSummary]
     next_cursor: str | None
 
 
-class ApprovalOut(Out):
+class StudioApprovalOut(Out):
     id: uuid.UUID
     project_id: str
     revision: int
@@ -147,14 +154,14 @@ class ApprovalOut(Out):
     ended_reason: str | None
 
 
-class ProjectOut(ProjectSummary):
+class StudioProjectOut(StudioProjectSummary):
     caption: str
     content_hash: str
-    assets: list[AssetOut]
-    approval: ApprovalOut | None
+    assets: list[StudioAssetOut]
+    approval: StudioApprovalOut | None
 
 
-class RevisionIn(In):
+class StudioRevisionIn(In):
     base_revision: int = Field(ge=1)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     caption: str | None = Field(default=None, max_length=MAX_CAPTION)
@@ -166,7 +173,7 @@ class RevisionIn(In):
     _text = field_validator("title", "caption", "note")(_no_nul)
 
 
-class DestinationIn(In):
+class StudioDestinationIn(In):
     account_id: uuid.UUID
     post_type: PostType
     # Left out = the revision's own title and caption. Whatever applies is what gets approved.
@@ -178,14 +185,14 @@ class DestinationIn(In):
     _text = field_validator("title", "caption")(_no_nul)
 
 
-class ApprovalIn(In):
+class StudioApprovalIn(In):
     revision: int = Field(ge=1)
     # The export of this revision; left out when the original video is unchanged.
     video_asset_id: AssetId | None = None
-    destinations: list[DestinationIn] = Field(min_length=1, max_length=20)
+    destinations: list[StudioDestinationIn] = Field(min_length=1, max_length=20)
 
 
-class AccountOut(Out):
+class StudioAccountOut(Out):
     id: uuid.UUID
     platform: Literal["instagram", "youtube", "threads"]
     external_id: str
@@ -197,55 +204,55 @@ class AccountOut(Out):
     connected_at: datetime
 
 
-class PublishingStatus(BaseModel):
+class StudioPublishingStatus(BaseModel):
     enabled: bool
     platforms: dict[Literal["instagram", "threads", "youtube"], bool]
     # A post is sent within this time after its slot, or not at all.
     max_late_minutes: int
 
 
-class ConnectIn(In):
+class StudioConnectIn(In):
     platform: Literal["instagram", "threads", "youtube"]
 
 
-class ConnectOut(BaseModel):
+class StudioConnectOut(BaseModel):
     authorize_url: str
     expires_in: int
 
 
-class CompleteOut(BaseModel):
-    account: AccountOut
+class StudioCompleteOut(BaseModel):
+    account: StudioAccountOut
     reconnected: bool
 
 
-class DisconnectOut(BaseModel):
-    account: AccountOut
+class StudioDisconnectOut(BaseModel):
+    account: StudioAccountOut
     # Waiting posts that were cancelled with it.
     cancelled: list[uuid.UUID]
 
 
-class SlotIn(In):
+class StudioSlotIn(In):
     account_id: uuid.UUID
     publish_at: datetime
 
 
-class ScheduleIn(In):
+class StudioScheduleIn(In):
     approval_id: uuid.UUID
-    slots: list[SlotIn] = Field(min_length=1, max_length=20)
+    slots: list[StudioSlotIn] = Field(min_length=1, max_length=20)
     idempotency_key: IdempotencyKey
 
 
-class RescheduleIn(In):
+class StudioRescheduleIn(In):
     publish_at: datetime
 
 
-class ResolveIn(In):
+class StudioResolveIn(In):
     outcome: Literal["published", "not_posted"]
     # The post you found; needed for "published" only.
     post_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
     @model_validator(mode="after")
-    def _post_id(self) -> ResolveIn:
+    def _post_id(self) -> StudioResolveIn:
         if (self.outcome == "published") != (self.post_id is not None):
             raise ValueError("post_id is needed for 'published' and only for it")
         return self
@@ -257,7 +264,7 @@ PublicationStatus = Literal[
 ]  # fmt: skip
 
 
-class PublicationOut(Out):
+class StudioPublicationOut(Out):
     id: uuid.UUID
     project_id: str
     approval_id: uuid.UUID
@@ -280,7 +287,7 @@ class PublicationOut(Out):
     updated_at: datetime
 
 
-class PublicationEventOut(Out):
+class StudioPublicationEventOut(Out):
     event: str
     # Null = the worker.
     actor: uuid.UUID | None
@@ -288,5 +295,145 @@ class PublicationEventOut(Out):
     created_at: datetime
 
 
-class PublicationWithEvents(PublicationOut):
-    events: list[PublicationEventOut]
+class StudioPublicationWithEvents(StudioPublicationOut):
+    events: list[StudioPublicationEventOut]
+
+
+# --- editor -----------------------------------------------------------------------------------
+
+
+class StudioEditsIn(In):
+    base_revision: int = Field(ge=1)
+    # Applied in this order, all or none.
+    edits: list[Edit] = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=300)
+
+    _text = field_validator("note")(_no_nul)
+
+
+class StudioCutIn(In):
+    base_revision: int = Field(ge=1)
+    # Source frames that stay, in playing order; the end is not included. The whole video
+    # restores the original.
+    segments: list[tuple[int, int]] = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=300)
+
+    _text = field_validator("note")(_no_nul)
+
+
+class StudioEditOut(BaseModel):
+    revision: StudioRevisionSummary
+    # False when nothing changed: the revision is the current one.
+    created: bool
+    # Parts whose picture or sound is no longer the one of the base revision.
+    changed_parts: list[str]
+
+
+class StudioOutlineScene(BaseModel):
+    id: str
+    name: str
+    start: int
+    duration: int
+    transition: dict[str, Any] | None
+    clips: int
+
+
+class StudioOutlineOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    revision: int
+    schema_version: int
+    fps: float
+    width: int
+    height: int
+    frames: int
+    scenes: list[StudioOutlineScene]
+    tracks: list[dict[str, Any]]
+    clips_without_scene: int
+
+
+class StudioClipsOut(BaseModel):
+    total: int
+    items: list[dict[str, Any]]
+
+
+class StudioPartOut(BaseModel):
+    id: str
+    kind: Literal["picture", "sound"]
+    # Changes exactly when this part has to be made again.
+    key: str
+    frames: int
+    scene_id: str | None
+    ready: bool
+
+
+class StudioRenderPlanOut(BaseModel):
+    revision: int
+    # original: the imported video is the export. cut: Studio renders. native: the editor's
+    # compositor delivers the parts that are not ready.
+    mode: Literal["original", "cut", "native"]
+    visual_hash: str
+    fps: str | None
+    width: int | None
+    height: int | None
+    frames: int
+    parts: list[StudioPartOut]
+    # The finished video of exactly this picture and sound.
+    export: StudioAssetOut | None
+
+
+class StudioRenderIn(In):
+    revision: int = Field(ge=1)
+    idempotency_key: IdempotencyKey
+
+
+class StudioRenderOut(BaseModel):
+    # Set when nothing has to be rendered.
+    export: StudioAssetOut | None
+    job: StudioJobOut | None
+
+
+class StudioPartIn(In):
+    revision: int = Field(ge=1)
+    part: str = Field(min_length=1, max_length=140)
+    # The key the plan showed; an edit made meanwhile refuses the delivery.
+    key: str = Field(pattern=SHA256)
+    asset_id: AssetId
+
+
+class StudioProxyIn(In):
+    asset_id: AssetId
+
+
+UploadRole = Literal[
+    "cover", "image", "scene", "narration", "music", "sound_effect", "caption", "source", "other"
+]
+
+
+class _FileIn(In):
+    role: UploadRole
+    sha256: str | None = Field(default=None, pattern=SHA256)
+    license: str = Field(default="", max_length=500)
+    attribution: str = Field(default="", max_length=500)
+
+    _text = field_validator("license", "attribution")(_no_nul)
+
+
+class StudioUploadIn(_FileIn):
+    filename: str = Field(pattern=r"^[^/\\\x00]{1,200}$")
+    bytes: int = Field(ge=1)
+
+
+class StudioUploadOut(BaseModel):
+    id: str
+    # The next byte to send.
+    offset: int
+    bytes: int
+    max_piece_bytes: int
+
+
+class StudioAssetIn(_FileIn):
+    """A file that is already in the project's folder on the media disk."""
+
+    asset_id: AssetId
+    path: str = Field(min_length=1, max_length=500)

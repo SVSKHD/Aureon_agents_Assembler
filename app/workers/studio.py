@@ -29,12 +29,14 @@ from app.models.studio import StudioJob
 from app.services import audit
 from app.services.audit import ClientInfo
 from app.services.health import check_data_root
-from app.studio import importer, jobs
+from app.studio import importer, jobs, rendering
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
+from app.studio.media import PROBED, MediaTools
 from app.studio.publisher import run_publish
 from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, Outcome, RetryLater
 from app.studio.settings import StudioSettings, studio_settings
+from app.studio.uploads import run_asset
 
 log = get_logger("worker.studio")
 
@@ -59,6 +61,16 @@ class Lane:
 async def run_import(run: JobRun) -> Outcome:
     folder, brand = str(run.job.payload["folder"]), run.job.brand_id
     found = await asyncio.to_thread(importer.inspect, run.files, brand, folder)
+    for a in found.assets:
+        if a["media_type"].startswith(PROBED):
+            run.check()
+            try:
+                facts = await run.tools.probe(run.files.path(a["path"]), a["media_type"])
+            except StudioError as exc:
+                if exc.status >= 500 or a["role"] in ("original_video", "cover"):
+                    raise
+                continue  # kept as a file; it is refused where its facts are needed
+            a["meta"] = {"media": facts}
 
     async def apply(db: AsyncSession) -> dict[str, Any]:
         pid, created = await importer.register(db, brand, folder, found, run.job.created_by)
@@ -76,7 +88,16 @@ async def run_import(run: JobRun) -> Outcome:
 
 
 LANES: tuple[Lane, ...] = (
-    Lane("library", {"import": run_import}),
+    Lane("library", {"import": run_import, "asset": run_asset}),
+    # One encoder at a time for all brands together; they take turns.
+    Lane(
+        "media",
+        {
+            "render": rendering.run_render,
+            "part": rendering.run_part,
+            "proxy": rendering.run_proxy,
+        },
+    ),
     # One slot per brand: MotionDozze, SVSKHD and SevenHills Tirupati never wait for each other.
     Lane("publish", {"publish": run_publish}, per_brand=1, total=3),
 )
@@ -93,10 +114,12 @@ class StudioWorker:
         maker: async_sessionmaker[AsyncSession],
         lanes: tuple[Lane, ...] = LANES,
         transport: httpx.AsyncBaseTransport | None = None,
+        tools: MediaTools | None = None,
     ) -> None:
         self.settings, self.studio, self.maker, self.lanes = settings, studio, maker, lanes
         self.files = StudioFiles(settings, studio)
         self.transport = transport
+        self.tools = tools or MediaTools(settings)
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
         self.stopping = asyncio.Event()
         self.paused = False
@@ -116,7 +139,9 @@ class StudioWorker:
         if job is None:
             return False
         assert job.lease_token is not None
-        run = JobRun(job, self.settings, self.studio, self.files, self.maker, self.transport)
+        run = JobRun(
+            job, self.settings, self.studio, self.files, self.maker, self.tools, self.transport
+        )
         self.running[str(job.id)] = job.kind
         beat = asyncio.create_task(self._beat(run, job.lease_token))
         try:
@@ -141,8 +166,10 @@ class StudioWorker:
                 continue
             if state == "cancel":
                 run.cancel.set()
+                run.stop.set()
             elif state == "lost":
                 run.lost.set()
+                run.stop.set()
                 return
 
     async def _execute(self, run: JobRun, token: uuid.UUID, handler: Handler) -> None:
@@ -214,6 +241,9 @@ async def main() -> int:
     maker = build_sessionmaker(engine)
     worker = StudioWorker(settings, studio_settings(), maker)
     worker.files.require_mount()
+    removed = await asyncio.to_thread(worker.files.clean_temp)
+    if removed:
+        log.info("studio_temp_cleaned", removed=removed)
 
     def state() -> tuple[str, dict[str, Any]]:
         return "busy" if worker.running else "idle", {

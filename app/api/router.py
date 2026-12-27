@@ -49,6 +49,7 @@ from app.api.v1 import (
     stock_signals,
     storage,
     studio,
+    studio_editor,
     studio_publishing,
     system,
     trading,
@@ -97,6 +98,7 @@ api_router.include_router(devops.router)  # /api/v1/devops (DevOps dashboard, do
 # /api/v1/storage: the Storage Manager (admin; docs/52-storage.md)
 api_router.include_router(storage.router)
 api_router.include_router(studio.router)  # /api/v1/studio (docs/54)
+api_router.include_router(studio_editor.router)  # edits, uploads, render plans and renders
 api_router.include_router(studio_publishing.router)  # accounts, publications, OAuth callback
 api_router.include_router(studio_publishing.media_router)  # /api/public/studio-media/{token}
 api_router.include_router(system.router)  # /api/v1/system (Phase 22 integrations card)
