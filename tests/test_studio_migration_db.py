@@ -95,3 +95,29 @@ async def test_publishing_tables_roll_back_only_while_empty(scratch: str) -> Non
     r = await step("downgrade", "0059")
     assert r.returncode != 0 and "refusing to drop" in r.stderr
     assert await _sql(scratch, "SELECT count(*) FROM studio.publications") == [(1,)]
+
+
+async def test_creative_runs_roll_back_only_while_empty(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    assert (await step("upgrade", "0061")).returncode == 0
+    usage = "INSERT INTO ai.usage (agent, budget, model, outcome) VALUES ('s', 'studio', 'm', 'ok')"
+    await _sql(scratch, usage)
+    # What was spent stays recorded, also through a rollback.
+    r = await step("downgrade", "0060")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert await _sql(scratch, "SELECT budget FROM ai.usage") == [("studio",)]
+    with pytest.raises(Exception, match="ck_usage_budget"):
+        await _sql(scratch, usage)
+    assert (await step("upgrade", "0061")).returncode == 0
+    await _sql(
+        scratch,
+        "WITH j AS (INSERT INTO studio.jobs (brand_id, kind, idempotency_key, request_hash, "
+        "payload) VALUES ('svskhd', 'creative', 'k', 'h', '{}') RETURNING id) "
+        "INSERT INTO studio.creative_runs (brand_id, job_id, kind, reason, request, model, "
+        "max_turns, max_seconds, max_cost_usd) "
+        "SELECT 'svskhd', id, 'project', 'why', '{}', 'm', 1, 1, 1 FROM j",
+    )
+    r = await step("downgrade", "0060")
+    assert r.returncode != 0 and "refusing to drop" in r.stderr

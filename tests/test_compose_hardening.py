@@ -24,6 +24,7 @@ WORKERS = {
     "github-webhook-worker",
     "music-worker",
     "studio-worker",
+    "studio-creative",
     "orchestrator-worker",
 }
 
@@ -48,6 +49,7 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["github-webhook-worker"] == ("github",)
     assert profiles["music-worker"] == ("music",)
     assert profiles["studio-worker"] == ("studio",)
+    assert profiles["studio-creative"] == ("studio-creative",)
     assert profiles["orchestrator-worker"] == ("orchestrator",)
     assert profiles["sandbox-launcher"] == ("sandbox",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):
@@ -286,3 +288,21 @@ def test_orchestrator_worker_is_opt_in_and_like_the_research_worker(
     assert s["healthcheck"]["test"][-2:] == ["--max-age", "300"]
     src = (ROOT / "app" / "workers" / "orchestrator.py").read_text()
     assert "touch_heartbeat_file" in src  # the healthcheck has a file to read
+
+
+def test_studio_creative_runner_gets_nothing_of_aureon(services: dict[str, dict[str, Any]]) -> None:
+    # A model runs commands in it: no settings, no shared network, no media but its spool folder.
+    s = services["studio-creative"]
+    assert s["env_file"] == [{"path": ".env.creative", "required": False}]
+    assert s["environment"] == {"CREATIVE_DIR": "/creative"}
+    assert s["networks"] == ["aureon-creative"]
+    assert [n for n, x in services.items() if "aureon-creative" in x.get("networks", [])] == [
+        "studio-creative"
+    ]
+    (mount,) = s["volumes"]
+    assert mount["target"] == "/creative" and mount["source"].endswith("/creative")
+    assert mount["bind"] == {"create_host_path": False}
+    assert "ports" not in s and s["pids_limit"] == 512 and s["cpu_shares"] == 128
+    stage = (ROOT / "Dockerfile").read_text().split("FROM music AS studio-creative", 1)[1]
+    assert "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" in stage
+    assert stage.index("USER aureon") > stage.index("npm install")

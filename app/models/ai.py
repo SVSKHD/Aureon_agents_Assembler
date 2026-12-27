@@ -176,7 +176,7 @@ class Usage(Base):
         CheckConstraint("outcome IN ('reserved','ok','error','refused')", name="outcome"),
         CheckConstraint(
             "budget IN ('investments','business','chat','reserve','kratos','fitness','places',"
-            "'builder')",
+            "'learning','builder','studio')",
             name="budget",
         ),
         Index("ix_ai_usage_at", "at"),

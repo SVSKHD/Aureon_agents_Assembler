@@ -14,7 +14,7 @@ per person and brand, in `studio.brand_grants`:
 | Capability | Allows |
 |---|---|
 | `view` | see projects, jobs, approvals and accounts; play media |
-| `edit` | import folders, add files, save revisions, render, cancel jobs |
+| `edit` | import folders, add files, save revisions, render, start creative jobs within the budget, cancel jobs |
 | `approve` | approve a revision, withdraw an approval |
 | `publish` | schedule, cancel and resolve publications |
 | `connect` | connect and disconnect publishing accounts |
@@ -94,6 +94,55 @@ One encoder runs at a time for all brands, which take turns: `nice 19`, `MUSIC_R
 decoder and encoder, `MUSIC_FFMPEG_MEMORY_MB`, a time limit, and the container's low CPU weight. It
 slows down beside other renders instead of waiting for them. A stopped render goes on with its
 finished pieces. Work directories are always removed; leftovers of a crash go at the next start.
+
+## Creative work with Claude
+
+Two ways, for two kinds of work. Both are off until they have a budget.
+
+| | Texts | Creative jobs |
+|---|---|---|
+| For | titles, captions | a new project, missing scene parts, other files |
+| Call | `POST .../projects/{id}/texts` | `POST /brands/{brand}/creative` |
+| Runs in | the API, through Aureon's Claude gateway | the `studio-creative` container |
+| Cap | `STUDIO_TEXT_BUDGET_USD` (budget `studio` of `ai.usage`) | `STUDIO_CREATIVE_BRAND_BUDGET_USD` and `STUDIO_CREATIVE_TOTAL_BUDGET_USD` per month (IST) |
+| Result | suggestions; nothing is saved | registered files, or a new project |
+
+Everything that needs no model is ordinary code: imports, cuts, joins, exports, proxies, checks,
+scheduling and reports. A `parts` job asks only for the parts of the render plan that are missing;
+finished scenes are never made or paid for again.
+
+**Limits.** A request names a reason and the most it may cost (`max_usd`). That amount is reserved
+under a lock before anything starts, and the request is refused when it does not fit. Model, turns,
+minutes and money are passed to Claude Code (`--model`, `--max-turns`, `--max-budget-usd`), and the
+runner ends a job at its time limit or when it writes more than `STUDIO_IMPORT_MAX_GB`.
+`GET .../creative/runs` lists every run with its reason, model, tokens and cost. An unknown cost is
+null and counts with its maximum; it is never written as 0.
+
+With a subscription login the cost Claude Code reports is what the API would have charged, not a
+bill. The caps count it all the same.
+
+**Isolation.** The model can run commands, so its container has none of Aureon's settings,
+databases, networks or media: only `<STUDIO_DIR>/creative` and one Claude login. Each job gets a new
+home directory and copies of its input files. One job runs at a time and the previous job's folder
+is removed first, so no job sees another brand's files. MCP servers are off unless
+`CREATIVE_MCP_CONFIG` in `.env.creative` names a configuration file inside the container.
+
+What isolation does not cover: a job can reach the internet and read its own Claude login. Use a
+login for this container alone, which can be revoked by itself.
+
+**When something breaks.** The state file of a job is created exactly once, so a job is started once
+or taken back, never both. A new Studio worker goes on waiting for the same run. A restarted runner
+reports its run as ended. When nobody saw the end, the job is `needs_review` and keeps its maximum.
+A failed job is not repeated by itself. If a new project's manifest is wrong, its folder
+`projects/<brand>/ai-<id>` stays: correct it and import it.
+
+To switch it on: create `<STUDIO_DIR>/creative` (owner 10001); put one of
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` into `.env.creative`;
+set the budgets and `STUDIO_CREATIVE_ENABLED=true`; start with
+`docker compose --profile studio-creative up -d --build studio-creative`.
+
+There is no voice or picture provider. AI Awaaz is connected to a person's Claude account, not to
+this server. Narration and pictures come from uploads or from what a creative job can make itself.
 
 ## Approvals
 

@@ -18,6 +18,10 @@
   plans whose parts change only with what they show; resumable uploads; 540-pixel proxies with the
   same frame numbers; exports that reuse every unchanged piece. Imports are probed, so duration,
   codec, size and frame rate are checked when a post is approved. No migration.
+- Creative Claude jobs in their own container (`--profile studio-creative`), off by default: money
+  is reserved before a job starts, model, turns, time and cost are limited, only missing scenes are
+  made, and every run is stored with its reason, tokens and cost. Suggested titles and captions
+  through the Claude gateway (new `ai.usage` budget `studio`). Migration **0061** (1 table).
 - `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
   accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).

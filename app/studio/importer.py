@@ -8,6 +8,7 @@ folder or project ID is refused, because approved and published bytes must stay 
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from dataclasses import dataclass
@@ -20,11 +21,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import StudioAsset, StudioProject
+from app.services import audit
+from app.services.audit import ClientInfo
 from app.studio import documents
 from app.studio.documents import MAX_CAPTION, MAX_JSON, Manifest, hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles, media_type_for
+from app.studio.media import PROBED
 from app.studio.projects import new_revision
+from app.studio.run import JobRun, Outcome
 
 VIDEO_EXT = (".mp4", ".webm", ".mov")
 COVER_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -186,3 +191,39 @@ async def register(
     )
     await db.flush()
     return pid, True
+
+
+async def run_import(run: JobRun) -> Outcome:
+    return await import_folder(run, str(run.job.payload["folder"]))
+
+
+async def import_folder(run: JobRun, folder: str, project_id: str | None = None) -> Outcome:
+    """`project_id`: the only project the folder may contain."""
+    brand = run.job.brand_id
+    found = await asyncio.to_thread(inspect, run.files, brand, folder)
+    if project_id is not None and found.manifest.project_id != project_id:
+        raise _bad("identity_mismatch", "The manifest names another project.")
+    for a in found.assets:
+        if a["media_type"].startswith(PROBED):
+            run.check()
+            try:
+                facts = await run.tools.probe(run.files.path(a["path"]), a["media_type"])
+            except StudioError as exc:
+                if exc.status >= 500 or a["role"] in ("original_video", "cover"):
+                    raise
+                continue  # kept as a file; it is refused where its facts are needed
+            a["meta"] = {"media": facts}
+
+    async def apply(db: AsyncSession) -> dict[str, Any]:
+        pid, created = await register(db, brand, folder, found, run.job.created_by)
+        if created:
+            audit.record(
+                db,
+                "studio.project_imported",
+                ClientInfo(),
+                actor_user_id=run.job.created_by,
+                details={"brand": brand, "project": pid, "job": str(run.job.id)},
+            )
+        return {"project_id": pid, "created": created}
+
+    return Outcome({}, apply)

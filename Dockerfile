@@ -85,3 +85,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 USER aureon
 CMD ["python", "-m", "app.workers.music"]
+
+# --- studio creative runner (opt-in) -----------------------------------------------------
+# docker compose --profile studio-creative build studio-creative
+# Claude Code for creative Studio jobs (docs/54-studio.md). It gets the spool folder and a Claude
+# login, nothing else of Aureon: no .env, no database, no other media.
+FROM music AS studio-creative
+ARG CLAUDE_CODE_VERSION=2.1.355
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nodejs npm ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+ && npm cache clean --force
+USER aureon
+CMD ["python", "-m", "app.workers.studio_creative"]
