@@ -1,8 +1,7 @@
 """Studio documents: strict JSON, the folder manifest, timeline checks and content hashes.
 
-Ported from the B8 reference (app/studio/b8/studio_backend/core.py), with two corrections:
-deeply nested input is refused instead of exhausting the stack, and the parent-layer check is
-linear (a chain is walked once), so 10,000 clips validate in well under a second.
+Deeply nested input is refused instead of exhausting the stack, and the parent-layer check walks a
+chain once, so 10,000 clips validate in well under a second.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ SHA256 = r"^[0-9a-f]{64}$"
 MAX_JSON = 12 * 1024 * 1024
 MAX_DEPTH = 64
 MAX_CAPTION = 10_000
-_SCHEMA_FILE = Path(__file__).parent / "b8" / "contracts" / "project.schema.json"
+_SCHEMA_FILE = Path(__file__).with_name("project.schema.json")
 _IDENT_RE = re.compile(IDENT)
 
 AssetRole = Literal[

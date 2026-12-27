@@ -615,7 +615,16 @@ async def studio_weekly_report(ctx: TaskContext) -> dict[str, Any]:
     return await weekly.run(ctx.maker, studio_settings(), cipher_for(ctx.settings), Http())
 
 
+async def studio_retention(ctx: TaskContext) -> dict[str, Any]:
+    """Nightly: queue Studio's clean-up; the Studio worker carries it out (docs/54-studio.md)."""
+    from app.studio import retention
+    from app.studio.settings import studio_settings
+
+    return await retention.plan_night(ctx.maker, studio_settings())
+
+
 TASKS: dict[str, TaskFn] = {
+    "studio_retention": studio_retention,
     "studio_insights_pull": studio_insights_pull,
     "studio_weekly_report": studio_weekly_report,
     "studio_publications_watch": studio_publications_watch,
@@ -752,6 +761,8 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
             ("studio-publications-watch", "studio_publications_watch", "3-59/10 * * * *"),
             ("studio-accounts-refresh", "studio_accounts_refresh", "41 4 * * *"),
         ]
+    if studio.STUDIO_RETENTION_ENABLED:
+        jobs.append(("studio-retention", "studio_retention", "17 3 * * *"))
     if studio.STUDIO_PUBLISHING_ENABLED and studio.STUDIO_INSIGHTS_ENABLED:
         jobs += [
             ("studio-insights-pull", "studio_insights_pull", "23 * * * *"),

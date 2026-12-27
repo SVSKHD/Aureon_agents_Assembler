@@ -240,16 +240,55 @@ class StudioFiles:
 
     def present(self, asset: StudioAsset) -> bool:
         """Is the registered file still there, unchanged? Reads no content."""
-        if asset.purged_at is not None:
+        if asset.purged_at is not None or asset.quarantined_at is not None:
             return False
+        return self.identity(asset.path) == Identity(asset.bytes, asset.mtime_ns, asset.inode)
+
+    # --- moving registered files ----------------------------------------------------------
+
+    def identity(self, relative: str) -> Identity | None:
+        """What the file at this path is, without reading it; None when there is none."""
         try:
-            with self.open(asset.path) as fd:
-                found = Identity.of(os.fstat(fd))
+            with self.open(relative) as fd:
+                return Identity.of(os.fstat(fd))
         except StudioError as exc:
             if exc.status >= 500:  # the disk is gone, not the file
                 raise
-            return False
-        return found == Identity(asset.bytes, asset.mtime_ns, asset.inode)
+            return None
+
+    def move(self, source: str, target: str) -> None:
+        """Rename within the disk. The caller is the only one who moves files (one job at a
+        time); an existing target is refused."""
+        *from_dirs, name = self._parts(source)
+        *to_dirs, new = self._parts(target)
+        with self._dir(from_dirs) as src, self._dir(to_dirs, create=True) as dst:
+            try:
+                os.lstat(new, dir_fd=dst)
+            except FileNotFoundError:
+                pass
+            else:
+                raise StudioError(409, "file_exists", "Another file already has this name.")
+            os.rename(name, new, src_dir_fd=src, dst_dir_fd=dst)
+            os.fsync(dst)
+            os.fsync(src)
+
+    def remove(self, relative: str) -> None:
+        *dirs, name = self._parts(relative)
+        with self._dir(dirs) as dfd, contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=dfd)
+
+    def old_files(self, relative: str, days: int) -> list[tuple[str, int]]:
+        """(path, size) of every regular file below that has not changed for `days`."""
+        self.require_mount()
+        out, limit = [], time.time() - days * 86400
+        for folder, _, names in os.walk(self.root / relative, followlinks=False):
+            for name in names:
+                path = Path(folder) / name
+                with contextlib.suppress(OSError):
+                    st = path.lstat()
+                    if stat.S_ISREG(st.st_mode) and st.st_mtime < limit:
+                        out.append((path.relative_to(self.root).as_posix(), st.st_size))
+        return out
 
     # --- rendered pieces ------------------------------------------------------------------
 
@@ -403,6 +442,8 @@ class FdResponse(StreamingResponse):
 def require_available(asset: StudioAsset) -> None:
     if asset.purged_at is not None:
         raise StudioError(410, "asset_purged", "This file was removed by retention.")
+    if asset.quarantined_at is not None:
+        raise StudioError(409, "asset_archived", "This file is archived; restore it first.")
 
 
 def media_type_for(path: str) -> str:

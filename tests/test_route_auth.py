@@ -183,6 +183,7 @@ ADMIN = {
     ("GET", "/api/v1/studio/grants"),
     ("PUT", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
     ("DELETE", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
+    ("PUT", "/api/v1/studio/brands/{brand}/retention"),
     # Storage Manager (docs/52-storage.md)
     ("GET", "/api/v1/storage/overview"),
     ("GET", "/api/v1/storage/items"),

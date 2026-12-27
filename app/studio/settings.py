@@ -36,6 +36,11 @@ class StudioSettings(BaseSettings):
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 
+    # Nightly: remove leftovers of crashes, archive the videos of projects whose brand has a
+    # retention time, and delete archived ones after STUDIO_QUARANTINE_DAYS.
+    STUDIO_RETENTION_ENABLED: bool = False
+    STUDIO_QUARANTINE_DAYS: int = Field(default=14, ge=7, le=365)
+
     # Creative Claude jobs, run by the isolated `studio-creative` container. Off by default, and
     # with a budget of 0 nothing can be started. Budgets are per calendar month (IST), in USD.
     STUDIO_CREATIVE_ENABLED: bool = False

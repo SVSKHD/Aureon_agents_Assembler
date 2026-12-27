@@ -92,7 +92,9 @@ class StudioAssetOut(Out):
     license: str
     attribution: str
     available: bool
-    # Same-origin URL with byte ranges; null once retention removed the file.
+    # In the archive: it can be restored.
+    archived: bool
+    # Same-origin URL with byte ranges; null while archived and once removed.
     url: str | None
     # Size, duration, frame rate and codecs, as FFprobe read them.
     media: dict[str, Any] | None
@@ -690,3 +692,43 @@ class StudioReportOut(StudioReportSummary):
     posts: list[StudioPostWeek]
     recommendations: list[StudioRecommendation]
     notes: list[str]
+
+
+# --- retention -----------------------------------------------------------------------------------
+
+
+class StudioRetentionIn(In):
+    # Null: videos are archived only when a person asks.
+    days: int | None = Field(ge=7, le=3650)
+
+
+class StudioRetentionOut(BaseModel):
+    days: int | None
+    quarantine_days: int
+    # False: nothing is archived or deleted by itself on this server.
+    enabled: bool
+
+
+class StudioKeepIn(In):
+    keep: bool
+
+
+class StudioMediaJobIn(In):
+    idempotency_key: IdempotencyKey
+
+
+class StudioMediaState(BaseModel):
+    """The large videos of a project: the original, exports and proxies."""
+
+    keep: bool
+    can_archive: bool
+    # Why not: kept, not_published, posts_open, edited_since, work_running, nothing_to_archive.
+    reasons: list[str]
+    files: int
+    bytes: int
+    archived_files: int
+    archived_bytes: int
+    deleted_files: int
+    # What will happen by itself, if nothing changes.
+    archive_at: datetime | None
+    delete_at: datetime | None
