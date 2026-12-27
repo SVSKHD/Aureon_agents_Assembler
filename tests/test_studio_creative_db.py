@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,9 +152,9 @@ async def test_a_new_project_and_its_cost(
 
 
 async def test_flattened_creative_output_is_refused_and_preserved(
-    make_env: EnvFactory,
+    make_env: EnvFactory,  # noqa: F811
     settings: Settings,
-    tmp_path: Path,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     studio_root(settings)
     async with make_env() as env:
@@ -171,7 +172,7 @@ p.write_text(json.dumps(m))
         await work(env, settings, tmp_path / "bin", flattened)
         job = await job_of(env, s)
         assert (job["status"], job["error_code"]) == ("failed", "creative_delivery_invalid")
-        pid = project_id_of(__import__("uuid").UUID(s["run"]["id"]))
+        pid = project_id_of(uuid.UUID(s["run"]["id"]))
         assert (studio_root(settings) / "projects" / BRAND / pid / "reel.mp4").is_file()
         assert await env.sql("SELECT count(*) FROM studio.projects") == [(0,)]
         assert (await last_run(env))["cost_usd"] == "0.420000"
