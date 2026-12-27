@@ -50,7 +50,7 @@ class GrantOut(Out):
     created_at: datetime
 
 
-class ImportIn(In):
+class StudioImportIn(In):
     folder: str = Field(pattern=FOLDER)
     idempotency_key: IdempotencyKey
 

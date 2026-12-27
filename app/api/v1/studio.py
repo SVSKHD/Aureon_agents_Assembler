@@ -36,7 +36,6 @@ from app.schemas.studio import (
     BrandOut,
     GrantIn,
     GrantOut,
-    ImportIn,
     JobOut,
     ProjectOut,
     ProjectPage,
@@ -44,6 +43,7 @@ from app.schemas.studio import (
     RevisionIn,
     RevisionOut,
     RevisionSummary,
+    StudioImportIn,
 )
 from app.services import audit
 from app.services.audit import ClientInfo
@@ -183,7 +183,7 @@ async def delete_grant(
 @router.post(
     "/brands/{brand}/imports", response_model=JobOut, status_code=202, openapi_extra=HIDDEN
 )
-async def start_import(body: ImportIn, ctx: CanEdit, db: DbSession) -> Any:
+async def start_import(body: StudioImportIn, ctx: CanEdit, db: DbSession) -> Any:
     """Register the finished folder projects/{brand}/{folder}; the Studio worker reads and
     hashes it. The job's result names the project."""
     job, created = await jobs.submit(
