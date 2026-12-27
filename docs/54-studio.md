@@ -511,7 +511,8 @@ archived, and `delete_blocked` says why.
    library. Two partitions of one disk pass the check but protect against nothing.
 2. Create the folder there, writable for the container's user, and in it the file
    `.spasta-studio-backup`. A disk that is not mounted has no such file, so nothing is written.
-3. Add `deploy/compose.studio-backup.yaml` through `COMPOSE_FILE` and set the two paths it names.
+3. Add `deploy/compose.studio-backup.yaml` to `COMPOSE_FILE` ("Extra compose files" below) and set the two
+   paths it names.
 4. Start `copy`, then `test`, for each brand, and look at the results before switching retention on.
 
 ## Freeing disk space
@@ -569,7 +570,8 @@ person's permissions, the budgets, the approvals and the audit. It adds no servi
 
 ## Operating it
 
-1. Migrate (0059 to 0068), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0068). The migration gives the app and read-only roles their rights on the new schema,
+   so `deploy/sql/roles.sql` is not needed.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 
@@ -578,11 +580,42 @@ To publish, also:
 4. Create the platform apps and register the callback
    `<STUDIO_PUBLIC_BASE_URL>/api/v1/studio/oauth/{instagram|threads|youtube}/callback`.
 5. Set `STUDIO_PUBLIC_BASE_URL`, the app ids and secrets, and `STUDIO_PUBLISHING_ENABLED=true`;
-   restart the API, `studio-worker` and `scheduler`.
+   then `docker compose up -d`. A plain restart does not read `.env` again.
 6. Connect a test account first and post to it. Meta and Google may require app review before
    other accounts can be connected; a Google app in testing mode loses its logins after a few days.
 
 `STUDIO_PUBLISHING_ENABLED=false` stops everything: posts that come due then fail as
 `publishing_disabled`, and nothing is sent.
 
-If the Phase 5 pull requests (0056-0058) merge first, set `down_revision` of 0059 to the new head.
+An invalid `STUDIO_*` value stops the scheduler from starting: look at `docker compose ps` after each change.
+
+### Extra compose files
+
+`studio-worker` needs the Postgres network. On a server with a `compose.override.yaml`, add there:
+
+```yaml
+  studio-worker: { networks: [aureon, private-ai, spasta-db] }
+```
+
+The drawing engine and the media backup each add one file through `COMPOSE_FILE` in `.env`. **With `COMPOSE_FILE` set,
+Compose loads only the files it names.** Always name the override too, or the API loses Postgres and Redis goes back
+to its old folder:
+
+```
+COMPOSE_FILE=compose.yaml:compose.override.yaml:deploy/compose.studio-engine.yaml:deploy/compose.studio-backup.yaml
+```
+
+Look at the result before starting anything; it must print `spasta-db` for each service:
+
+```
+docker compose config --format json | python3 -c 'import json, sys
+s = json.load(sys.stdin)["services"]
+for n in ("api", "migrate", "scheduler", "studio-worker"): print(n, sorted(s[n]["networks"]))'
+```
+
+### Going back
+
+The older release cannot start on a newer database: its `migrate` step does not know the revision. Downgrade
+with the **new** image first. The migrations 0059 to 0068 are not marked for an automatic downgrade
+(docs/platform/PHASE_5_DEPLOYMENT_ROLLBACK.md), so a failed deployment stops as `ROLLBACK BLOCKED` and a person decides.
+They refuse to go down while projects, accounts, jobs or posts exist. Grants of brands and posting times would be lost.

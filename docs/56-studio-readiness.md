@@ -186,10 +186,10 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 
 ## 8. Before production
 
-1. Review and merge in order. **Merging to `main` deploys by itself**, so each merge needs its own decision.
-2. 0056-0058 belong to the open PRs #104-#106: if those merge first, set `down_revision` of 0059 to the
-   new head, and compare the list of budgets in 0061 with theirs.
-3. Back up the database, migrate 0059 to 0068, re-run `deploy/sql/roles.sql`, grant people their brands.
+1. One release: #111 to #131 are merged into `release/studio-b19`, and that branch into `main` once. **Merging to
+   `main` deploys by itself.**
+2. Phase 5 (0056-0058) goes first; 0059 follows 0058.
+3. Back up the database, migrate 0059 to 0068, grant people their brands. `roles.sql` is not needed.
 4. Start `studio-worker`. Everything else stays off until its live test:
 
 | Switch on | Setting | First |
@@ -203,7 +203,7 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 | Media backup | `STUDIO_BACKUP_DIR` | Another disk. **Until then every video exists once**: the nightly backup holds tables only |
 | Deleting | `STUDIO_RETENTION_ENABLED` | A restore was tested |
 
-5. Going back: switch the setting off. Each migration refuses to go down while it holds data that would
+5. Going back: switch the setting off; for the release itself see docs/54, "Going back". Each migration refuses to go down while it holds data that would
    be lost.
 
 Aquakart is refused by a database constraint, and none of this touches its automation in Aqua CRM.

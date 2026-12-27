@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Optional local guard (docs/ops/migration-coordination.md). Install in a clone or worktree:
+#   git config core.hooksPath scripts/dev/hooks
+# Refuses a push whose migrations do not form one chain after the latest origin/main, and
+# warns (without refusing) when production has moved under the branch. CI enforces the same
+# rule on every PR; this only finds it earlier.
+set -uo pipefail
+root="$(git rev-parse --show-toplevel)"
+[[ -f "$root/scripts/ci/check_migrations.py" ]] || exit 0
+git -C "$root" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main || {
+  echo "pre-push: cannot fetch origin/main; migration check skipped" >&2
+  exit 0
+}
+if ! python3 "$root/scripts/ci/check_migrations.py" --root "$root" --base origin/main; then
+  echo "pre-push: refused (git push --no-verify skips this; CI will still refuse it)" >&2
+  exit 1
+fi
+python3 "$root/scripts/dev/prod_status.py" --root "$root" >&2 || true
+exit 0

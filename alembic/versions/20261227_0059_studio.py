@@ -6,12 +6,8 @@
 - studio.social_accounts  publishing destinations, credentials encrypted.
 - studio.projects, assets, revisions, approvals, jobs.
 
-0056-0058 are taken by the open Phase 5 pull requests. If they merge first, set down_revision to
-the new head (docs/ops/migration-coordination.md); nothing here depends on them.
-Downgrade refuses while a project, account or job exists.
-
 Revision ID: 0059
-Revises: 0055
+Revises: 0058
 """
 
 from __future__ import annotations
@@ -24,7 +20,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0059"
-down_revision: str | None = "0055"
+down_revision: str | None = "0058"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

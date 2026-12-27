@@ -57,12 +57,12 @@ async def test_upgrade_downgrade_and_refusal(scratch: str) -> None:
     assert [b[0] for b in brands] == ["motiondozze", "sevenhills", "svskhd"]
     assert await _sql(scratch, "SELECT * FROM studio.brand_grants") == []
 
-    assert (await step("downgrade", "0055")).returncode == 0
+    assert (await step("downgrade", "0058")).returncode == 0
     assert await _sql(scratch, "SELECT 1 FROM pg_namespace WHERE nspname = 'studio'") == []
     assert (await step("upgrade", "0059")).returncode == 0
 
     await _sql(scratch, "INSERT INTO studio.projects (brand_id, id) VALUES ('svskhd', 'p1')")
-    r = await step("downgrade", "0055")
+    r = await step("downgrade", "0058")
     assert r.returncode != 0 and "refusing to drop" in r.stderr
     assert await _sql(scratch, "SELECT id FROM studio.projects") == [("p1",)]
     version = await _sql(scratch, "SELECT version_num FROM public.aureon_alembic_version")

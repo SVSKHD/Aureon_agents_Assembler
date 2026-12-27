@@ -9,7 +9,7 @@
   that survive a crashed worker. Aquakart is refused by a database constraint.
 - Migration **0059**: schema `studio` (8 tables). Nobody has access until an administrator grants
   it. Downgrade refuses while data exists. `deploy/sql/roles.sql` and the backup list include
-  `studio`: re-run roles.sql after migrating.
+  `studio`; the migration grants the rights itself, so roles.sql need not be run.
 - Publishing to Instagram (reel, image, carousel, story), Threads and YouTube, off by default
   (`STUDIO_PUBLISHING_ENABLED`): logins bound to person, session and brand; posts bound to their
   approval; one post per project and account; a lost answer is looked up, never sent again; late

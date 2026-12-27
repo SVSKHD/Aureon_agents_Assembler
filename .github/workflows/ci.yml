@@ -18,10 +18,29 @@ jobs:
     env:
       # tests/test_studio_media_tools.py: fail instead of skipping the Studio media tests.
       STUDIO_REQUIRE_MEDIA_TOOLS: "1"
+    permissions:
+      contents: read
+      pull-requests: read  # migrations step: which revisions other open PRs add
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0  # origin/main for the migration check below
+      # docs/ops/migration-coordination.md: one Alembic head, migrations already on the latest
+      # main untouched, new numbers after its head, and no number another open PR also adds.
+      # This job is the deploy poller's CI gate, so the same rule also holds on main itself.
+      - name: Migrations against the latest main and open PRs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if [ -n "$PR" ]; then
+            python3 scripts/ci/check_migrations.py --base origin/main \
+              --open-prs "$GITHUB_REPOSITORY" --pr "$PR"
+          else
+            python3 scripts/ci/check_migrations.py --base origin/main
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

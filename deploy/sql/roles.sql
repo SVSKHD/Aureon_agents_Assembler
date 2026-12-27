@@ -260,8 +260,10 @@ BEGIN
     RETURN;
   END IF;
   EXECUTE format('REVOKE DELETE ON ALL TABLES IN SCHEMA builder FROM %I', app);
+  -- A future builder table is fail-closed (SELECT + INSERT) until its migration grants more,
+  -- as 0052 does table by table (Phase 5).
   EXECUTE format(
-    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA builder REVOKE DELETE ON TABLES FROM %I',
+    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA builder REVOKE UPDATE, DELETE ON TABLES FROM %I',
     mig, app);
   IF to_regclass('builder.requirements') IS NOT NULL THEN
     EXECUTE format('REVOKE UPDATE ON builder.requirements, builder.ai_calls, '
@@ -270,6 +272,50 @@ BEGIN
     -- (trigger builder.ai_calls_link_once refuses any other change).
     EXECUTE format('GRANT UPDATE (workflow_proposal_id) ON builder.ai_calls TO %I', app);
   END IF;
+  IF to_regclass('builder.ai_reservations') IS NOT NULL THEN
+    -- Daily AI limit (0056): settled once, reserved -> sent | released (trigger
+    -- builder.ai_reservations_settle_once). Revoking the table privilege drops the column
+    -- grant too, so it is re-granted right after.
+    EXECUTE format('REVOKE UPDATE ON builder.ai_reservations FROM %I', app);
+    EXECUTE format('GRANT UPDATE (state, usage_id, call_id, settled_at) '
+                   'ON builder.ai_reservations TO %I', app);
+  END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------
+-- 4d. Narrowed tables (Phase 5, handover B-11). Migrations made these tables append-only or
+--     update-only for the app; the generic per-schema DML grant in section 4 would widen
+--     them again on every run. Re-narrow them here, after section 4, with exactly the
+--     migrations' grants. tests/test_db_roles_drift_db.py replays production's history and
+--     fails if a re-run of this file changes any privilege a migration set.
+--
+--     table                         app may            migration
+--     orch.side_effects             SELECT INSERT UPDATE   0045 (never deleted: the ledger)
+--     plugins.artifacts             SELECT INSERT          0045 (immutable artifacts)
+--     plugins.lifecycle_requests    SELECT INSERT          0047 (append-only requests)
+--     orch.control_requests         SELECT INSERT          0049 (append-only operator commands)
+--     orch.workflow_ai_policies     SELECT INSERT UPDATE   0057 (no DELETE: no silent AI re-enable)
+--     ai.blob_objects               SELECT INSERT UPDATE   0058 (tombstones: files stay accounted)
+-- ---------------------------------------------------------------------------------------
+DO $$
+DECLARE
+  app text := current_setting('aureon.app_role');
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('orch.side_effects', 'DELETE'),
+      ('plugins.artifacts', 'UPDATE, DELETE'),
+      ('plugins.lifecycle_requests', 'UPDATE, DELETE'),
+      ('orch.control_requests', 'UPDATE, DELETE'),
+      ('orch.workflow_ai_policies', 'DELETE'),
+      ('ai.blob_objects', 'DELETE')
+    ) AS v(tbl, revoked)
+  LOOP
+    CONTINUE WHEN to_regclass(r.tbl) IS NULL;
+    EXECUTE format('REVOKE %s ON %s FROM %I', r.revoked, r.tbl, app);
+  END LOOP;
 END
 $$;
 

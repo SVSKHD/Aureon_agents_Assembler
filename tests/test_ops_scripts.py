@@ -28,8 +28,6 @@ import json, os, subprocess, sys
 argv = sys.argv[1:]
 with open(os.environ["SHIM_LOG"], "a") as f:
     f.write(json.dumps(argv) + "\n")
-raw = sys.stdin.buffer.read() if not sys.stdin.isatty() else b""
-stdin = raw.decode("utf-8", "replace")
 
 def inner(args):
     if args[0] == "exec":                      # docker exec -i CONTAINER cmd...
@@ -54,27 +52,55 @@ mode = os.environ.get("SHIM_MODE", "fake")
 if cmd == ["__ps__"]:
     print(os.environ.get("SHIM_PS", "[]"))
     sys.exit(0)
-if mode == "local":
+if mode == "local" and argv[0] in ("exec", "compose"):
     env = dict(os.environ)
     if cmd[0] == "python":
         cmd = [sys.executable, *cmd[1:]]
         env["DATABASE_URL"] = os.environ["SHIM_DATABASE_URL"]
-    r = subprocess.run(cmd, input=raw, env=env, cwd=os.environ["SHIM_CWD"])
+    # stdin streams through (the backup's snapshot session is interactive)
+    r = subprocess.run(cmd, env=env, cwd=os.environ["SHIM_CWD"])
     sys.exit(r.returncode)
+if "aureon_role=snapshot" in cmd:              # the backup's snapshot-holding session
+    if os.environ.get("SHIM_SNAPSHOT_FAIL"):
+        sys.exit(2)
+    sys.stdout.write("0000004D-00000051-1\n")
+    sys.stdout.flush()
+    for line in sys.stdin:
+        with open(os.environ["SHIM_LOG"] + ".snapshot", "a") as f:
+            f.write(line)
+    sys.exit(0)
+raw = sys.stdin.buffer.read() if not sys.stdin.isatty() else b""
+stdin = raw.decode("utf-8", "replace")
 
 prog = cmd[0]
+if argv[0] == "run":                           # docker run -d ... (isolated drill)
+    print("f" * 64)
+    sys.exit(int(os.environ.get("SHIM_EXIT_docker_run", "0")))
+if argv[0] == "inspect":
+    print(os.environ.get("SHIM_IMAGE", "postgres:17"))
+    sys.exit(0)
+if argv[0] == "rm":
+    sys.exit(0)
 if prog == "pg_dump":
     sys.stdout.write("PGDMP-fake " + " ".join(cmd) + "\n")
 elif prog == "pg_restore":
     pass
 elif prog == "psql":
     sql = stdin + " ".join(cmd)
-    if "pg_get_functiondef" in sql:
+    if "pg_get_functiondef" in sql and "catalog fingerprint" not in sql:
         print("CREATE FUNCTION public.astra_uid() RETURNS text LANGUAGE sql AS $$ select 'x' $$;")
     elif "gexec" in sql:
-        print(os.environ.get("SHIM_COUNTS", "core.users|3\npublic.trades|5"))
+        if os.environ.get("SHIM_COUNTS_FAIL"):
+            sys.exit(3)
+        counts = os.environ.get("SHIM_COUNTS", "core.users|3\npublic.trades|5")
+        print(os.environ.get("SHIM_TABLES", str(len(counts.splitlines()))))
+        print(counts)
+    elif "catalog fingerprint" in sql:
+        print(os.environ.get("SHIM_CATALOG", "constraints|c1\nprivileges|p1\nroles|app,owner"))
     elif "aureon_alembic_version" in sql:
-        print("0010")
+        if os.environ.get("SHIM_REV_FAIL"):
+            sys.exit(3)
+        print(os.environ.get("SHIM_REV", "0010"))
     elif "pg_database" in sql:
         print(os.environ.get("SHIM_DB_EXISTS", ""))
 elif prog == "python":
@@ -122,6 +148,8 @@ class Ops:
             "PG_SERVICE": "postgres",
             "AUREON_DIR": str(ROOT),
             "PGPASSWORD": SECRET,
+            # the drill tests below cover the server-mode drill; isolated ones set it
+            "DRILL_MODE": "server",
         }
 
     def run(self, script: str, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
@@ -166,6 +194,7 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "db-public.dump",
         "public-functions.sql",
         "row-counts.txt",
+        "catalog.txt",
         "data.tar",
         "MANIFEST.json",
         "SHA256SUMS",
@@ -187,7 +216,15 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         # docker compose exec -T on the Postgres project: no host port, no -h/-p.
         assert c[:5] == ["compose", "--project-directory", "/opt/private-ai", "exec", "-T"]
         inner = _inner(c)
-        assert inner[:6] == ["pg_dump", "-Fc", "-U", "postgres", "-d", "spasta"]
+        assert inner[:7] == [
+            "pg_dump",
+            "--snapshot=0000004D-00000051-1",
+            "-Fc",
+            "-U",
+            "postgres",
+            "-d",
+            "spasta",
+        ]
         assert "-p" not in inner and "-h" not in inner
     schemas = _inner(dumps[0])
     assert [schemas[i + 1] for i, a in enumerate(schemas) if a == "-n"] == [
@@ -209,6 +246,7 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "places",
         "learning",
         "builder",
+        "profile",
         "studio",
     ]
     tables = _inner(dumps[1])
@@ -220,6 +258,43 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "public.portfolio_profiles",
         "public.aureon_alembic_version",
     ]
+
+
+def test_backup_reads_everything_in_one_exported_snapshot(ops: Ops) -> None:
+    dest = ops.backup()
+    m = json.loads((dest / "MANIFEST.json").read_text())
+    assert m["format"] == 2 and m["snapshot"] == "0000004D-00000051-1"
+    assert m["catalog"] == {"constraints": "c1", "privileges": "p1", "roles": "app,owner"}
+    calls = ops.calls()
+    holder = [c for c in calls if "aureon_role=snapshot" in c]
+    assert len(holder) == 1 and calls.index(holder[0]) == 0  # opened before any dump
+    held = Path(str(ops.log) + ".snapshot").read_text()
+    assert "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" in held
+    assert "pg_export_snapshot()" in held and held.rstrip().endswith("COMMIT;")
+    assert all("--snapshot=0000004D-00000051-1" in c for c in calls if "pg_dump" in c)
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"SHIM_COUNTS_FAIL": "1"}, "row counts failed"),
+        ({"SHIM_TABLES": "3"}, "row counts incomplete: 2 of 3"),
+        ({"SHIM_COUNTS": "core.users|3\nERROR something", "SHIM_TABLES": "1"}, "unexpected output"),
+        ({"SHIM_REV_FAIL": "1"}, "alembic revision query failed"),
+        ({"SHIM_REV": ""}, "no single alembic revision"),
+        ({"SHIM_CATALOG": "nothing"}, "catalog fingerprint incomplete"),
+        ({"SHIM_SNAPSHOT_FAIL": "1"}, "could not export a database snapshot"),
+    ],
+)
+def test_backup_fails_when_it_cannot_be_verified(
+    ops: Ops, env: dict[str, str], message: str
+) -> None:
+    r = ops.run("backup.sh", **env)
+    assert r.returncode == 3, r.stderr
+    assert message in r.stderr
+    assert not ops.backups.exists() or list(ops.backups.iterdir()) == []
+    status = json.loads((ops.data / "ops-status" / "backup.json").read_text())
+    assert status["status"] == "failed"
 
 
 def test_backup_writes_a_readable_status_file(ops: Ops) -> None:
@@ -466,6 +541,116 @@ def test_drill_does_not_drop_a_db_it_did_not_create(ops: Ops) -> None:
     assert not any("DROP DATABASE" in " ".join(c) for c in ops.calls())
 
 
+# --- isolated drill -----------------------------------------------------------------------
+
+ISO = {"DRILL_MODE": "isolated", "DRILL_PG_IMAGE": "postgres:17", "DRILL_READ_DEVICE": "/dev/sdz"}
+
+
+def test_isolated_drill_never_touches_the_production_server(ops: Ops) -> None:
+    ops.backup()
+    ops.log.unlink()
+    r = ops.run("restore-drill.sh", **ISO)
+    assert r.returncode == 0, r.stdout + r.stderr
+    report = json.loads(r.stdout[r.stdout.index("{") :])
+    assert report["passed"] and report["mode"] == "isolated"
+    assert report["checksums_ok"] and report["restore_errors"] == 0
+    assert report["catalog_checked"] and report["catalog_mismatches"] == {}
+    assert report["alembic_known_to_checkout"] and report["extra_tables"] == []
+    calls = ops.calls()
+    # nothing goes to the production Postgres (compose exec / the named container)
+    assert not any(c[0] == "compose" for c in calls)
+    (run,) = [c for c in calls if c[0] == "run"]
+    name = run[run.index("--name") + 1]
+    assert name.startswith("aureon-drill-")
+    assert run[run.index("--network") + 1] == "none"
+    assert run[run.index("--device-read-bps") + 1] == "/dev/sdz:40mb"
+    assert "--memory" in run and "--cpus" in run and "--rm" in run
+    (vol,) = [run[i + 1] for i, a in enumerate(run) if a == "-v"]
+    assert vol.endswith(":/backup:ro")
+    assert run[-1] == "postgres:17"
+    assert all(c[:3] == ["exec", "-i", name] for c in calls if c[0] == "exec")
+    restores = [c for c in calls if "pg_restore" in c]
+    assert len(restores) == 2 and all("--no-owner" not in c for c in restores)
+    roles = [" ".join(c) for c in calls if c[0] == "exec" and "-f" in c]
+    assert calls[-1] == ["rm", "-f", "-v", name]
+    assert not roles or all(SECRET not in x for x in roles)
+
+
+def test_isolated_drill_creates_the_manifest_roles_nologin(ops: Ops, tmp_path: Path) -> None:
+    ops.backup()
+    shim = ops.bin / "docker"
+    seen = tmp_path / "stdin.log"
+    # wrap the shim to record what each psql receives on stdin
+    real = ops.bin / "docker-real"
+    shim.rename(real)
+    shim.write_text(f'#!/usr/bin/env bash\ntee -a {seen} | {real} "$@"\n')
+    shim.chmod(0o755)
+    r = ops.run("restore-drill.sh", **ISO)
+    assert r.returncode == 0, r.stdout + r.stderr
+    text = seen.read_text()
+    assert 'CREATE ROLE "app" NOLOGIN;' in text and 'CREATE ROLE "owner" NOLOGIN;' in text
+
+
+@pytest.mark.parametrize(
+    ("env", "key"),
+    [
+        ({"SHIM_COUNTS": "core.users|3\npublic.trades|4"}, "mismatches"),
+        ({"SHIM_COUNTS": "core.users|3\npublic.trades|5\ncore.extra|1"}, "extra_tables"),
+        ({"SHIM_CATALOG": "constraints|c2\nprivileges|p1\nroles|app,owner"}, "catalog_mismatches"),
+        ({"SHIM_REV": "0009"}, "alembic_current"),
+        ({"SHIM_REV": "zz99"}, "alembic_known_to_checkout"),
+        ({"SHIM_EXIT_pg_restore": "1"}, "restore_errors"),
+    ],
+)
+def test_isolated_drill_fails_on_any_difference_and_still_removes_its_container(
+    ops: Ops, env: dict[str, str], key: str
+) -> None:
+    ops.backup()
+    ops.log.unlink()
+    r = ops.run("restore-drill.sh", **ISO, **env)
+    assert r.returncode == 1, r.stdout + r.stderr
+    report = json.loads(r.stdout[r.stdout.index("{") :])
+    healthy = {
+        "mismatches": {},
+        "extra_tables": [],
+        "catalog_mismatches": {},
+        "alembic_current": "0010",
+        "alembic_known_to_checkout": True,
+        "restore_errors": 0,
+    }
+    assert not report["passed"] and report[key] != healthy[key]
+    assert ops.calls()[-1][:3] == ["rm", "-f", "-v"]
+
+
+def test_isolated_drill_fails_on_bad_checksums(ops: Ops) -> None:
+    ops.backup()
+    ops.log.unlink()
+    r = ops.run("restore-drill.sh", **ISO, SHIM_EXIT_sh="1")
+    assert r.returncode == 3 and "checksum verification failed" in r.stderr
+    assert not any("pg_restore" in c for c in ops.calls())
+    assert ops.calls()[-1][:3] == ["rm", "-f", "-v"]
+
+
+def test_isolated_drill_refuses_without_a_read_cap_device(ops: Ops) -> None:
+    ops.backup()
+    ops.log.unlink()
+    env = {**ISO, "DRILL_READ_DEVICE": "not-a-device"}
+    r = ops.run("restore-drill.sh", **env)
+    assert r.returncode == 3 and "DRILL_READ_DEVICE" in r.stderr
+    assert not any(c[0] == "run" for c in ops.calls())
+
+
+def test_isolated_drill_takes_the_production_image(ops: Ops) -> None:
+    ops.backup()
+    ops.log.unlink()
+    env = {k: v for k, v in ISO.items() if k != "DRILL_PG_IMAGE"}
+    r = ops.run("restore-drill.sh", PG_CONTAINER="pg17", SHIM_IMAGE="postgres:17.2", **env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ["inspect", "-f", "{{.Config.Image}}", "pg17"] in ops.calls()
+    (run,) = [c for c in ops.calls() if c[0] == "run"]
+    assert run[-1] == "postgres:17.2"
+
+
 # --- healthcheck --------------------------------------------------------------------------
 
 PS_OK = json.dumps(
@@ -508,6 +693,37 @@ def test_scripts_are_strict_and_shellcheck_clean() -> None:
 
 
 # --- real round trip (db) -----------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_backup_covers_every_schema_the_migrations_create(migrated: str) -> None:
+    """A new schema must be added to OWNED_SCHEMAS (lib.sh), or nightly backups miss it."""
+    owned = subprocess.run(
+        ["bash", "-c", f'source {OPS / "lib.sh"}; echo "${{OWNED_SCHEMAS[*]}}"'],
+        env={**os.environ, "OPS_ENV_FILE": "/nonexistent"},
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    u = urlsplit(migrated.replace("+asyncpg", ""))
+    env = {**os.environ, "PGPASSWORD": u.password or ""}
+    sql = (
+        "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' "
+        "AND nspname NOT IN ('public', 'information_schema', 'aureon_rollback_kept')"
+    )
+    found = subprocess.run(
+        ["psql", "-At", "-h", u.hostname or "127.0.0.1", "-p", str(u.port or 5432),
+         "-U", u.username or "postgres", "-d", u.path.lstrip("/"), "-c", sql],
+        env=env, capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert sorted(set(found) - set(owned)) == []
+
+
+def test_default_data_dirs_include_profile_images() -> None:
+    out = subprocess.run(
+        ["bash", "-c", f'source {OPS / "lib.sh"}; echo "$BACKUP_DATA_DIRS"'],
+        env={**os.environ, "OPS_ENV_FILE": "/nonexistent"},
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert {"images", "finance-attachments", "profile-images"} <= set(out)
 
 
 @pytest.mark.db

@@ -3,6 +3,7 @@ with `docker compose config` when the docker CLI is installed."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -306,3 +307,13 @@ def test_studio_creative_runner_gets_nothing_of_aureon(services: dict[str, dict[
     stage = (ROOT / "Dockerfile").read_text().split("FROM music AS studio-creative", 1)[1]
     assert "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" in stage
     assert stage.index("USER aureon") > stage.index("npm install")
+
+
+def test_extra_compose_files_keep_the_servers_override() -> None:
+    # With COMPOSE_FILE set, Compose loads only what it names: without the server's override the API
+    # loses the Postgres network (docs/54-studio.md, "Extra compose files").
+    pages = [*(ROOT / "deploy").glob("*.yaml"), *(ROOT / "docs").glob("*.md")]
+    values = [v for p in pages for v in re.findall(r"COMPOSE_FILE=(\S+)", p.read_text())]
+    assert len(values) >= 3
+    for value in values:
+        assert value.split(":")[:2] == ["compose.yaml", "compose.override.yaml"], value
