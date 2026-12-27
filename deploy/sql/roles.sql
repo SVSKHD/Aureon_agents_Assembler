@@ -272,6 +272,14 @@ BEGIN
     -- (trigger builder.ai_calls_link_once refuses any other change).
     EXECUTE format('GRANT UPDATE (workflow_proposal_id) ON builder.ai_calls TO %I', app);
   END IF;
+  IF to_regclass('builder.ai_reservations') IS NOT NULL THEN
+    -- Daily AI limit (0056): settled once, reserved -> sent | released (trigger
+    -- builder.ai_reservations_settle_once). Revoking the table privilege drops the column
+    -- grant too, so it is re-granted right after.
+    EXECUTE format('REVOKE UPDATE ON builder.ai_reservations FROM %I', app);
+    EXECUTE format('GRANT UPDATE (state, usage_id, call_id, settled_at) '
+                   'ON builder.ai_reservations TO %I', app);
+  END IF;
 END
 $$;
 
