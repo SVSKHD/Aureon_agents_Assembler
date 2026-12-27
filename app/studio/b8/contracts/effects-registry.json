@@ -1,0 +1,1862 @@
+[
+  {
+    "id": "fade",
+    "version": 1,
+    "params": [
+      {
+        "key": "in",
+        "label": "In (s)",
+        "type": "number",
+        "def": 0.4,
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "out",
+        "label": "Out (s)",
+        "type": "number",
+        "def": 0.4,
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Fade in and out",
+    "category": "text"
+  },
+  {
+    "id": "typewriter",
+    "version": 1,
+    "params": [
+      {
+        "key": "cps",
+        "label": "Characters per second",
+        "type": "number",
+        "def": 18,
+        "min": 1,
+        "max": 80,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "caret",
+        "label": "Show caret",
+        "type": "bool",
+        "def": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Typewriter",
+    "category": "text"
+  },
+  {
+    "id": "wordReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 1.2,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Word by word",
+    "category": "text"
+  },
+  {
+    "id": "letterReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 1.2,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Letter by letter",
+    "category": "text"
+  },
+  {
+    "id": "stagger",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.9,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "direction",
+        "label": "From",
+        "type": "select",
+        "def": "up",
+        "options": [
+          "up",
+          "down",
+          "left",
+          "right"
+        ]
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Staggered rise",
+    "category": "text"
+  },
+  {
+    "id": "pop",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.5,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "overshoot",
+        "label": "Start size",
+        "type": "number",
+        "def": 0.4,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Pop and bounce",
+    "category": "text"
+  },
+  {
+    "id": "slide",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.5,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "direction",
+        "label": "From",
+        "type": "select",
+        "def": "up",
+        "options": [
+          "up",
+          "down",
+          "left",
+          "right"
+        ]
+      },
+      {
+        "key": "distance",
+        "label": "Distance (%)",
+        "type": "number",
+        "def": 30,
+        "min": 0,
+        "max": 120,
+        "step": 1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Slide in",
+    "category": "text"
+  },
+  {
+    "id": "scaleReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.6,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "from",
+        "label": "Start scale",
+        "type": "number",
+        "def": 1.6,
+        "min": 0.1,
+        "max": 4,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Scale reveal",
+    "category": "text"
+  },
+  {
+    "id": "maskReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.7,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "direction",
+        "label": "Wipe",
+        "type": "select",
+        "def": "right",
+        "options": [
+          "right",
+          "left",
+          "down",
+          "up"
+        ]
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Mask reveal",
+    "category": "text"
+  },
+  {
+    "id": "blurReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.7,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "amount",
+        "label": "Blur",
+        "type": "number",
+        "def": 14,
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Blur reveal",
+    "category": "text"
+  },
+  {
+    "id": "kinetic",
+    "version": 1,
+    "params": [
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 1,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      },
+      {
+        "key": "spin",
+        "label": "Tilt (deg)",
+        "type": "number",
+        "def": 14,
+        "min": 0,
+        "max": 90,
+        "step": 1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Kinetic typography",
+    "category": "text"
+  },
+  {
+    "id": "counter",
+    "version": 1,
+    "params": [
+      {
+        "key": "from",
+        "label": "From",
+        "type": "number",
+        "def": 0,
+        "min": -1000000,
+        "max": 1000000,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "to",
+        "label": "To",
+        "type": "number",
+        "def": 100,
+        "min": -1000000,
+        "max": 1000000,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "decimals",
+        "label": "Decimals",
+        "type": "number",
+        "def": 0,
+        "min": 0,
+        "max": 3,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 1.5,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Number counter",
+    "category": "text"
+  },
+  {
+    "id": "highlight",
+    "version": 1,
+    "params": [
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#ff7a1a",
+        "keyframe": true
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.6,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Text highlight",
+    "category": "text"
+  },
+  {
+    "id": "karaoke",
+    "version": 1,
+    "params": [
+      {
+        "key": "color",
+        "label": "Spoken word",
+        "type": "color",
+        "def": "#ffd23f",
+        "keyframe": true
+      },
+      {
+        "key": "dim",
+        "label": "Unspoken opacity",
+        "type": "number",
+        "def": 0.55,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Karaoke captions",
+    "category": "text"
+  },
+  {
+    "id": "underline",
+    "version": 1,
+    "params": [
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#ff7a1a",
+        "keyframe": true
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.7,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Animated underline",
+    "category": "text"
+  },
+  {
+    "id": "gradientText",
+    "version": 1,
+    "params": [
+      {
+        "key": "a",
+        "label": "Start",
+        "type": "color",
+        "def": "#ffffff",
+        "keyframe": true
+      },
+      {
+        "key": "b",
+        "label": "End",
+        "type": "color",
+        "def": "#ff7a1a",
+        "keyframe": true
+      },
+      {
+        "key": "angle",
+        "label": "Angle",
+        "type": "number",
+        "def": 90,
+        "min": 0,
+        "max": 360,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Gradient text",
+    "category": "text"
+  },
+  {
+    "id": "strokeGlow",
+    "version": 1,
+    "params": [
+      {
+        "key": "stroke",
+        "label": "Stroke",
+        "type": "color",
+        "def": "#000000",
+        "keyframe": true
+      },
+      {
+        "key": "width",
+        "label": "Stroke width",
+        "type": "number",
+        "def": 2,
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "keyframe": true
+      },
+      {
+        "key": "glow",
+        "label": "Glow",
+        "type": "color",
+        "def": "#ff7a1a",
+        "keyframe": true
+      },
+      {
+        "key": "radius",
+        "label": "Glow radius",
+        "type": "number",
+        "def": 12,
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "text"
+    ],
+    "deps": [],
+    "name": "Stroke and glow",
+    "category": "text"
+  },
+  {
+    "id": "pan",
+    "version": 1,
+    "params": [
+      {
+        "key": "x",
+        "label": "Horizontal travel (%)",
+        "type": "number",
+        "def": 8,
+        "min": -50,
+        "max": 50,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "y",
+        "label": "Vertical travel (%)",
+        "type": "number",
+        "def": 0,
+        "min": -50,
+        "max": 50,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Pan",
+    "category": "camera"
+  },
+  {
+    "id": "zoom",
+    "version": 1,
+    "params": [
+      {
+        "key": "from",
+        "label": "From",
+        "type": "number",
+        "def": 1,
+        "min": 0.2,
+        "max": 4,
+        "step": 0.01,
+        "keyframe": true
+      },
+      {
+        "key": "to",
+        "label": "To",
+        "type": "number",
+        "def": 1.2,
+        "min": 0.2,
+        "max": 4,
+        "step": 0.01,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Zoom",
+    "category": "camera"
+  },
+  {
+    "id": "kenburns",
+    "version": 1,
+    "params": [
+      {
+        "key": "zoom",
+        "label": "Zoom",
+        "type": "number",
+        "def": 1.18,
+        "min": 1,
+        "max": 3,
+        "step": 0.01,
+        "keyframe": true
+      },
+      {
+        "key": "x",
+        "label": "Drift X (%)",
+        "type": "number",
+        "def": 4,
+        "min": -30,
+        "max": 30,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "y",
+        "label": "Drift Y (%)",
+        "type": "number",
+        "def": -3,
+        "min": -30,
+        "max": 30,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Ken Burns",
+    "category": "camera"
+  },
+  {
+    "id": "push",
+    "version": 1,
+    "params": [
+      {
+        "key": "direction",
+        "label": "Direction",
+        "type": "select",
+        "def": "push in",
+        "options": [
+          "push in",
+          "pull out"
+        ]
+      },
+      {
+        "key": "amount",
+        "label": "Amount",
+        "type": "number",
+        "def": 0.25,
+        "min": 0,
+        "max": 2,
+        "step": 0.01,
+        "keyframe": true
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 1,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Push in / pull out",
+    "category": "camera"
+  },
+  {
+    "id": "shake",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Amount (%)",
+        "type": "number",
+        "def": 1.2,
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": true
+      },
+      {
+        "key": "speed",
+        "label": "Changes per second",
+        "type": "number",
+        "def": 24,
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "decay",
+        "label": "Settle after (s, 0 = never)",
+        "type": "number",
+        "def": 0.6,
+        "min": 0,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Camera shake",
+    "category": "camera"
+  },
+  {
+    "id": "spin",
+    "version": 1,
+    "params": [
+      {
+        "key": "degrees",
+        "label": "Degrees",
+        "type": "number",
+        "def": 360,
+        "min": -1440,
+        "max": 1440,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 2,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Rotation",
+    "category": "camera"
+  },
+  {
+    "id": "parallax",
+    "version": 1,
+    "params": [
+      {
+        "key": "depth",
+        "label": "Depth (0 far, 1 near)",
+        "type": "number",
+        "def": 0.5,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      },
+      {
+        "key": "travel",
+        "label": "Camera travel (%)",
+        "type": "number",
+        "def": 12,
+        "min": -60,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Parallax layer",
+    "category": "camera",
+    "note": "Apply to separate layers with different depths."
+  },
+  {
+    "id": "focusReveal",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Starting blur",
+        "type": "number",
+        "def": 18,
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.8,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Focus reveal",
+    "category": "camera"
+  },
+  {
+    "id": "motionBlur",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Strength",
+        "type": "number",
+        "def": 1,
+        "min": 0,
+        "max": 4,
+        "step": 0.1,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "approximate",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape"
+    ],
+    "deps": [],
+    "name": "Motion blur",
+    "category": "camera",
+    "note": "Blurs along the layer’s own keyframed movement. Not true shutter sampling."
+  },
+  {
+    "id": "brightness",
+    "version": 1,
+    "params": [
+      {
+        "key": "value",
+        "label": "Brightness",
+        "type": "number",
+        "def": 1.15,
+        "min": 0,
+        "max": 3,
+        "step": 0.01,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Brightness",
+    "category": "visual"
+  },
+  {
+    "id": "contrast",
+    "version": 1,
+    "params": [
+      {
+        "key": "value",
+        "label": "Contrast",
+        "type": "number",
+        "def": 1.2,
+        "min": 0,
+        "max": 3,
+        "step": 0.01,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Contrast",
+    "category": "visual"
+  },
+  {
+    "id": "saturation",
+    "version": 1,
+    "params": [
+      {
+        "key": "value",
+        "label": "Saturation",
+        "type": "number",
+        "def": 1.3,
+        "min": 0,
+        "max": 3,
+        "step": 0.01,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Saturation",
+    "category": "visual"
+  },
+  {
+    "id": "exposure",
+    "version": 1,
+    "params": [
+      {
+        "key": "stops",
+        "label": "Stops",
+        "type": "number",
+        "def": 0.4,
+        "min": -3,
+        "max": 3,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Exposure",
+    "category": "visual"
+  },
+  {
+    "id": "hue",
+    "version": 1,
+    "params": [
+      {
+        "key": "degrees",
+        "label": "Degrees",
+        "type": "number",
+        "def": 30,
+        "min": -180,
+        "max": 180,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Hue",
+    "category": "visual"
+  },
+  {
+    "id": "grayscale",
+    "version": 1,
+    "params": [
+      {
+        "key": "value",
+        "label": "Amount",
+        "type": "number",
+        "def": 1,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Grayscale",
+    "category": "visual"
+  },
+  {
+    "id": "blur",
+    "version": 1,
+    "params": [
+      {
+        "key": "px",
+        "label": "Radius",
+        "type": "number",
+        "def": 6,
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Blur",
+    "category": "visual"
+  },
+  {
+    "id": "temperature",
+    "version": 1,
+    "params": [
+      {
+        "key": "temperature",
+        "label": "Cool to warm",
+        "type": "number",
+        "def": 0.4,
+        "min": -1,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      },
+      {
+        "key": "tint",
+        "label": "Green to magenta",
+        "type": "number",
+        "def": 0,
+        "min": -1,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Temperature and tint",
+    "category": "visual"
+  },
+  {
+    "id": "vignette",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Darkness",
+        "type": "number",
+        "def": 0.6,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      },
+      {
+        "key": "size",
+        "label": "Clear centre (%)",
+        "type": "number",
+        "def": 45,
+        "min": 0,
+        "max": 90,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Vignette",
+    "category": "visual"
+  },
+  {
+    "id": "sharpen",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Amount",
+        "type": "number",
+        "def": 0.6,
+        "min": 0,
+        "max": 2,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "approximate",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Sharpen",
+    "category": "visual",
+    "note": "SVG convolution; Safari support is partial."
+  },
+  {
+    "id": "glow",
+    "version": 1,
+    "params": [
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#ffffff",
+        "keyframe": true
+      },
+      {
+        "key": "radius",
+        "label": "Radius",
+        "type": "number",
+        "def": 16,
+        "min": 0,
+        "max": 80,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Glow",
+    "category": "visual"
+  },
+  {
+    "id": "shadow",
+    "version": 1,
+    "params": [
+      {
+        "key": "x",
+        "label": "X",
+        "type": "number",
+        "def": 0,
+        "min": -60,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "y",
+        "label": "Y",
+        "type": "number",
+        "def": 12,
+        "min": -60,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "blur",
+        "label": "Blur",
+        "type": "number",
+        "def": 24,
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#000000",
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Drop shadow",
+    "category": "visual"
+  },
+  {
+    "id": "grain",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Amount",
+        "type": "number",
+        "def": 0.25,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Film grain",
+    "category": "visual"
+  },
+  {
+    "id": "gradient",
+    "version": 1,
+    "params": [
+      {
+        "key": "a",
+        "label": "From",
+        "type": "color",
+        "def": "#000000",
+        "keyframe": true
+      },
+      {
+        "key": "b",
+        "label": "To",
+        "type": "color",
+        "def": "#ff7a1a",
+        "keyframe": true
+      },
+      {
+        "key": "angle",
+        "label": "Angle",
+        "type": "number",
+        "def": 180,
+        "min": 0,
+        "max": 360,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "opacity",
+        "label": "Opacity",
+        "type": "number",
+        "def": 0.45,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Gradient overlay",
+    "category": "visual"
+  },
+  {
+    "id": "lightLeak",
+    "version": 1,
+    "params": [
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#ff9a3c",
+        "keyframe": true
+      },
+      {
+        "key": "opacity",
+        "label": "Opacity",
+        "type": "number",
+        "def": 0.6,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "keyframe": true
+      },
+      {
+        "key": "speed",
+        "label": "Cycles",
+        "type": "number",
+        "def": 1,
+        "min": 0.1,
+        "max": 5,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Light leak",
+    "category": "visual"
+  },
+  {
+    "id": "rgbSplit",
+    "version": 1,
+    "params": [
+      {
+        "key": "x",
+        "label": "Horizontal",
+        "type": "number",
+        "def": 4,
+        "min": -30,
+        "max": 30,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "y",
+        "label": "Vertical",
+        "type": "number",
+        "def": 0,
+        "min": -30,
+        "max": 30,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "approximate",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "RGB split",
+    "category": "visual",
+    "note": "SVG channel offset."
+  },
+  {
+    "id": "chromatic",
+    "version": 1,
+    "params": [
+      {
+        "key": "amount",
+        "label": "Amount",
+        "type": "number",
+        "def": 2,
+        "min": 0,
+        "max": 12,
+        "step": 0.5,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "approximate",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Chromatic aberration",
+    "category": "visual",
+    "note": "Uniform offset rather than radial lens dispersion."
+  },
+  {
+    "id": "particles",
+    "version": 1,
+    "params": [
+      {
+        "key": "count",
+        "label": "Count",
+        "type": "number",
+        "def": 40,
+        "min": 1,
+        "max": 150,
+        "step": 1,
+        "keyframe": false
+      },
+      {
+        "key": "color",
+        "label": "Colour",
+        "type": "color",
+        "def": "#ffffff",
+        "keyframe": true
+      },
+      {
+        "key": "size",
+        "label": "Size",
+        "type": "number",
+        "def": 0.8,
+        "min": 0.2,
+        "max": 4,
+        "step": 0.1,
+        "keyframe": true
+      },
+      {
+        "key": "speed",
+        "label": "Rise (% per second)",
+        "type": "number",
+        "def": 8,
+        "min": -60,
+        "max": 60,
+        "step": 1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Particles",
+    "category": "visual"
+  },
+  {
+    "id": "cinematic",
+    "version": 1,
+    "params": [
+      {
+        "key": "preset",
+        "label": "Look",
+        "type": "select",
+        "def": "teal and orange",
+        "options": [
+          "teal and orange",
+          "noir",
+          "warm film",
+          "bleach bypass",
+          "cool steel"
+        ]
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Cinematic colour",
+    "category": "visual"
+  },
+  {
+    "id": "featherMask",
+    "version": 1,
+    "params": [
+      {
+        "key": "shape",
+        "label": "Shape",
+        "type": "select",
+        "def": "ellipse",
+        "options": [
+          "ellipse",
+          "box"
+        ]
+      },
+      {
+        "key": "size",
+        "label": "Size (%)",
+        "type": "number",
+        "def": 70,
+        "min": 5,
+        "max": 140,
+        "step": 1,
+        "keyframe": true
+      },
+      {
+        "key": "feather",
+        "label": "Feather (%)",
+        "type": "number",
+        "def": 20,
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Feathered mask",
+    "category": "composite"
+  },
+  {
+    "id": "animatedMask",
+    "version": 1,
+    "params": [
+      {
+        "key": "shape",
+        "label": "Shape",
+        "type": "select",
+        "def": "circle",
+        "options": [
+          "circle",
+          "diamond",
+          "bars"
+        ]
+      },
+      {
+        "key": "seconds",
+        "label": "Duration (s)",
+        "type": "number",
+        "def": 0.8,
+        "min": 0.1,
+        "max": 10,
+        "step": 0.1,
+        "keyframe": false
+      }
+    ],
+    "animated": true,
+    "support": "preview",
+    "still": false,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Animated mask",
+    "category": "composite"
+  },
+  {
+    "id": "roundedMask",
+    "version": 1,
+    "params": [
+      {
+        "key": "radius",
+        "label": "Radius (%)",
+        "type": "number",
+        "def": 8,
+        "min": 0,
+        "max": 50,
+        "step": 1,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "preview",
+    "still": true,
+    "kinds": [
+      "media",
+      "text",
+      "shape",
+      "adjust"
+    ],
+    "deps": [],
+    "name": "Rounded mask",
+    "category": "composite"
+  },
+  {
+    "id": "chromaKey",
+    "version": 1,
+    "params": [
+      {
+        "key": "strength",
+        "label": "Strength",
+        "type": "number",
+        "def": 1,
+        "min": 0,
+        "max": 3,
+        "step": 0.05,
+        "keyframe": true
+      }
+    ],
+    "animated": false,
+    "support": "approximate",
+    "still": false,
+    "kinds": [
+      "media"
+    ],
+    "deps": [],
+    "name": "Chroma key (green)",
+    "category": "composite",
+    "note": "Preview keying only. Edge refinement and spill removal need a renderer."
+  },
+  {
+    "id": "backgroundRemoval",
+    "version": 1,
+    "params": [],
+    "animated": false,
+    "support": "unavailable",
+    "still": false,
+    "kinds": [
+      "media"
+    ],
+    "deps": [],
+    "name": "Background removal",
+    "category": "unavailable",
+    "note": "Needs a segmentation model on a server. Not connected."
+  },
+  {
+    "id": "objectTracking",
+    "version": 1,
+    "params": [],
+    "animated": false,
+    "support": "unavailable",
+    "still": false,
+    "kinds": [
+      "media"
+    ],
+    "deps": [],
+    "name": "Object tracking",
+    "category": "unavailable",
+    "note": "Needs video analysis on a server. Not connected."
+  },
+  {
+    "id": "render3d",
+    "version": 1,
+    "params": [],
+    "animated": false,
+    "support": "unavailable",
+    "still": false,
+    "kinds": [
+      "media"
+    ],
+    "deps": [],
+    "name": "3D scene render",
+    "category": "unavailable",
+    "note": "Needs a 3D renderer such as the Blender pipeline. Not connected."
+  },
+  {
+    "id": "upscale",
+    "version": 1,
+    "params": [],
+    "animated": false,
+    "support": "unavailable",
+    "still": false,
+    "kinds": [
+      "media"
+    ],
+    "deps": [],
+    "name": "AI upscale",
+    "category": "unavailable",
+    "note": "Needs a paid or GPU service. Not connected."
+  }
+]

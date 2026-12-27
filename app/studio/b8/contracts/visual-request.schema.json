@@ -1,0 +1,58 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "prompt": {
+      "maxLength": 12000,
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "size": {
+      "default": "1024x1536",
+      "enum": [
+        "1024x1024",
+        "1024x1536",
+        "1536x1024"
+      ],
+      "title": "Size",
+      "type": "string"
+    },
+    "quality": {
+      "default": "high",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "Quality",
+      "type": "string"
+    },
+    "format": {
+      "default": "png",
+      "enum": [
+        "png",
+        "jpeg"
+      ],
+      "title": "Format",
+      "type": "string"
+    },
+    "variant": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Variant",
+      "type": "string"
+    },
+    "idempotency_key": {
+      "maxLength": 120,
+      "minLength": 8,
+      "title": "Idempotency Key",
+      "type": "string"
+    }
+  },
+  "required": [
+    "prompt",
+    "idempotency_key"
+  ],
+  "title": "VisualRequest",
+  "type": "object"
+}

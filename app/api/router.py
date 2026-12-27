@@ -48,6 +48,7 @@ from app.api.v1 import (
     runtime,
     stock_signals,
     storage,
+    studio,
     system,
     trading,
     transcribe,
@@ -94,6 +95,7 @@ api_router.include_router(ui_manifest.router)  # /api/v1/ui/manifest + /api/open
 api_router.include_router(devops.router)  # /api/v1/devops (DevOps dashboard, docs/32)
 # /api/v1/storage: the Storage Manager (admin; docs/52-storage.md)
 api_router.include_router(storage.router)
+api_router.include_router(studio.router)  # admin-only Studio integration status
 api_router.include_router(system.router)  # /api/v1/system (Phase 22 integrations card)
 # /api/v1/ingest/* + the V1.6.3 reads (role bearer tokens, docs/34)
 api_router.include_router(aureon_v163.router)
