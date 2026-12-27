@@ -28,7 +28,7 @@ from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import StudioJob
 from app.services import app_settings
 from app.services.health import check_data_root
-from app.studio import importer, jobs, rendering, retention
+from app.studio import importer, jobs, library, rendering, retention
 from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -67,6 +67,7 @@ LANES: tuple[Lane, ...] = (
             "asset": run_asset,
             "retention": retention.run_retention,
             "recheck": retention.run_recheck,
+            "library": library.run_library,
         },
     ),
     # One encoder at a time for all brands together; they take turns.

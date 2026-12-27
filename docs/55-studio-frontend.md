@@ -146,6 +146,11 @@ answer was paid: do not repeat it by itself. Moving, trimming, text, volume and 
 straight to `.../edits`, without AI. An edit the v4 editor could not open is refused as
 `invalid_timeline`, naming the field.
 
+**Library.** `GET .../library?kind&tag&q` lists own and shared items (`own: false`: only use, no changes).
+"Use" is `POST .../library-assets`, which answers the project's asset, also the second time. "Insert
+template": attach or choose a file for each of `slots`, call `.../template-edits`, let the person change
+the texts, send the edits to `.../edits`. Before a paid job, `POST .../library/lookup` may save it.
+
 **Pictures.** Show them only when `images.enabled` in `GET .../creative`. `POST .../images` answers
 with a job; its result has `assets`. An unchanged request answers with the earlier job: show those
 pictures, and offer "another one" with `again: true` and its price limit (`images.max_usd_each`).

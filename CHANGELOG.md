@@ -53,6 +53,9 @@
 - Edits for one scene from a wish in words (`.../edit-proposals`), checked, limited to that scene and
   applied only by a person. Edits can no longer leave a v4 project in a form its editor cannot open.
   No migration.
+- Library of media and scene templates per brand: kept once by fingerprint, used without a copy, with
+  rights, an expiry date that blocks approval, and sharing between the Studio brands. `.glb`, `.blend`
+  and `.py` files are accepted as sources and never run. Migration **0066** (1 table).
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

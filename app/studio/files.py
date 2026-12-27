@@ -38,8 +38,9 @@ MEDIA_TYPES = {
     ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
     ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
     ".aac": "audio/aac", ".json": "application/json", ".txt": "text/plain", ".srt": "text/plain",
+    ".glb": "model/gltf-binary", ".blend": "application/x-blender", ".py": "application/x-python",
 }  # fmt: skip
-AREAS = ("projects", "renders", "generated", "cache", "temp", "archive")
+AREAS = ("projects", "renders", "generated", "cache", "temp", "archive", "library")
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +180,14 @@ class StudioFiles:
     def hash(self, relative: str) -> Hashed:
         with self.open(relative) as fd:
             return self.hash_fd(fd)
+
+    def hash_file(self, path: Path) -> str:
+        """The fingerprint of a file in a work directory."""
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            return self.hash_fd(fd).sha256
+        finally:
+            os.close(fd)
 
     def verify(self, asset: StudioAsset) -> Identity:
         """Re-read the whole file and compare it with the registration."""

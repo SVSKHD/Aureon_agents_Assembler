@@ -36,7 +36,7 @@ DB_CLEAN_TRUNCATE = (
     "builder.write_requests, builder.plugin_proposals, builder.workflow_proposals, "
     "builder.requirements, profile.images, profile.profiles, "
     "studio.media_grants, studio.publication_events, studio.publications, "
-    "studio.creative_runs, studio.weekly_reports, studio.post_insights, "
+    "studio.creative_runs, studio.library_items, studio.weekly_reports, studio.post_insights, "
     "studio.account_insights, studio.posting_slots, "
     "studio.jobs, studio.approvals, studio.revisions, studio.assets, studio.projects, "
     "studio.social_accounts, studio.brand_grants, "
