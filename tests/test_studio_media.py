@@ -120,7 +120,8 @@ async def test_an_export_has_exactly_the_kept_frames(
     want = [n for a, b in segments for n in range(a, b)]
     assert frame_numbers(out) == want
     facts = await media.MediaTools(settings).probe(out, "video/mp4")
-    assert facts["frames"] == len(want) and facts["constantRate"] and facts["faststart"]
+    got = {k: facts[k] for k in ("frames", "fps", "constantRate", "faststart")}
+    assert got == {"frames": len(want), "fps": "25", "constantRate": True, "faststart": True}
     assert facts["seconds"] == pytest.approx(len(want) / 25, abs=0.001)
     assert facts["audio"] == "aac" and facts["sampleRate"] == 48_000
     assert b"elst" not in out.read_bytes()  # Meta: no edit lists
@@ -146,6 +147,43 @@ async def test_a_delivered_sound_is_made_as_long_as_the_picture(
     assert (await tools.probe(sound, "audio/mp4"))["seconds"] == pytest.approx(2.4, abs=0.05)
     facts = await tools.probe(out, "video/mp4")
     assert (facts["frames"], facts["audio"]) == (60, "aac")
+
+
+def _sound_starts(path: Path) -> float:
+    """The second at which the sound becomes loud."""
+    raw = ffmpeg("-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-")
+    levels = memoryview(raw).cast("h")
+    top = max(levels)
+    return next(i for i, v in enumerate(levels) if v > top / 2) / 48_000
+
+
+async def test_picture_and_sound_stay_in_step(settings: Settings, tmp_path: Path) -> None:
+    """Silence, then a tone from second 1. Both ways to join must keep it there."""
+    src, picture = tmp_path / "src.mp4", tmp_path / "p.mp4"
+    ffmpeg(
+        "-f", "lavfi", "-i", f"color=black:s={W}x{H}:r=25:d=2",
+        "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=2",
+        "-af", "volume=0:enable='lt(t,1)'", "-c:v", "libx264", "-c:a", "aac", str(src),
+    )  # fmt: skip
+    fps, listing, mix = Fraction(25), tmp_path / "l.txt", tmp_path / "mix.mp4"
+    await _run(
+        settings, media.picture_args(src, picture, start=0, frames=50, fps=fps, threads=1), tmp_path
+    )
+    listing.write_text(media.list_file([picture]))
+    await _run(settings, media.sound_args(src, mix, seconds=2, threads=1), tmp_path)
+    for name, sound, cut, at in (
+        ("whole", src, media.cut_sound([(0, 50)], fps), 1.0),
+        ("cut", src, media.cut_sound([(20, 50), (0, 20)], fps), 0.2),
+        ("delivered", mix, None, 1.0),
+    ):
+        out = tmp_path / f"{name}.mp4"
+        await _run(
+            settings, media.join_args(listing, out, fps=fps, threads=1, sound=sound, cut=cut),
+            tmp_path,
+        )  # fmt: skip
+        assert _sound_starts(out) == pytest.approx(at, abs=0.005), name
+        facts = await media.MediaTools(settings).probe(out, "video/mp4")
+        assert (facts["frames"], facts["constantRate"]) == (50, True), name
 
 
 async def test_a_proxy_keeps_the_frame_numbers(

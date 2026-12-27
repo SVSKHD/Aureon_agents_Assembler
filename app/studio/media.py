@@ -218,11 +218,20 @@ def picture_args(
     ]  # fmt: skip
 
 
+# An AAC encoder puts 1024 empty samples before the sound. A player skips them because of the
+# file's edit list, but exports have none (Meta asks for that): there the muxer would show the
+# first frame longer instead, which breaks the constant frame rate. So exports start picture and
+# sound packets together (_TOGETHER), and the sound gives up its first 1024 samples (21 ms) to
+# stay exactly in step with the picture.
+_LEAD = "atrim=start_sample=1024,asetpts=PTS-STARTPTS"
+_TOGETHER = ["-bsf:a", "setts=pts=PTS-STARTPTS:dts=DTS-STARTDTS"]
+
+
 def sound_args(src: Path, out: Path, *, seconds: float, threads: int) -> list[str]:
-    """A finished sound mix, made exactly as long as the picture."""
+    """A finished sound mix, made as long as the picture and ready for `join_args` to copy."""
     return [
         *_QUIET, *_input(src, threads), "-map", "0:a:0", "-vn",
-        "-af", f"aresample=48000,apad,atrim=duration={seconds:.6f}", "-ac", "2",
+        "-af", f"aresample=48000,apad,atrim=duration={seconds:.6f},{_LEAD}", "-ac", "2",
         "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", *_PROGRESS,
         "-f", "mp4", file_arg(out),
     ]  # fmt: skip
@@ -238,7 +247,7 @@ def cut_sound(segments: Sequence[tuple[int, int]], fps: Fraction) -> str:
             f"apad,atrim=duration={b - a:.6f}[a{i}]"
         )
         names += f"[a{i}]"
-    return ";".join([*chain, f"{names}concat=n={len(segments)}:v=0:a=1[sound]"])
+    return ";".join([*chain, f"{names}concat=n={len(segments)}:v=0:a=1,{_LEAD}[sound]"])
 
 
 def list_file(pieces: Sequence[Path]) -> str:
@@ -266,6 +275,7 @@ def join_args(
             args += ["-map", "0:v:0", "-map", "[sound]", "-c:a", "aac", "-b:a", "192k", "-ac", "2"]
         else:
             args += ["-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]
+        args += _TOGETHER
     else:
         args += ["-map", "0:v:0", "-an"]
     return [
