@@ -18,7 +18,7 @@ from app.studio import publications as pubs
 from app.studio.credentials import seal, unseal
 from app.studio.errors import StudioError
 from app.studio.platforms import platform_for
-from app.studio.platforms.base import AuthExpired, Http, Identity, PlatformError
+from app.studio.platforms.base import AuthExpired, Checked, Http, Identity, PlatformError
 from app.studio.settings import StudioSettings
 
 log = get_logger("studio.accounts")
@@ -66,6 +66,45 @@ async def store(
         ) from None
     await db.refresh(a)
     return a, reconnected
+
+
+async def check(
+    db: AsyncSession,
+    studio: StudioSettings,
+    cipher: Cipher,
+    http: Http,
+    brand: str,
+    account_id: uuid.UUID,
+) -> tuple[StudioSocialAccount, Checked | None, str | None, str]:
+    """(account, what it answered, error code, message): asks the platform whether the stored
+    login works, without posting anything. A login the platform refuses needs a reconnect."""
+    seen = await pubs.get_account(db, brand, account_id)
+    if seen.status != "connected":
+        raise StudioError(409, "account_unavailable", f"Reconnect {seen.username} first.")
+    if not studio.platform_ready(seen.platform):
+        raise StudioError(
+            409, "platform_not_configured", f"{seen.platform} is not set up on this server."
+        )
+    tokens, sealed = unseal(cipher, seen), seen.credentials_encrypted
+    platform, external_id = seen.platform, seen.external_id
+    await db.commit()  # no transaction is open during the platform's calls
+    found: Checked | None = None
+    failed: PlatformError | None = None
+    try:
+        found = await platform_for(platform, studio, http).check(external_id, tokens)
+    except PlatformError as exc:
+        failed = exc
+    except (KeyError, ValueError, TypeError, IndexError, AttributeError):
+        failed = PlatformError("invalid_answer", "The platform's answer was not understood.")
+    a = await pubs.get_account(db, brand, account_id, lock=True)
+    if a.credentials_encrypted != sealed:
+        raise StudioError(409, "account_changed", "The account was changed meanwhile; try again.")
+    a.last_error_code, a.updated_at = failed.code if failed else None, func.now()
+    if isinstance(failed, AuthExpired):
+        a.status = "needs_reconnect"
+    await db.flush()
+    await db.refresh(a)
+    return a, found, failed.code if failed else None, failed.message if failed else ""
 
 
 async def disconnect(

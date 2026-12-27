@@ -59,6 +59,10 @@
 - Checks of every finished video without AI: damage, length, black, frozen and silent stretches,
   loudness, captions, safe area, logo and rights. A failed check stops an approval until it is accepted
   by name. No migration.
+- A stored publishing login can be checked with its platform without posting
+  (`POST .../accounts/{id}/check`), administrators see what each platform still needs
+  (`GET /publishing/setup`), and an Instagram login without the publishing permission is refused
+  when it is connected instead of at the first post. No migration.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

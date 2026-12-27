@@ -347,6 +347,27 @@ Instagram has two ids for one account. The token exchange returns the app-scoped
 it as `id`, and the professional account id as `user_id`. Studio stores and publishes with the
 second.
 
+`GET /publishing/setup` (administrators) lists for each platform the settings that are missing (their
+names, never values), the exact callback address to register and the permissions to request. A login
+whose answer lists its permissions without publishing is refused when it is connected.
+
+`POST .../accounts/{id}/check` asks the platform whether a stored login works: it reads the profile,
+compares the account and reads Meta's posting limit. **It posts nothing**, so it is the first real
+test after connecting an account. A login the platform refuses becomes `needs_reconnect`; a network
+error changes nothing.
+
+### First connection, in this order
+
+1. Set `STUDIO_PUBLIC_BASE_URL`, the platform's app id and secret, and `SETTINGS_MASTER_KEY`; leave
+   `STUDIO_PUBLISHING_ENABLED=false`. `GET /publishing/setup` must show `ready`.
+2. Register `callback_url` in the platform's app and add the account as a tester. Meta downloads
+   media from `/api/public/studio-media/...`, so Cloudflare Access must let that path through.
+3. Connect the account, then `check` it. Nothing can be posted yet: scheduling is refused.
+4. Only with the owner's permission: switch publishing on, and schedule one post to a test account
+   (YouTube: visibility `private`). Look at it on the platform, then delete it there.
+
+There is no rehearsal that prepares a post and stops before publishing it.
+
 ## Publications
 
 `POST .../projects/{id}/publications {approval_id, slots: [{account_id, publish_at}]}`. The request

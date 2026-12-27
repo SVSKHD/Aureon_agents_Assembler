@@ -181,6 +181,7 @@ ADMIN = {
     ("GET", "/api/v1/profile/{handle}/images/{image_id}"),
     # Spasta Studio (docs/54-studio.md)
     ("GET", "/api/v1/studio/grants"),
+    ("GET", "/api/v1/studio/publishing/setup"),
     ("PUT", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
     ("DELETE", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
     ("PUT", "/api/v1/studio/brands/{brand}/retention"),

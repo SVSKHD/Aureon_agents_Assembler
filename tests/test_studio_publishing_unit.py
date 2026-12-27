@@ -146,6 +146,48 @@ async def test_instagram_ids_are_not_the_same_number() -> None:
         await ig.connect("code")
 
 
+async def test_instagram_refuses_a_login_that_may_not_publish() -> None:
+    fake = FakePlatforms()
+    ig = platform_for("instagram", STUDIO, Http(fake.transport))
+    only = {"access_token": "t", "user_id": 9001, "permissions": "instagram_business_basic"}
+    fake.fault("POST", "oauth/access_token", httpx.Response(200, json=only))
+    with pytest.raises(Rejected, match="instagram_business_content_publish") as e:
+        await ig.connect("code")
+    assert e.value.code == "missing_permission"
+
+
+@pytest.mark.parametrize(
+    ("name", "account", "username", "quota"),
+    [
+        ("instagram", "178400001", "motiondozze.official", (7, 50)),
+        ("threads", "555", "threads.user", (7, 50)),
+        ("youtube", "UC1", "@channel", (None, None)),
+    ],
+)
+async def test_a_check_reads_and_never_posts(
+    name: str, account: str, username: str, quota: tuple[int | None, int | None]
+) -> None:
+    fake = FakePlatforms()
+    fake.quota = 7
+    p = platform_for(name, STUDIO, Http(fake.transport))
+    tokens = Tokens("t", "r")
+    found = await p.check(account, tokens)
+    assert (found.username, found.quota_used, found.quota_total) == (username, *quota)
+    with pytest.raises(Rejected, match="different"):
+        await p.check("999", tokens)
+    assert not (fake.containers or fake.posts or fake.uploads)
+
+
+def test_the_setup_names_what_is_missing_and_never_a_value() -> None:
+    bare = StudioSettings(_env_file=None)
+    assert bare.platform_missing("youtube") == [
+        "STUDIO_PUBLIC_BASE_URL", "STUDIO_YOUTUBE_CLIENT_ID", "STUDIO_YOUTUBE_CLIENT_SECRET",
+    ]  # fmt: skip
+    for p in ("instagram", "threads", "youtube"):
+        assert set(bare.platform_missing(p)) <= set(StudioSettings.model_fields)
+        assert STUDIO.platform_missing(p) == [] and STUDIO.platform_ready(p)
+
+
 async def test_youtube_needs_every_permission_and_a_lasting_login() -> None:
     fake = FakePlatforms()
     yt = platform_for("youtube", STUDIO, Http(fake.transport))

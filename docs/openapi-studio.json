@@ -256,6 +256,70 @@
     ],
     "type": "object"
    },
+   "StudioAccountCheckOut": {
+    "description": "The platform was asked; nothing was posted. `ok` false names the reason in `code`.",
+    "properties": {
+     "account": {
+      "$ref": "#/components/schemas/StudioAccountOut"
+     },
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "ok": {
+      "type": "boolean"
+     },
+     "quota_total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "quota_used": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "username": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "ok",
+     "code",
+     "message",
+     "username",
+     "quota_used",
+     "quota_total",
+     "account"
+    ],
+    "type": "object"
+   },
    "StudioAccountInsightsOut": {
     "properties": {
      "account_id": {
@@ -2957,6 +3021,51 @@
     ],
     "type": "object"
    },
+   "StudioPlatformSetup": {
+    "properties": {
+     "callback_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "ready": {
+      "type": "boolean"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "platform",
+     "ready",
+     "missing",
+     "callback_url",
+     "scopes"
+    ],
+    "type": "object"
+   },
    "StudioPlatformWeek": {
     "properties": {
      "interactions": {
@@ -3895,6 +4004,28 @@
      "created_at",
      "updated_at",
      "events"
+    ],
+    "type": "object"
+   },
+   "StudioPublishingSetup": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "platforms": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPlatformSetup"
+      },
+      "type": "array"
+     },
+     "settings_key": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "enabled",
+     "settings_key",
+     "platforms"
     ],
     "type": "object"
    },
@@ -5394,6 +5525,68 @@
      }
     },
     "summary": "Complete Connection",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "connect"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/accounts/{account_id}/check": {
+   "post": {
+    "description": "Ask the platform whether this login still works. Reads only; nothing is posted.",
+    "operationId": "check_account_api_v1_studio_brands__brand__accounts__account_id__check_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioAccountCheckOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Check Account",
     "tags": [
      "studio"
     ],
@@ -10359,6 +10552,39 @@
      "studio"
     ],
     "x-permission": "signed-in"
+   }
+  },
+  "/api/v1/studio/publishing/setup": {
+   "get": {
+    "description": "What an administrator still has to set, and what to register with each platform.",
+    "operationId": "publishing_setup_api_v1_studio_publishing_setup_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioPublishingSetup"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Publishing Setup",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "admin"
    }
   }
  },

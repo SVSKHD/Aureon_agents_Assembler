@@ -115,6 +115,16 @@ class Identity:
     expires_in: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class Checked:
+    """What a working login answered. The platform's own posting limit is None when it has none
+    that can be read."""
+
+    username: str
+    quota_used: int | None = None
+    quota_total: int | None = None
+
+
 class Platform(Protocol):
     name: str
     scopes: tuple[str, ...]
@@ -122,6 +132,9 @@ class Platform(Protocol):
     def authorize_url(self, state: str) -> str: ...
     async def connect(self, code: str) -> Identity: ...
     async def refresh(self, tokens: Tokens) -> tuple[Tokens, int | None]: ...
+
+    # Reads only: the login works, belongs to this account and may ask for its posting limit.
+    async def check(self, account: str, tokens: Tokens) -> Checked: ...
     async def prepare(self, post: Post, account: str, tokens: Tokens) -> Ready | Wait | Posted: ...
     async def publish(self, post: Post, account: str, tokens: Tokens) -> Posted: ...
     async def reconcile(

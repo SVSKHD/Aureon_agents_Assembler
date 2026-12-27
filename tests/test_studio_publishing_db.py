@@ -12,7 +12,7 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.config import Settings
 from app.models.auth import AuditEvent
@@ -209,6 +209,41 @@ async def test_an_account_serves_one_brand_and_its_login_is_encrypted(
                 )
             )
         assert {"studio.account_connected", "studio.account_disconnected"} <= events
+
+
+async def test_a_login_is_checked_with_the_platform_without_a_post(
+    make_env: EnvFactory,  # noqa: F811
+    fake: FakePlatforms,
+) -> None:
+    async with make_env() as env:
+        env.app.state.studio_transport = fake.transport
+        await grant(env, "a")
+        a = (await _connect(env)).json()["account"]
+        url = f"{API}/{BRAND}/accounts/{a['id']}/check"
+        ok = (await env.send("a", "POST", url)).json()
+        assert (ok["ok"], ok["code"], ok["username"]) == (True, None, "motiondozze.official")
+        assert ok["quota_total"] == 50 and ok["account"]["status"] == "connected"
+
+        # A problem that passes keeps the login; one the platform refuses does not.
+        fake.fault("GET", "/me", httpx.Response(503))
+        r = (await env.send("a", "POST", url)).json()
+        assert (r["ok"], r["code"], r["account"]["status"]) == (False, "http_503", "connected")
+        fake.fault("GET", "/me", meta_error(190))
+        r = (await env.send("a", "POST", url)).json()
+        assert (r["ok"], r["code"]) == (False, "meta_190")
+        assert r["account"]["status"] == "needs_reconnect"
+        r = await env.send("a", "POST", url)
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "account_unavailable")
+        assert not (fake.containers or fake.posts)
+        async with env.maker() as db:
+            n = await db.scalar(
+                select(func.count()).where(AuditEvent.event_type == "studio.account_checked")
+            )
+        assert n == 3
+        # Another brand's person cannot check it, and the setup page is for administrators.
+        await grant(env, "b", "svskhd")
+        assert (await env.send("b", "POST", url)).status_code in (403, 404)
+        assert (await env.get("b", "/api/v1/studio/publishing/setup")).status_code == 403
 
 
 # --- scheduling ------------------------------------------------------------------------------

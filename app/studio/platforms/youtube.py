@@ -17,6 +17,7 @@ from app.studio.credentials import Tokens
 from app.studio.platforms import insights
 from app.studio.platforms.base import (
     AuthExpired,
+    Checked,
     Http,
     Identity,
     Metrics,
@@ -107,6 +108,18 @@ class YouTube:
                   "refresh_token": tokens.refresh_token or "", "grant_type": "refresh_token"},
         )  # fmt: skip
         return Tokens(str(doc["access_token"]), tokens.refresh_token), None
+
+    async def check(self, account: str, tokens: Tokens) -> Checked:
+        tokens, _ = await self.refresh(tokens)
+        doc = await self.http.json(
+            "GET", f"{API}/channels", params={"part": "snippet", "mine": "true"},
+            headers=_auth(tokens),
+        )  # fmt: skip
+        own = next((i for i in doc.get("items") or [] if str(i.get("id")) == account), None)
+        if own is None:
+            raise Rejected("identity_mismatch", "The login belongs to a different channel.")
+        name = own["snippet"].get("customUrl") or own["snippet"].get("title") or ""
+        return Checked(str(name))  # Google does not report how much of the quota is used
 
     # --- uploading ----------------------------------------------------------------------
 
