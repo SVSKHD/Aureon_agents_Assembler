@@ -154,6 +154,34 @@ def session_times(start: dt.datetime, end: dt.datetime, tf: str) -> list[dt.date
     return scheduler.expected_bars(start, end, tf)
 
 
+def recent_session_times(
+    tf: str, sessions: int, now: dt.datetime | None = None
+) -> list[dt.datetime]:
+    """Bar opens of the last `sessions` COMPLETE weekday sessions before today. A window counted
+    in hours is empty or too short for ATR14 on Saturday, Sunday and early Monday."""
+    today = (now or dt.datetime.now(dt.UTC)).date()
+    first, found = today, 0
+    while found < sessions:
+        first -= dt.timedelta(days=1)
+        found += first.weekday() < 5
+    midnight = dt.time()
+    return session_times(
+        dt.datetime.combine(first, midnight),
+        dt.datetime.combine(today, midnight) - dt.timedelta(minutes=1),
+        tf,
+    )
+
+
+def test_recent_session_times_do_not_depend_on_the_weekday() -> None:
+    per_day = len(session_times(MON, MON + dt.timedelta(hours=23, minutes=59), "M30"))
+    for hour in range(24 * 14):
+        now = MON.replace(tzinfo=dt.UTC) + dt.timedelta(hours=hour)
+        for n in (1, 2):
+            times = recent_session_times("M30", n, now)
+            assert len(times) == n * per_day > 14  # enough for ATR14 at every hour
+            assert times[-1].date() < now.date() and times[-1].weekday() < 5
+
+
 async def live_signal(env: Env, minutes_ago: int = 10, tradeable: bool = True, d: int = 1) -> int:
     t = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes_ago)
     r = await env.sql(
@@ -951,9 +979,9 @@ async def test_read_contracts_and_decisions(env: Env) -> None:
         await env.call("reader", "GET", "/api/v1/review", params={"limit": 105})
     ).status_code == 422
     sid = await live_signal(env)
-    week = (
-        dt.datetime.now(dt.UTC).date() - dt.timedelta(days=dt.datetime.now(dt.UTC).weekday())
-    ).isoformat()
+    # The week of the signal (10 minutes ago), which just after Monday 00:00 is last week.
+    signal_day = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)).date()
+    week = (signal_day - dt.timedelta(days=signal_day.weekday())).isoformat()
     listed = (await env.call("reader", "GET", "/api/v1/signals", params={"week": week})).json()
     assert [s["id"] for s in listed] == [sid] and listed[0]["tag"] is None
     assert (
@@ -1483,9 +1511,8 @@ async def test_health_summary_empty_database_is_unknown_not_healthy(env: Env) ->
 
 
 async def test_health_summary_reports_real_work(env: Env) -> None:
-    end = dt.datetime.now(dt.UTC).replace(tzinfo=None) - dt.timedelta(minutes=60)
-    m30 = session_times(end - dt.timedelta(days=2), end, "M30")
-    h1 = session_times(end - dt.timedelta(days=2), end, "H1")
+    m30 = recent_session_times("M30", 2)
+    h1 = recent_session_times("H1", 2)
     await post_bars(env, "M30", bar_rows(m30))
     await post_bars(env, "M30", bar_rows(m30))  # replayed upload: no duplicates
     await post_bars(env, "H1", bar_rows(h1, seed=4))
@@ -1506,7 +1533,14 @@ async def test_health_summary_reports_real_work(env: Env) -> None:
     await env.sql(
         "insert into aureon.risk_state(broker_day,account_id,state,ref_source) values('2026-11-09','777','UNLOCKED','day_open')"
     )
+
+    def last_24h() -> int:
+        since = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+        return sum(t.replace(tzinfo=dt.UTC) > since for t in m30)
+
+    before = last_24h()
     d = (await env.call("service", "GET", "/api/v1/ingest/health_summary")).json()
+    after = last_24h()
     assert set(d) == V164_KEYS and d["state"] == "LIVE" and d["control_desired"] == "RUN"
     bars = {b["tf"]: b for b in d["bars"]}
     assert set(bars) == {"M30", "H1"} and set(bars["M30"]) == {"tf", "t", "n24"}
@@ -1514,14 +1548,8 @@ async def test_health_summary_reports_real_work(env: Env) -> None:
         tzinfo=dt.UTC
     )  # UTC, offset included
     assert dt.datetime.fromisoformat(bars["H1"]["t"]) == h1[-1].replace(tzinfo=dt.UTC)
-    in_24h = len(
-        [
-            t
-            for t in m30
-            if t.replace(tzinfo=dt.UTC) > dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
-        ]
-    )
-    assert bars["M30"]["n24"] == in_24h  # counted once despite the replayed upload
+    # (a bar may leave the window during the call)
+    assert after <= bars["M30"]["n24"] <= before  # counted once despite the replayed upload
     assert dt.datetime.fromisoformat(d["indicators_m30_latest"]) == m30[-1].replace(tzinfo=dt.UTC)
     assert d["signals"]["n24"] == 1 and d["signals"]["t"] is not None
     assert d["risk"] == {"state": "UNLOCKED", "ref_source": "day_open"}
@@ -1601,8 +1629,7 @@ async def test_empty_last_bar_means_no_detector_output_not_bad_auth(env: Env) ->
     (AUREON_WORKERS_ENABLED=false) it is null with HTTP 200. health_summary tells the cases apart."""
     r = await env.call("collector", "GET", "/api/v1/ingest/last_bar")
     assert r.status_code == 200 and r.json() is None  # empty database
-    end = dt.datetime.now(dt.UTC).replace(tzinfo=None) - dt.timedelta(minutes=60)
-    await post_bars(env, "M30", bar_rows(session_times(end - dt.timedelta(days=1), end, "M30")))
+    await post_bars(env, "M30", bar_rows(recent_session_times("M30", 1)))
     r = await env.call("collector", "GET", "/api/v1/ingest/last_bar")
     assert r.status_code == 200 and r.json() is None  # bars, but no indicators yet
     d = (await env.call("collector", "GET", "/api/v1/ingest/health_summary")).json()
