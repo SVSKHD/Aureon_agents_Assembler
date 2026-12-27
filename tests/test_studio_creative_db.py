@@ -52,10 +52,16 @@ PROJECT = f"""
 ctx = json.loads(pathlib.Path('context.json').read_text())
 (out / 'reel.mp4').write_bytes({facts_file()!r})
 (out / 'cover.jpg').write_bytes({facts_file(kind="image", codec="mjpeg")!r})
+(out / 'hook.mp4').write_bytes({facts_file(frames=450, seconds=15, audio=None, n=1)!r})
+(out / 'explanation.mp4').write_bytes({facts_file(frames=450, seconds=15, audio=None, n=2)!r})
+(out / 'project.json').write_text(pathlib.Path('project.example.json').read_text())
 (out / 'manifest.json').write_text(json.dumps(dict(version=1, brand_id=ctx['brand'],
-    project_id=ctx['project_id'], title='New reel', caption='From the brief', assets=[
+    project_id=ctx['project_id'], title='New reel', caption='From the brief',
+    native_project='project.json', assets=[
         dict(id='video', path='reel.mp4', role='original_video'),
-        dict(id='cover', path='cover.jpg', role='cover')])))
+        dict(id='cover', path='cover.jpg', role='cover'),
+        dict(id='hook-asset', path='hook.mp4', role='scene'),
+        dict(id='explanation-asset', path='explanation.mp4', role='scene')])))
 """
 
 
@@ -127,6 +133,10 @@ async def test_a_new_project_and_its_cost(
         pid = job["result"]["project_id"]
         p = (await env.get("a", f"{API}/{BRAND}/projects/{pid}")).json()
         assert p["title"] == "New reel"
+        revision = (await env.get("a", f"{API}/{BRAND}/projects/{pid}/revisions/1")).json()
+        assert revision["timeline"]["schema"] == 4
+        assert len(revision["timeline"]["scenes"]) == 2
+        assert revision["timeline"]["clips"][0]["assetId"] == "hook-asset"
         run = await last_run(env)
         assert (run["outcome"], run["cost_usd"], run["output_tokens"]) == ("ok", "0.420000", 20)
         assert run["reason"] == "New reel for next week"
@@ -138,6 +148,29 @@ async def test_a_new_project_and_its_cost(
         # The same request again is the same job, not a second bill.
         assert (await start(env))["job"]["id"] == s["job"]["id"]
         assert await env.sql("SELECT count(*) FROM studio.creative_runs") == [(1,)]
+
+
+async def test_flattened_creative_output_is_refused_and_preserved(
+    make_env: EnvFactory, settings: Settings, tmp_path: Path  # noqa: F811
+) -> None:
+    studio_root(settings)
+    async with make_env() as env:
+        await grant(env, "a")
+        s = await start(env)
+        flattened = PROJECT + """
+p = out / 'manifest.json'
+m = json.loads(p.read_text())
+m['native_project'] = None
+p.write_text(json.dumps(m))
+"""
+        await work(env, settings, tmp_path / "bin", flattened)
+        job = await job_of(env, s)
+        assert (job["status"], job["error_code"]) == ("failed", "creative_delivery_invalid")
+        pid = project_id_of(__import__("uuid").UUID(s["run"]["id"]))
+        assert (studio_root(settings) / "projects" / BRAND / pid / "reel.mp4").is_file()
+        assert await env.sql("SELECT count(*) FROM studio.projects") == [(0,)]
+        assert (await last_run(env))["cost_usd"] == "0.420000"
+        assert not await worker(settings, env.maker, studio=ON).run_once(LANE)
 
 
 async def test_money_is_reserved_before_anything_starts(
