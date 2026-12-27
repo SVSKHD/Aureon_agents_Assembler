@@ -7,11 +7,15 @@
 # Writes ${BACKUP_DIR}/aureon-<UTC stamp>/ on the HDD:
 #   db-schemas.dump       pg_dump -Fc of the schemas this app owns (OWNED_SCHEMAS in lib.sh:
 #                         core audit ai agents trading dhan mt5 github spasta aureon devops
-#                         orch music plugins fitness places learning builder)
+#                         orch music plugins fitness places learning builder profile)
 #   db-public.dump        pg_dump -Fc of the public finance tables + aureon_alembic_version
 #   public-functions.sql  definitions of the functions those tables use as defaults
-#   data.tar              DATA_ROOT subdirs (BACKUP_DATA_DIRS: images finance-attachments)
-#   MANIFEST.json         row counts, alembic revision, sizes, checksums
+#   data.tar              DATA_ROOT subdirs (BACKUP_DATA_DIRS: images finance-attachments
+#                         profile-images)
+#   catalog.txt           schema fingerprint: constraints, indexes, triggers, functions,
+#                         policies, owners, privileges, roles (catalog_sql in lib.sh)
+#   MANIFEST.json         row counts, alembic revision, catalog, sizes, checksums; all of it
+#                         read in the same exported snapshot as the dumps
 #   SHA256SUMS            sha256 of every file above
 # pg_dump runs inside the Postgres container (`docker compose exec -T`), so no port is needed.
 # Status: BACKUP_STATUS_FILE (default $DATA_ROOT/ops-status/backup.json, mode 644, no
@@ -30,7 +34,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     -h | --help)
-      sed -n '2,20p' "$0"
+      sed -n '2,25p' "$0"
       exit 0
       ;;
     *) die "unknown argument: $arg" 2 ;;
@@ -109,26 +113,80 @@ cleanup_partial() {
   if [[ -d "$PARTIAL" ]] && path_is_under "$PARTIAL" "$BACKUP_DIR"; then
     rm -rf -- "$PARTIAL"
   fi
+  release_snapshot
   if [[ "$rc" != 0 ]]; then write_status failed; fi
   exit "$rc"
 }
+SNAP_PID=""
+SNAP_IN=""
+# Ends the snapshot transaction (below) if one is held; a no-op before it starts.
+release_snapshot() {
+  if [[ -n "${SNAP_PID:-}" ]]; then
+    { printf 'COMMIT;\n' >&"$SNAP_IN"; } 2>/dev/null || true
+    { exec {SNAP_IN}>&-; } 2>/dev/null || true
+    wait "$SNAP_PID" 2>/dev/null || true
+    SNAP_PID=""
+  fi
+}
 trap cleanup_partial EXIT
 
+# --- one consistent snapshot ----------------------------------------------------------
+# A held REPEATABLE READ transaction exports its snapshot; both dumps, the row counts, the
+# alembic revision and the catalog fingerprint all read that same snapshot, so the manifest
+# describes exactly what the dumps contain (writes during the backup are in neither).
+# `-v aureon_role=snapshot` only labels the session (psql variable).
+coproc SNAP { psql_q "$PG_DB" -v aureon_role=snapshot; }
+SNAP_IN="${SNAP[1]}"
+SNAP_OUT="${SNAP[0]}"
+printf '%s\n' "SET idle_in_transaction_session_timeout = 0;" \
+  "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SELECT pg_export_snapshot();" >&"$SNAP_IN"
+snapshot=""
+IFS= read -r -t "${BACKUP_SNAPSHOT_TIMEOUT:-60}" snapshot <&"$SNAP_OUT" || true
+[[ "$snapshot" =~ ^[0-9A-F]+-[0-9A-F]+(-[0-9]+)?$ ]] ||
+  die "could not export a database snapshot (got '${snapshot:0:40}')" 3
+log "backup $STAMP: snapshot $snapshot"
+
+# psql inside the exported snapshot; stdin is the SQL.
+snap_q() {
+  { printf "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET TRANSACTION SNAPSHOT '%s';\n" "$snapshot"
+    cat
+    printf 'COMMIT;\n'
+  } | psql_q "$PG_DB" -f -
+}
+
 log "backup $STAMP: dumping owned schemas"
-pg_exec pg_dump -Fc -U "$PG_USER" -d "$PG_DB" "${schema_args[@]}" >"$PARTIAL/db-schemas.dump"
+pg_exec pg_dump --snapshot="$snapshot" -Fc -U "$PG_USER" -d "$PG_DB" "${schema_args[@]}" \
+  >"$PARTIAL/db-schemas.dump"
 log "backup $STAMP: dumping public finance tables"
-pg_exec pg_dump -Fc -U "$PG_USER" -d "$PG_DB" "${table_args[@]}" >"$PARTIAL/db-public.dump"
+pg_exec pg_dump --snapshot="$snapshot" -Fc -U "$PG_USER" -d "$PG_DB" "${table_args[@]}" \
+  >"$PARTIAL/db-public.dump"
 
 fn_list="'${BACKUP_PUBLIC_FUNCTIONS//,/\',\'}'"
-psql_q "$PG_DB" -f - >"$PARTIAL/public-functions.sql" <<SQL
+snap_q >"$PARTIAL/public-functions.sql" <<SQL
 SELECT pg_get_functiondef(p.oid) || ';'
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public' AND p.proname IN ($fn_list);
 SQL
 
-# Exact row counts at dump time; restore-drill.sh compares the restored DB against them.
-row_count_sql | psql_q "$PG_DB" -f - >"$PARTIAL/row-counts.txt"
-alembic_rev="$(psql_q "$PG_DB" -c 'SELECT version_num FROM public.aureon_alembic_version' || true)"
+# Exact row counts in the dump's snapshot; restore-drill.sh compares the restored DB
+# against them. A failed or incomplete count fails the backup (it is not verifiable).
+{ owned_table_count_sql; row_count_sql; } | snap_q >"$PARTIAL/row-counts.raw" ||
+  die "row counts failed; the backup cannot be verified" 3
+expected_tables="$(head -n 1 "$PARTIAL/row-counts.raw")"
+tail -n +2 "$PARTIAL/row-counts.raw" >"$PARTIAL/row-counts.txt"
+rm -f -- "$PARTIAL/row-counts.raw"
+got_tables="$(grep -c '|' "$PARTIAL/row-counts.txt" || true)"
+[[ "$expected_tables" =~ ^[0-9]+$ && "$got_tables" == "$expected_tables" ]] ||
+  die "row counts incomplete: $got_tables of ${expected_tables:-unknown} tables" 3
+if grep -q . < <(grep -v -E '^[a-z_][a-z0-9_]*\.[A-Za-z0-9_]+\|[0-9]+$' "$PARTIAL/row-counts.txt"); then
+  die "row counts contain unexpected output" 3
+fi
+alembic_rev="$(snap_q <<<'SELECT version_num FROM public.aureon_alembic_version;')" ||
+  die "alembic revision query failed; the backup cannot be verified" 3
+[[ "$alembic_rev" =~ ^[A-Za-z0-9_]+$ ]] || die "no single alembic revision in the database" 3
+catalog_sql | snap_q >"$PARTIAL/catalog.txt" || die "catalog fingerprint failed" 3
+grep -q '^constraints|' "$PARTIAL/catalog.txt" || die "catalog fingerprint incomplete" 3
+release_snapshot
 
 data_dirs=()
 for d in $BACKUP_DATA_DIRS; do
@@ -143,9 +201,9 @@ else
 fi
 
 (cd "$PARTIAL" && sha256sum -- db-schemas.dump db-public.dump public-functions.sql \
-  row-counts.txt data.tar >SHA256SUMS)
+  row-counts.txt catalog.txt data.tar >SHA256SUMS)
 
-STAMP="$STAMP" PG_DB="$PG_DB" ALEMBIC_REV="$alembic_rev" RETENTION="$BACKUP_RETENTION_DAYS" \
+SNAPSHOT="$snapshot" STAMP="$STAMP" PG_DB="$PG_DB" ALEMBIC_REV="$alembic_rev" RETENTION="$BACKUP_RETENTION_DAYS" \
   SCHEMAS="${OWNED_SCHEMAS[*]}" TABLES="${PUBLIC_TABLES[*]}" DATA_DIRS="${data_dirs[*]:-}" \
   python3 - "$PARTIAL" <<'PY'
 import json, os, sys
@@ -158,8 +216,13 @@ for line in (d / "row-counts.txt").read_text().splitlines():
     if "|" in line:
         name, n = line.rsplit("|", 1)
         counts[name] = int(n)
+catalog = {}
+for line in (d / "catalog.txt").read_text().splitlines():
+    if "|" in line:
+        k, v = line.split("|", 1)
+        catalog[k] = v
 manifest = {
-    "format": 1,
+    "format": 2,
     "created_at": os.environ["STAMP"],
     "database": os.environ["PG_DB"],
     "alembic_revision": os.environ["ALEMBIC_REV"].strip() or None,
@@ -168,6 +231,8 @@ manifest = {
     "data_dirs": os.environ["DATA_DIRS"].split(),
     "retention_days": int(os.environ["RETENTION"]),
     "row_counts": counts,
+    "snapshot": os.environ["SNAPSHOT"],
+    "catalog": catalog,
     "files": {
         name.strip(): {"sha256": sha, "bytes": (d / name.strip()).stat().st_size}
         for name, sha in sums.items()

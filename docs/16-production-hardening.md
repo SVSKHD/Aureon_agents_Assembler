@@ -76,7 +76,7 @@ Ops scripts (`scripts/ops/ops.env`, copied from `ops.env.example`, git-ignored, 
 | `PG_USER` / `PG_DB` | `postgres` / `spasta` | Role used *inside* the container (local socket, no password) and the live DB. |
 | `DATA_ROOT` / `BACKUP_DIR` | `/mnt/spasta-data` / `$DATA_ROOT/backups/aureon` | `BACKUP_DIR` must be under `DATA_ROOT` (the HDD). |
 | `BACKUP_RETENTION_DAYS` | `14` | Backups older than this are deleted after a successful backup. |
-| `BACKUP_DATA_DIRS` | `images finance-attachments` | `DATA_ROOT` subdirs to archive. Missing ones are skipped. |
+| `BACKUP_DATA_DIRS` | `images finance-attachments profile-images` | `DATA_ROOT` subdirs to archive. Missing ones are skipped. |
 | `BACKUP_PUBLIC_FUNCTIONS` | `astra_uid` | Functions used as defaults by the legacy finance tables. Their definitions are saved so a fresh DB can recreate those tables. |
 | `AUREON_DIR` | the checkout | This compose project, for `docker compose run migrate` and `ps`. |
 
@@ -136,12 +136,21 @@ scripts/ops/healthcheck.sh --wait 300
 | `db-schemas.dump` | `pg_dump -Fc -n core -n audit -n ai -n agents -n trading -n dhan -n mt5` |
 | `db-public.dump` | `pg_dump -Fc -t public.{trades,expenses,secured,astra_documents,portfolio_profiles,aureon_alembic_version}` |
 | `public-functions.sql` | `pg_get_functiondef` of `BACKUP_PUBLIC_FUNCTIONS` (the legacy tables' default functions) |
-| `row-counts.txt` | Exact `count(*)` of every owned table at dump time |
+| `row-counts.txt` | Exact `count(*)` of every owned table, in the dumps' snapshot |
 | `data.tar` | `DATA_ROOT/images` and `DATA_ROOT/finance-attachments` (when present) |
-| `MANIFEST.json` | Stamp, DB, alembic revision, schemas, tables, row counts, file sizes and sha256 |
+| `catalog.txt` | Catalog fingerprint (`catalog_sql` in `lib.sh`) |
+| `MANIFEST.json` | Format 2: stamp, DB, exported snapshot id, alembic revision, schemas, tables, row counts, catalog fingerprint, file sizes and sha256 |
 | `SHA256SUMS` | sha256 of every file above |
 
 The two dumps are separate because `pg_dump` ignores `-n` once any `-t` is given.
+
+**One snapshot.** `backup.sh` first opens a `REPEATABLE READ READ ONLY` session and exports its
+snapshot (`pg_export_snapshot()`). Both dumps run with `--snapshot=<id>`, and the row counts, the
+alembic revision, the public helper functions and the catalog fingerprint are read with
+`SET TRANSACTION SNAPSHOT '<id>'`, so the manifest describes exactly what the dumps contain even
+while the app keeps writing. The backup **fails** (exit 3, no backup folder, status `failed`) if
+the snapshot cannot be exported, a count query fails, the counts do not cover every owned table,
+the revision query fails or returns no single revision, or the catalog fingerprint is incomplete.
 `pg_dump` runs inside the Postgres container (`docker compose exec -T`), so no port is
 published and no password is used or printed. The script writes into `aureon-<stamp>.partial/`
 and renames it only on success. A failed run deletes its own partial folder and nothing else.
@@ -202,18 +211,35 @@ To point the API at a restored copy instead, set `DATABASE_URL`'s database name 
 ## Restore drill
 
 `scripts/ops/restore-drill.sh [backup]` runs weekly (Sunday 04:23 IST) from
-`aureon-restore-drill.timer`. It:
+`aureon-restore-drill.timer`. Since Phase 5 the default is `DRILL_MODE=isolated`
+(`scripts/ops/restore-drill-isolated.sh`), which never connects to the production Postgres server:
 
-1. restores the backup into `spasta_drill_<ts>`. If that name already exists, it stops without
-   touching it;
-2. runs `alembic current` against it inside the migrate image
-   (`python -m app.workers.migrate --current-for <db>`, so the DSN never leaves the container);
-3. compares exact row counts with the manifest;
-4. writes `$BACKUP_DIR/drills/drill-<ts>.json` and prints it;
-5. drops **only** the scratch database it created, on success or failure.
+1. starts a throwaway container `aureon-drill-<ts>` from the production Postgres image
+   (`DRILL_PG_IMAGE` to override) with `--network none`, `DRILL_MEMORY` (2g) and `DRILL_CPUS` (1),
+   the backup mounted read-only, and reads from the backup disk capped at `DRILL_READ_MBPS`
+   (40 MB/s, `--device-read-bps` on the whole disk; `DRILL_READ_DEVICE` to override). Its data
+   lives in an anonymous volume on the Docker root, removed with the container. If the disk under
+   the backup cannot be found the drill refuses rather than read uncapped;
+2. verifies `SHA256SUMS` inside the container (throttled like the restore);
+3. creates the roles the manifest's catalog names (NOLOGIN), the recorded extensions and the
+   public helper functions, then `pg_restore`s **with owners and privileges**. Any restore error
+   fails the drill;
+4. compares with the manifest: the alembic revision (and that this checkout has that revision),
+   the exact row count of every table (missing and extra tables fail), and the catalog
+   fingerprint: constraints, indexes, triggers, functions, policies and RLS flags, owners,
+   privileges (tables, columns, schemas, functions, default privileges) and the roles they name;
+5. writes `$BACKUP_DIR/drills/drill-<ts>.json`, prints it, and removes **only** the container it
+   started, on success or failure.
 
-It exits 0 only when the revision matches and every count matches. A failed drill shows as a
-failed unit: `systemctl --failed`, `journalctl -u aureon-restore-drill`.
+Backups written before the snapshot change (manifest `format` 1) have no catalog: the drill
+restores them without owners and privileges and reports `catalog_checked: false`.
+
+`DRILL_MODE=server` keeps the old drill: restore into `spasta_drill_<ts>` on the production server
+(`restore.sh`, no owners or privileges), `alembic current` via the migrate image, row counts, and
+drop **only** that scratch database.
+
+It exits 0 only when every check passes. A failed drill shows as a failed unit:
+`systemctl --failed`, `journalctl -u aureon-restore-drill`.
 
 ## Reboot order
 
