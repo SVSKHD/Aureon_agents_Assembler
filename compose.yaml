@@ -199,6 +199,34 @@ services:
     profiles: [music]
     restart: unless-stopped
 
+  # Spasta Studio worker (docs/54-studio.md): leased jobs from studio.jobs. Opt-in:
+  # `docker compose --profile studio up -d`. Same image as the music worker (FFmpeg).
+  studio-worker:
+    build:
+      context: .
+      target: music
+    image: aureon-music:${IMAGE_TAG:-dev}
+    container_name: aureon-studio
+    env_file: .env
+    environment:
+      ENV: ${ENV:-prod}
+    command: ["python", "-m", "app.workers.studio"]
+    volumes: [*data-root]
+    networks: [aureon, private-ai]
+    # NO ports. Half the host's cores at most, and the lowest weight: Postgres, the API and the
+    # other render queues go first when the CPU is busy.
+    cpus: "2.0"
+    cpu_shares: 256
+    mem_limit: 2g
+    pids_limit: 256
+    <<: *hardened
+    tmpfs: ["/tmp:size=256m"]
+    healthcheck: *worker-health
+    stop_grace_period: 60s   # a job still running then is taken over when its lease expires
+    depends_on: *after-api
+    profiles: [studio]
+    restart: unless-stopped
+
   # Scheduler worker (Phase 5): cron jobs from agents.scheduled_jobs, retries + backoff.
   scheduler:
     image: aureon-agentic:${IMAGE_TAG:-dev}

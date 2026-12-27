@@ -1,0 +1,333 @@
+"""Spasta Studio tables, schema `studio` (docs/54-studio.md, migration 0059).
+
+- brands           MotionDozze, SVSKHD, SevenHills Tirupati. Aquakart belongs to Aqua CRM and
+                   is refused by a CHECK constraint.
+- brand_grants     what each person may do for each brand. No grant = the brand does not exist
+                   for that person, administrators included.
+- social_accounts  a connected publishing destination of one brand (credentials encrypted).
+- projects, assets, revisions   an imported or native project; revisions are immutable.
+- approvals        binds one person's approval to exact media, text and destinations.
+- jobs             leased background work (app/studio/jobs.py), claimed with SKIP LOCKED.
+
+Every child table repeats `brand_id` in its foreign key, so a row can never point at another
+brand's project, revision, approval or account.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+S = "studio"
+IDENT_RE = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$"
+SHA_RE = r"^[0-9a-f]{64}$"
+CAPABILITIES = ("view", "edit", "approve", "publish", "connect")
+ASSET_ROLES = (
+    "original_video", "cover", "caption", "scene", "image", "narration", "music",
+    "sound_effect", "model", "source", "export", "proxy", "other",
+)  # fmt: skip
+ASSET_ORIGINS = ("import", "upload", "generated", "render")
+PLATFORMS = ("instagram", "youtube", "threads")
+JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+def _user_fk() -> ForeignKey:
+    return ForeignKey("core.users.id", ondelete="SET NULL")
+
+
+def _now() -> Any:
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StudioBrand(Base):
+    __tablename__ = "brands"
+    __table_args__ = (
+        CheckConstraint("id ~ '^[a-z][a-z0-9]{1,39}$' AND id NOT LIKE 'aqua%'", name="id"),
+        {"schema": S},
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioBrandGrant(Base):
+    __tablename__ = "brand_grants"
+    __table_args__ = (
+        CheckConstraint(
+            "capabilities <@ ARRAY['view','edit','approve','publish','connect']::varchar[] "
+            "AND 'view' = ANY(capabilities)",
+            name="capabilities",
+        ),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
+    )
+    capabilities: Mapped[list[str]] = mapped_column(ARRAY(String(16)))
+    granted_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioSocialAccount(Base):
+    __tablename__ = "social_accounts"
+    __table_args__ = (
+        CheckConstraint(_in("platform", PLATFORMS), name="platform"),
+        CheckConstraint(
+            "status IN ('connected','needs_reconnect','disconnected')", name="status"
+        ),
+        # Credentials exist only while the account can be used.
+        CheckConstraint(
+            "status <> 'disconnected' OR credentials_encrypted IS NULL", name="credentials"
+        ),
+        UniqueConstraint("brand_id", "id", name="uq_social_accounts_brand_id_id"),
+        # One external account belongs to one brand: its token can never serve another.
+        Index(
+            "uq_social_accounts_external", "platform", "external_id", unique=True,
+            postgresql_where=text("status <> 'disconnected'"),
+        ),
+        {"schema": S},
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(ForeignKey("studio.brands.id", ondelete="RESTRICT"))
+    platform: Mapped[str] = mapped_column(String(16))
+    # Instagram: the professional account ID (what publishing uses), not the app-scoped one.
+    external_id: Mapped[str] = mapped_column(String(128))
+    username: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(20), server_default=text("'connected'"))
+    credentials_encrypted: Mapped[str | None] = mapped_column(Text)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(String(80)), server_default=text("'{}'"))
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    connected_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    connected_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class StudioProject(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint(f"id ~ '{IDENT_RE}'", name="id"),
+        CheckConstraint("state IN ('active','archived')", name="state"),
+        CheckConstraint("current_revision >= 1", name="revision"),
+        UniqueConstraint("brand_id", "folder", name="uq_projects_brand_id_folder"),
+        Index("ix_projects_brand_updated", "brand_id", "updated_at"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="RESTRICT"), primary_key=True
+    )
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # The imported folder name under projects/<brand>/; null for a project created here.
+    folder: Mapped[str | None] = mapped_column(String(100))
+    import_hash: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(16), server_default=text("'active'"))
+    current_revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+def _project_fk(name: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["brand_id", "project_id"],
+        ["studio.projects.brand_id", "studio.projects.id"],
+        name=name,
+        ondelete="RESTRICT",
+    )
+
+
+class StudioAsset(Base):
+    """A registered file. Never overwritten: a replacement is a new asset with its own id."""
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        _project_fk("fk_assets_project"),
+        CheckConstraint(f"id ~ '{IDENT_RE}'", name="id"),
+        CheckConstraint(_in("role", ASSET_ROLES), name="role"),
+        CheckConstraint(_in("origin", ASSET_ORIGINS), name="origin"),
+        CheckConstraint(f"sha256 ~ '{SHA_RE}'", name="sha256"),
+        CheckConstraint("bytes > 0", name="bytes"),
+        Index("ix_assets_sha256", "brand_id", "sha256"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # Relative to the Studio directory on the HDD.
+    path: Mapped[str] = mapped_column(String(700))
+    role: Mapped[str] = mapped_column(String(20))
+    origin: Mapped[str] = mapped_column(String(16), server_default=text("'import'"))
+    media_type: Mapped[str] = mapped_column(String(80))
+    sha256: Mapped[str] = mapped_column(String(64))
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    # The file these bytes were hashed from. Serving compares this instead of re-hashing.
+    mtime_ns: Mapped[int] = mapped_column(BigInteger)
+    inode: Mapped[int] = mapped_column(BigInteger)
+    license: Mapped[str] = mapped_column(String(500), server_default=text("''"))
+    attribution: Mapped[str] = mapped_column(String(500), server_default=text("''"))
+    # Exports only: the visual hash of the revision they were rendered from.
+    visual_hash: Mapped[str | None] = mapped_column(String(64))
+    # Probe result, generation parameters, scene id…
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Set when retention removed the bytes; the row stays as the record of what was published.
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioRevision(Base):
+    __tablename__ = "revisions"
+    __table_args__ = (
+        _project_fk("fk_revisions_project"),
+        CheckConstraint("number >= 1", name="number"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    caption: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    video_asset_id: Mapped[str | None] = mapped_column(String(120))
+    cover_asset_id: Mapped[str | None] = mapped_column(String(120))
+    # The native timeline, or null for a flattened video.
+    timeline: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    timeline_validation: Mapped[str] = mapped_column(String(32))
+    # Frame ranges kept from a flattened source ({fps, segments, sourceSha256}).
+    frame_edit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # True when the picture or sound differs from the original video.
+    render_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # {asset id: sha256} of everything this revision uses.
+    asset_hashes: Mapped[dict[str, str]] = mapped_column(JSONB)
+    # What a render depends on. Editing only text for the post keeps it, so nothing re-renders.
+    visual_hash: Mapped[str] = mapped_column(String(64))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    note: Mapped[str] = mapped_column(String(300), server_default=text("''"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioApproval(Base):
+    __tablename__ = "approvals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["brand_id", "project_id", "revision"],
+            ["studio.revisions.brand_id", "studio.revisions.project_id", "studio.revisions.number"],
+            name="fk_approvals_revision",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("status IN ('active','invalidated','withdrawn')", name="status"),
+        CheckConstraint("(status = 'active') = (ended_at IS NULL)", name="ended"),
+        UniqueConstraint("brand_id", "id", name="uq_approvals_brand_id_id"),
+        Index(
+            "uq_approvals_active", "brand_id", "project_id", unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        {"schema": S},
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[str] = mapped_column(String(120))
+    revision: Mapped[int] = mapped_column(Integer)
+    # Exactly what was approved: media hashes, title, caption and every destination's text.
+    artifact: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    artifact_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'active'"))
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    approved_at: Mapped[datetime] = _now()
+    ended_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_reason: Mapped[str | None] = mapped_column(String(64))
+
+
+class StudioJob(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(_in("status", JOB_STATUSES), name="status"),
+        CheckConstraint("on_lease_loss IN ('retry','review')", name="lease_loss"),
+        CheckConstraint("progress BETWEEN 0 AND 100", name="progress"),
+        # A running job always has a lease, and only a running job has one.
+        CheckConstraint(
+            "(status = 'running') = (lease_token IS NOT NULL AND locked_until IS NOT NULL)",
+            name="lease",
+        ),
+        UniqueConstraint("brand_id", "kind", "idempotency_key", name="uq_jobs_idempotency"),
+        Index(
+            "ix_jobs_due", "kind", "run_after", postgresql_where=text("status = 'queued'")
+        ),
+        Index("ix_jobs_running", "kind", postgresql_where=text("status = 'running'")),
+        Index("ix_jobs_brand_created", "brand_id", "created_at"),
+        {"schema": S},
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(ForeignKey("studio.brands.id", ondelete="RESTRICT"))
+    project_id: Mapped[str | None] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(32))
+    idempotency_key: Mapped[str] = mapped_column(String(160))
+    # The same key with another request is a 409, never someone else's result.
+    request_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'queued'"))
+    priority: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    run_after: Mapped[datetime] = _now()
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    max_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("3"))
+    # What an expired lease means: run again, or a person must look (paid or external work).
+    on_lease_loss: Mapped[str] = mapped_column(String(8), server_default=text("'retry'"))
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    progress: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    lease_owner: Mapped[str | None] = mapped_column(String(80))
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

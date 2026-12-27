@@ -7,21 +7,24 @@ in the integrity closure of a released built-in plugin, so changing it would sto
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class StudioSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # The B8 reference preview: ENV=dev/test only, never in production (app/studio/preview.py).
-    STUDIO_DEV_PREVIEW_ENABLED: bool = False
-    # Its private directory. No default: it must be chosen, and a disk that carries the
-    # production marker (DATA_ROOT_MARKER) is refused.
-    STUDIO_PREVIEW_ROOT: Path | None = None
+    # Media on the HDD, relative to DATA_ROOT (never absolute, never outside it).
+    STUDIO_DIR: str = Field(
+        default="ai-storage/spasta-studio", pattern=r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$"
+    )
+    # No import, render or generated file is written below this much free space.
+    STUDIO_MIN_FREE_GB: float = Field(default=50.0, ge=0)
+    # One imported project folder, all registered files together.
+    STUDIO_IMPORT_MAX_GB: float = Field(default=10.0, gt=0, le=200)
 
 
 _override: StudioSettings | None = None

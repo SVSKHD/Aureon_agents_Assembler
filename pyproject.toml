@@ -37,10 +37,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-studio-preview = [
-    "Pillow>=10,<15",
-    "mcp>=1.12,<2",
-]
 dev = [
     # Studio reference regression suite; no production requirement or worker.
     "Pillow>=10,<15",

@@ -23,6 +23,7 @@ WORKERS = {
     "imaging-worker",
     "github-webhook-worker",
     "music-worker",
+    "studio-worker",
     "orchestrator-worker",
 }
 
@@ -46,6 +47,7 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["research-worker"] == ("research",)
     assert profiles["github-webhook-worker"] == ("github",)
     assert profiles["music-worker"] == ("music",)
+    assert profiles["studio-worker"] == ("studio",)
     assert profiles["orchestrator-worker"] == ("orchestrator",)
     assert profiles["sandbox-launcher"] == ("sandbox",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):

@@ -173,8 +173,10 @@ ADMIN = {
     ("GET", "/api/v1/profile/{handle}/preview"),
     ("POST", "/api/v1/profile/{handle}/images"),
     ("GET", "/api/v1/profile/{handle}/images/{image_id}"),
-    # Spasta Studio (docs/studio-backend-integration.md)
-    ("GET", "/api/v1/studio/integration-status"),
+    # Spasta Studio (docs/54-studio.md)
+    ("GET", "/api/v1/studio/grants"),
+    ("PUT", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
+    ("DELETE", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
     # Storage Manager (docs/52-storage.md)
     ("GET", "/api/v1/storage/overview"),
     ("GET", "/api/v1/storage/items"),
