@@ -84,9 +84,11 @@ def worker(settings: Settings, maker: async_sessionmaker[AsyncSession]) -> Studi
 
 
 async def drain(w: StudioWorker) -> int:
-    """Run every due job of every lane."""
+    """Run every due job, except posts: those need a fake platform."""
     n = 0
     for lane in LANES:
+        if lane.name == "publish":
+            continue
         while await w.run_once(lane):
             n += 1
     return n

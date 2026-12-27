@@ -1,5 +1,5 @@
-"""Migration 0059 (schema `studio`) on a scratch database: downgrade and re-upgrade while empty,
-refusal while a project exists, and a failed downgrade that leaves everything in place."""
+"""Migrations 0059 and 0060 (schema `studio`) on a scratch database: downgrade and re-upgrade
+while empty, refusal while there is data, and a refused downgrade leaves everything in place."""
 
 from __future__ import annotations
 
@@ -67,3 +67,31 @@ async def test_upgrade_downgrade_and_refusal(scratch: str) -> None:
     assert await _sql(scratch, "SELECT id FROM studio.projects") == [("p1",)]
     version = await _sql(scratch, "SELECT version_num FROM public.aureon_alembic_version")
     assert version == [("0059",)]
+
+
+async def test_publishing_tables_roll_back_only_while_empty(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    assert (await step("upgrade", "0060")).returncode == 0
+    r = await step("downgrade", "0059")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert (await step("upgrade", "0060")).returncode == 0
+    for stmt in (
+        "INSERT INTO studio.projects (brand_id, id) VALUES ('svskhd', 'p1')",
+        "INSERT INTO studio.revisions (brand_id, project_id, number, title, timeline_validation, "
+        "asset_hashes, visual_hash, content_hash) VALUES ('svskhd', 'p1', 1, 't', 'flattened', "
+        "'{}', 'v', 'c')",
+        "INSERT INTO studio.approvals (brand_id, project_id, revision, artifact, artifact_hash) "
+        "VALUES ('svskhd', 'p1', 1, '{}', 'h')",
+        "INSERT INTO studio.social_accounts (brand_id, platform, external_id, username) "
+        "VALUES ('svskhd', 'instagram', '1', 'u')",
+        "INSERT INTO studio.publications (brand_id, project_id, approval_id, account_id, platform, "
+        "post_type, title, content_hash, publish_at, expires_at, idempotency_key, request_hash) "
+        "SELECT 'svskhd', 'p1', a.id, s.id, 'instagram', 'reel', 't', 'h', now(), "
+        "now() + interval '1 hour', 'k', 'h' FROM studio.approvals a, studio.social_accounts s",
+    ):
+        await _sql(scratch, stmt)
+    r = await step("downgrade", "0059")
+    assert r.returncode != 0 and "refusing to drop" in r.stderr
+    assert await _sql(scratch, "SELECT count(*) FROM studio.publications") == [(1,)]

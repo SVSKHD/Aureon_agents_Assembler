@@ -8,6 +8,9 @@
 - projects, assets, revisions   an imported or native project; revisions are immutable.
 - approvals        binds one person's approval to exact media, text and destinations.
 - jobs             leased background work (app/studio/jobs.py), claimed with SKIP LOCKED.
+- publications     one approved project going to one account, with its own state machine
+                   (app/studio/publications.py, migration 0060); publication_events is its history.
+- media_grants     short-lived secret URLs a platform fetches approved media from.
 
 Every child table repeats `brand_id` in its foreign key, so a row can never point at another
 brand's project, revision, approval or account.
@@ -26,6 +29,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     SmallInteger,
@@ -51,6 +55,10 @@ ASSET_ROLES = (
 )  # fmt: skip
 ASSET_ORIGINS = ("import", "upload", "generated", "render")
 PLATFORMS = ("instagram", "youtube", "threads")
+PUBLICATION_STATUSES = (
+    "scheduled", "processing", "publishing", "published", "failed", "missed", "needs_review",
+    "cancelled",
+)  # fmt: skip
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
 
 
@@ -331,3 +339,129 @@ class StudioJob(Base):
     updated_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioPublication(Base):
+    """One approved project going to one account.
+
+    scheduled -> processing (repeatable work: containers, uploads; nothing is visible)
+              -> publishing (the one call that makes it visible may have been sent)
+              -> published | needs_review
+    failed, missed and cancelled mean that nothing was posted.
+    """
+
+    __tablename__ = "publications"
+    __table_args__ = (
+        _project_fk("fk_publications_project"),
+        ForeignKeyConstraint(
+            ["brand_id", "approval_id"],
+            ["studio.approvals.brand_id", "studio.approvals.id"],
+            name="fk_publications_approval",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["brand_id", "account_id"],
+            ["studio.social_accounts.brand_id", "studio.social_accounts.id"],
+            name="fk_publications_account",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(_in("status", PUBLICATION_STATUSES), name="status"),
+        CheckConstraint("expires_at > publish_at", name="expiry"),
+        CheckConstraint("status <> 'published' OR published_at IS NOT NULL", name="published"),
+        CheckConstraint("status <> 'publishing' OR publishing_at IS NOT NULL", name="publishing"),
+        UniqueConstraint(
+            "brand_id", "idempotency_key", "account_id", name="uq_publications_idempotency"
+        ),
+        # A project is posted to an account once, whatever two requests do at the same time.
+        Index(
+            "uq_publications_target", "brand_id", "project_id", "account_id", unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+        Index(
+            "uq_publications_post", "account_id", "post_id", unique=True,
+            postgresql_where=text("post_id IS NOT NULL"),
+        ),
+        Index("ix_publications_brand_publish_at", "brand_id", "publish_at"),
+        Index(
+            "ix_publications_open", "expires_at",
+            postgresql_where=text("status IN ('scheduled','processing','publishing')"),
+        ),
+        {"schema": S},
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[str] = mapped_column(String(120))
+    approval_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    platform: Mapped[str] = mapped_column(String(16))
+    post_type: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    # Hash of exactly what goes to this account (media, text, options) in the approval.
+    content_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'scheduled'"))
+    publish_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Never posted after this, however long a worker or a token was unavailable.
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str] = mapped_column(String(160))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studio.jobs.id", ondelete="SET NULL")
+    )
+    # What the platform gave us so far (container ids, upload session, video id).
+    remote: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    publishing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    post_id: Mapped[str | None] = mapped_column(String(128))
+    permalink: Mapped[str | None] = mapped_column(String(500))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class StudioPublicationEvent(Base):
+    __tablename__ = "publication_events"
+    __table_args__ = (
+        Index("ix_publication_events_publication", "publication_id", "id"),
+        {"schema": S},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio.publications.id", ondelete="CASCADE")
+    )
+    event: Mapped[str] = mapped_column(String(40))
+    # Null = the worker.
+    actor: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioMediaGrant(Base):
+    __tablename__ = "media_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["brand_id", "project_id", "asset_id"],
+            ["studio.assets.brand_id", "studio.assets.project_id", "studio.assets.id"],
+            name="fk_media_grants_asset",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(f"token_hash ~ '{SHA_RE}'", name="token_hash"),
+        Index("ix_media_grants_expires", "expires_at"),
+        {"schema": S},
+    )
+
+    # SHA-256 of the secret in the URL; the secret itself is never stored.
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio.publications.id", ondelete="CASCADE")
+    )
+    brand_id: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[str] = mapped_column(String(120))
+    asset_id: Mapped[str] = mapped_column(String(120))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

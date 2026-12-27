@@ -185,6 +185,21 @@ class StudioFiles:
             raise StudioError(409, "asset_changed", f"Asset {asset.id} is not the registered file.")
         return found.identity
 
+    def read_part(self, asset: StudioAsset, offset: int, length: int) -> bytes:
+        """A part of a file that is still the one that was hashed."""
+        require_available(asset)
+        with self.open(asset.path) as fd:
+            if Identity.of(os.fstat(fd)) != Identity(asset.bytes, asset.mtime_ns, asset.inode):
+                raise StudioError(409, "asset_changed", f"Asset {asset.id} changed on disk.")
+            out = bytearray()
+            while len(out) < length and (
+                chunk := os.pread(fd, min(READ_CHUNK, length - len(out)), offset + len(out))
+            ):
+                out += chunk
+        if len(out) != length:
+            raise StudioError(409, "asset_changed", f"Asset {asset.id} is shorter than expected.")
+        return bytes(out)
+
     # --- writing --------------------------------------------------------------------------
 
     def temp_dir(self) -> Path:
@@ -235,6 +250,8 @@ class StudioFiles:
         name = f"{asset.id}{Path(asset.path).suffix}".replace(":", "_")
         headers = {
             "Accept-Ranges": "bytes",
+            # Otherwise nginx spools a large video to its temp files on the SSD.
+            "X-Accel-Buffering": "no",
             "ETag": etag,
             "Cache-Control": "private, max-age=3600",
             "X-Content-Type-Options": "nosniff",

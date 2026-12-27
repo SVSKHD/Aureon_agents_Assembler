@@ -6,7 +6,14 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.studio.documents import FOLDER, IDENT, MAX_CAPTION
 
@@ -188,3 +195,98 @@ class AccountOut(Out):
     token_expires_at: datetime | None
     last_error_code: str | None
     connected_at: datetime
+
+
+class PublishingStatus(BaseModel):
+    enabled: bool
+    platforms: dict[Literal["instagram", "threads", "youtube"], bool]
+    # A post is sent within this time after its slot, or not at all.
+    max_late_minutes: int
+
+
+class ConnectIn(In):
+    platform: Literal["instagram", "threads", "youtube"]
+
+
+class ConnectOut(BaseModel):
+    authorize_url: str
+    expires_in: int
+
+
+class CompleteOut(BaseModel):
+    account: AccountOut
+    reconnected: bool
+
+
+class DisconnectOut(BaseModel):
+    account: AccountOut
+    # Waiting posts that were cancelled with it.
+    cancelled: list[uuid.UUID]
+
+
+class SlotIn(In):
+    account_id: uuid.UUID
+    publish_at: datetime
+
+
+class ScheduleIn(In):
+    approval_id: uuid.UUID
+    slots: list[SlotIn] = Field(min_length=1, max_length=20)
+    idempotency_key: IdempotencyKey
+
+
+class RescheduleIn(In):
+    publish_at: datetime
+
+
+class ResolveIn(In):
+    outcome: Literal["published", "not_posted"]
+    # The post you found; needed for "published" only.
+    post_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
+
+    @model_validator(mode="after")
+    def _post_id(self) -> ResolveIn:
+        if (self.outcome == "published") != (self.post_id is not None):
+            raise ValueError("post_id is needed for 'published' and only for it")
+        return self
+
+
+PublicationStatus = Literal[
+    "scheduled", "processing", "publishing", "published", "failed", "missed", "needs_review",
+    "cancelled",
+]  # fmt: skip
+
+
+class PublicationOut(Out):
+    id: uuid.UUID
+    project_id: str
+    approval_id: uuid.UUID
+    account_id: uuid.UUID
+    platform: Literal["instagram", "threads", "youtube"]
+    post_type: PostType
+    title: str
+    status: PublicationStatus
+    publish_at: datetime
+    expires_at: datetime
+    attempts: int
+    published_at: datetime | None
+    # Null on a published post whose id the platform did not return.
+    post_id: str | None
+    permalink: str | None
+    error_code: str | None
+    error: str | None
+    created_by: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PublicationEventOut(Out):
+    event: str
+    # Null = the worker.
+    actor: uuid.UUID | None
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class PublicationWithEvents(PublicationOut):
+    events: list[PublicationEventOut]

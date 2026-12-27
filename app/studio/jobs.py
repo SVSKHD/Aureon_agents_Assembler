@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import CursorResult, func, or_, select, text, update
@@ -40,6 +40,7 @@ async def submit(
     on_lease_loss: str = "retry",
     priority: int = 0,
     max_open: int | None = None,
+    run_after: datetime | None = None,
 ) -> tuple[StudioJob, bool]:
     """(job, created). The same key and request return the existing job; another request under
     the same key is refused. `max_open` caps the brand's unfinished jobs of this kind."""
@@ -80,6 +81,8 @@ async def submit(
         priority=priority,
         created_by=created_by,
     )
+    if run_after is not None:
+        job.run_after = run_after
     db.add(job)
     await db.flush()
     await db.refresh(job)
@@ -117,7 +120,7 @@ async def recover(db: AsyncSession, kinds: Sequence[str]) -> int:
         ),
     ):
         r = await db.execute(update(StudioJob).where(*expired, *where).values(**clear, **values))
-        n += _rowcount(r)
+        n += rowcount(r)
     return n
 
 
@@ -195,7 +198,7 @@ async def claim(
     return job
 
 
-def _rowcount(r: Any) -> int:
+def rowcount(r: Any) -> int:
     assert isinstance(r, CursorResult)
     return int(r.rowcount or 0)
 
@@ -256,7 +259,7 @@ async def finish(
             updated_at=func.now(),
         )
     )
-    return _rowcount(r) == 1
+    return rowcount(r) == 1
 
 
 async def retry_later(
@@ -283,7 +286,7 @@ async def retry_later(
             updated_at=func.now(),
         )
     )
-    return _rowcount(r) == 1
+    return rowcount(r) == 1
 
 
 async def get(db: AsyncSession, brand: str, job_id: uuid.UUID) -> StudioJob:
@@ -303,6 +306,8 @@ async def cancel(db: AsyncSession, brand: str, job_id: uuid.UUID) -> StudioJob:
     )
     if job is None:
         raise StudioError(404, "job_not_found", "Job not found.")
+    if job.kind == "publish":  # another permission, and a post may already be on its way
+        raise StudioError(409, "not_cancellable", "Cancel the publication, not its job.")
     if job.status == "queued":
         await db.execute(
             update(StudioJob)
