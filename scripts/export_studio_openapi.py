@@ -30,6 +30,7 @@ from app.api.v1 import (
     studio_insights,
     studio_library,
     studio_publishing,
+    studio_qa,
     studio_retention,
 )
 from app.core.config import Settings
@@ -44,6 +45,7 @@ MODULES = (
     studio_editor,
     studio_creative,
     studio_publishing,
+    studio_qa,
     studio_insights,
     studio_library,
     studio_retention,

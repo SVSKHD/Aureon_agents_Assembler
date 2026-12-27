@@ -95,7 +95,7 @@ async def test_a_cut_is_rendered_once_and_a_second_cut_reuses_its_pieces(
         out = await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
         again = await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
         assert out["job"]["id"] == again["job"]["id"]
-        assert await drain(w) == 1
+        assert await drain(w) == 2  # the render and the check of its file
         job = await _job(env, out["job"])
         assert job["status"] == "succeeded", job
         assert tools.calls == ["piece", "piece", "piece", "join"]

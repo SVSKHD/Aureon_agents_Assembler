@@ -47,7 +47,7 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, jobs, projects
+from app.studio import creative_delivery, jobs, projects, qa
 from app.studio.access import BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
@@ -426,6 +426,21 @@ async def list_approvals(project_id: ProjectId, ctx: CanView, db: DbSession) -> 
     )
 
 
+async def _failed_checks(
+    db: DbSession, brand: str, project_id: str, body: StudioApprovalIn
+) -> list[str]:
+    """Checks the video failed. They stop the approval unless the person accepts them."""
+    rev = await projects.get_revision(db, brand, project_id, body.revision)
+    assets = await projects.get_assets(db, brand, project_id)
+    video = assets.get(body.video_asset_id or rev.video_asset_id or "")
+    if video is None or (video.meta or {}).get("qa") is None:
+        return []
+    failed = [c["id"] for c in qa.report(rev, assets, video)[1] if c["status"] == "fail"]
+    if failed and not body.accept_failed_checks:
+        raise StudioError(409, "checks_failed", f"The video failed: {', '.join(failed)}.")
+    return failed
+
+
 @router.post(
     "/brands/{brand}/projects/{project_id}/approvals",
     response_model=StudioApprovalOut,
@@ -444,6 +459,7 @@ async def create_approval(
         video_asset_id=body.video_asset_id,
         destinations=[d.model_dump() for d in body.destinations],
     )
+    failed = await _failed_checks(db, ctx.brand, project_id, body)
     await db.commit()  # no transaction is open while the files are read
     for a in media:
         await anyio.to_thread.run_sync(files.verify, a)
@@ -455,6 +471,7 @@ async def create_approval(
         revision=body.revision,
         approval=str(approval.id),
         artifact_hash=approval.artifact_hash,
+        **({"despite_checks": failed} if failed else {}),
         approvals_ended=[str(a) for a in ended],
     )
     await db.commit()

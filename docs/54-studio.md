@@ -289,6 +289,30 @@ growth, and recommendations that name the numbers behind them. The rules are fix
 posts per group and 1.5 times the median); no model is involved. Last week's report is provisional
 from Monday and final on Friday, because platforms deliver up to three days late.
 
+## Checks before approval
+
+Every new export is decoded once by itself; `POST .../projects/{id}/qa` does it for another video. The
+numbers are stored with the asset. `GET .../revisions/{n}/qa` compares them and the timeline with the
+limits in `app/studio/qa.py`. No AI and no cost.
+
+| Check | How | Worst answer |
+|---|---|---|
+| `readable` | full decode, any damaged frame | fail |
+| `length` | frames of the video and of the timeline | fail |
+| `black`, `sound` | stretches; the whole video black or silent | fail, else warn |
+| `format`, `shape`, `frozen` | FFprobe; H.264, AAC, constant rate, 9:16; still for 3 s | warn |
+| `loudness` | EBU R128: -18 to -10 LUFS, true peak at most -0.5 dB | warn |
+| `captions` | narration without captions, over 20 letters a second, overlaps | warn |
+| `safe_area` | where texts and logos rest, estimated from their size; top 10 %, bottom 20 %, sides 5 % | warn |
+| `logo` | share of the video with a visible logo layer | warn |
+| `rights` | files without a noted licence | warn |
+
+`unknown` means nobody measured it, or it cannot be measured: captions, safe area and logo of a
+flattened video are part of its picture. A `fail` stops the approval (`checks_failed`) unless the
+person sends `accept_failed_checks`, which the audit log keeps. Nothing here judges facts,
+pronunciation, lip sync, spelling, copyright or taste (`for_a_person`), and no result replaces the
+approval by a person.
+
 ## Approvals
 
 An approval stores the exact artifact: SHA-256 of the video, cover and other media, the title and

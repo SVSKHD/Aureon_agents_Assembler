@@ -54,6 +54,7 @@ from app.api.v1 import (
     studio_insights,
     studio_library,
     studio_publishing,
+    studio_qa,
     studio_retention,
     system,
     trading,
@@ -104,6 +105,7 @@ api_router.include_router(storage.router)
 api_router.include_router(studio.router)  # /api/v1/studio (docs/54)
 api_router.include_router(studio_editor.router)  # edits, uploads, render plans and renders
 api_router.include_router(studio_creative.router)  # creative Claude jobs, text suggestions
+api_router.include_router(studio_qa.router)  # checks of a finished video
 api_router.include_router(studio_library.router)  # reusable media and templates
 api_router.include_router(studio_publishing.router)  # accounts, publications, OAuth callback
 api_router.include_router(studio_insights.router)  # calendar, insights, weekly reports

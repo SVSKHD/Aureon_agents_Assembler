@@ -115,6 +115,10 @@ async def db_clean(migrated: str) -> AsyncIterator[str]:
     engine = create_async_engine(migrated)
     async with engine.begin() as conn:
         await conn.execute(text(DB_CLEAN_TRUNCATE))
+        # The brands themselves come from a migration and stay; their settings do not.
+        await conn.execute(
+            text("UPDATE studio.brands SET retention_days = NULL, voice = NULL, enabled = true")
+        )
     await engine.dispose()
     redis = Redis.from_url(TEST_REDIS_URL)
     await redis.flushdb()
