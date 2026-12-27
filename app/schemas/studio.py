@@ -445,9 +445,100 @@ class StudioAssetIn(_FileIn):
 # --- creative work (AI) ----------------------------------------------------------------------
 
 
+class StudioVoice(In):
+    """A narrator, as the voice service names it."""
+
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+    voice_id: str = Field(min_length=1, max_length=120)
+    name: str = Field(default="", max_length=80)
+    language: str = Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+
+    _text = field_validator("voice_id", "name")(_no_nul)
+
+
+class StudioVoiceIn(In):
+    voice: StudioVoice | None
+
+
+class StudioVoiceOut(BaseModel):
+    voice: StudioVoice | None
+
+
+class StudioSegmentIn(In):
+    id: AssetId
+    text: str = Field(min_length=1, max_length=5000)
+    # Left out: the brand's voice.
+    voice: StudioVoice | None = None
+
+    _text = field_validator("text")(_no_nul)
+
+
+class StudioNarrationIn(In):
+    segments: list[StudioSegmentIn] = Field(min_length=1, max_length=100)
+
+
+class StudioSegmentOut(BaseModel):
+    id: str
+    text: str
+    voice: StudioVoice
+    # The sound file that speaks exactly this text with this voice; null = still to be made.
+    asset_id: str | None
+    seconds: float | None
+
+
+class StudioNarrationOut(BaseModel):
+    segments: list[StudioSegmentOut]
+
+
+class StudioSpokenIn(In):
+    """Says that a narration file of the project speaks this segment."""
+
+    asset_id: AssetId
+    segment: StudioSegmentIn
+
+
+class StudioImagesIn(In):
+    prompt: str = Field(min_length=3, max_length=20_000)
+    reason: str = Field(min_length=3, max_length=300)
+    count: int = Field(default=1, ge=1, le=4)
+    size: str = Field(default="1024x1536", pattern=r"^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$")
+    quality: Literal["low", "medium", "high"] = "medium"
+    background: Literal["auto", "opaque", "transparent"] = "auto"
+    role: Literal["image", "cover", "scene"] = "image"
+    # Pictures of the project to work from.
+    asset_ids: list[AssetId] = Field(default_factory=list, max_length=8)
+    model: str | None = Field(default=None, max_length=64)
+    # The same request returns the pictures it made before; true buys a new variation.
+    again: bool = False
+    idempotency_key: IdempotencyKey
+
+    _text = field_validator("prompt", "reason")(_no_nul)
+
+    @field_validator("size")
+    @classmethod
+    def _size(cls, v: str) -> str:
+        w, h = map(int, v.split("x"))
+        if (
+            w % 16 or h % 16 or max(w, h) > 3840 or not 1 / 3 <= w / h <= 3
+            or not 655_360 <= w * h <= 8_294_400
+        ):  # fmt: skip
+            raise ValueError("multiples of 16, at most 3840, ratio 1:3 to 3:1, 0.66 to 8.3 MP")
+        return v
+
+
+class StudioImagesStatus(BaseModel):
+    enabled: bool
+    models: list[str]
+    max_usd_each: Decimal
+    budget_usd: Decimal
+    # All brands together, this month (IST).
+    used_usd: Decimal
+
+
 class StudioCreativeIn(In):
-    # project: a new project. parts: the scenes and sound an export misses. files: anything else.
-    kind: Literal["project", "parts", "files"]
+    # project: a new project. parts: the scenes and sound an export misses. narration: the
+    # segments nobody has spoken yet. files: anything else.
+    kind: Literal["project", "parts", "files", "narration"]
     project_id: AssetId | None = None
     instructions: str = Field(min_length=10, max_length=20_000)
     # Why this needs a model. Kept with the cost.
@@ -455,6 +546,8 @@ class StudioCreativeIn(In):
     asset_ids: list[AssetId] = Field(default_factory=list, max_length=100)
     # For "parts": ids from the render plan; empty = every missing one.
     parts: list[str] = Field(default_factory=list, max_length=200)
+    # For "narration": the whole script; only missing segments are made.
+    segments: list[StudioSegmentIn] = Field(default_factory=list, max_length=100)
     model: str | None = Field(default=None, max_length=64)
     max_turns: int | None = Field(default=None, ge=1)
     max_minutes: int | None = Field(default=None, ge=1)
@@ -463,6 +556,12 @@ class StudioCreativeIn(In):
     idempotency_key: IdempotencyKey
 
     _text = field_validator("instructions", "reason")(_no_nul)
+
+    @model_validator(mode="after")
+    def _segments(self) -> StudioCreativeIn:
+        if (self.kind == "narration") != bool(self.segments):
+            raise ValueError("segments belong to kind narration, and it needs them")
+        return self
 
 
 class StudioCreativeActivity(BaseModel):
@@ -480,13 +579,14 @@ class StudioCreativeRunner(BaseModel):
     state: Literal["offline", "idle", "busy"]
     seen_at: datetime | None
     claude_version: str | None
+    mcp_servers: list[str]
 
 
 class StudioCreativeRunOut(Out):
     id: uuid.UUID
     job_id: uuid.UUID
     project_id: str | None
-    kind: Literal["project", "parts", "files"]
+    kind: Literal["project", "parts", "files", "narration", "image"]
     reason: str
     model: str
     max_turns: int
@@ -527,6 +627,9 @@ class StudioCreativeStatusOut(BaseModel):
     brand_used_usd: Decimal
     # What one new job can get now, within the brand's and the common budget.
     available_usd: Decimal
+    images: StudioImagesStatus
+    # A voice service is connected, so kind "narration" can be started.
+    narration_enabled: bool
 
 
 class StudioTextsIn(In):

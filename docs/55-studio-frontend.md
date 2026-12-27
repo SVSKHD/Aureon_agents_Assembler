@@ -135,12 +135,20 @@ report's `notes`. `measures` and `engagement` are since publication, not for the
 say so. `cost_usd: null` is unknown, not free.
 `POST .../texts` answers suggestions and saves nothing.
 
+**Pictures.** Show them only when `images.enabled` in `GET .../creative`. `POST .../images` answers
+with a job; its result has `assets`. An unchanged request answers with the earlier job: show those
+pictures, and offer "another one" with `again: true` and its price limit (`images.max_usd_each`).
+
+**Narration.** Send the script to `POST .../narration` whenever it changes: `asset_id: null` marks what
+is still to be spoken. After an upload with role `narration`, call `PUT .../narration`. Offer "speak the
+missing ones" (`kind: narration`) only when `narration_enabled`.
+
 **Media.** `GET .../media` says what is archived, whether more can be and why not. Archiving is
 undone with `restore` until `delete_at`.
 
 ## Not there, so do not build a screen for it
 
-- Voice (AI Awaaz) and picture (GPT Image) generation: no provider is connected to the server.
+- Speaking text with AI Awaaz from the server: no login for a server exists. Offer the upload.
 - TikTok, Facebook, LinkedIn.
 - Editing a post after it was published, and deleting it from the platform.
 - Creating brands: a brand is a database row made by a migration.

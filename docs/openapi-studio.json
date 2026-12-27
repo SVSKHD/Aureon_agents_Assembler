@@ -1052,7 +1052,8 @@
       "enum": [
        "project",
        "parts",
-       "files"
+       "files",
+       "narration"
       ],
       "type": "string"
      },
@@ -1122,6 +1123,13 @@
       "maxLength": 300,
       "minLength": 3,
       "type": "string"
+     },
+     "segments": {
+      "items": {
+       "$ref": "#/components/schemas/StudioSegmentIn"
+      },
+      "maxItems": 100,
+      "type": "array"
      }
     },
     "required": [
@@ -1222,7 +1230,9 @@
       "enum": [
        "project",
        "parts",
-       "files"
+       "files",
+       "narration",
+       "image"
       ],
       "type": "string"
      },
@@ -1357,6 +1367,12 @@
        }
       ]
      },
+     "mcp_servers": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "seen_at": {
       "anyOf": [
        {
@@ -1380,7 +1396,8 @@
     "required": [
      "state",
      "seen_at",
-     "claude_version"
+     "claude_version",
+     "mcp_servers"
     ],
     "type": "object"
    },
@@ -1413,6 +1430,9 @@
      "enabled": {
       "type": "boolean"
      },
+     "images": {
+      "$ref": "#/components/schemas/StudioImagesStatus"
+     },
      "max_minutes": {
       "type": "integer"
      },
@@ -1427,6 +1447,9 @@
        "type": "string"
       },
       "type": "array"
+     },
+     "narration_enabled": {
+      "type": "boolean"
      },
      "runner": {
       "$ref": "#/components/schemas/StudioCreativeRunner"
@@ -1445,7 +1468,9 @@
      "max_usd",
      "brand_budget_usd",
      "brand_used_usd",
-     "available_usd"
+     "available_usd",
+     "images",
+     "narration_enabled"
     ],
     "type": "object"
    },
@@ -1849,6 +1874,122 @@
     ],
     "type": "object"
    },
+   "StudioImagesIn": {
+    "additionalProperties": false,
+    "properties": {
+     "again": {
+      "default": false,
+      "type": "boolean"
+     },
+     "asset_ids": {
+      "items": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
+     },
+     "background": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "opaque",
+       "transparent"
+      ],
+      "type": "string"
+     },
+     "count": {
+      "default": 1,
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "idempotency_key": {
+      "pattern": "^[A-Za-z0-9._:-]{8,120}$",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "prompt": {
+      "maxLength": 20000,
+      "minLength": 3,
+      "type": "string"
+     },
+     "quality": {
+      "default": "medium",
+      "enum": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 300,
+      "minLength": 3,
+      "type": "string"
+     },
+     "role": {
+      "default": "image",
+      "enum": [
+       "image",
+       "cover",
+       "scene"
+      ],
+      "type": "string"
+     },
+     "size": {
+      "default": "1024x1536",
+      "pattern": "^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "prompt",
+     "reason",
+     "idempotency_key"
+    ],
+    "type": "object"
+   },
+   "StudioImagesStatus": {
+    "properties": {
+     "budget_usd": {
+      "type": "string"
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "max_usd_each": {
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "used_usd": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "enabled",
+     "models",
+     "max_usd_each",
+     "budget_usd",
+     "used_usd"
+    ],
+    "type": "object"
+   },
    "StudioImportIn": {
     "additionalProperties": false,
     "properties": {
@@ -2134,6 +2275,37 @@
      "deleted_files",
      "archive_at",
      "delete_at"
+    ],
+    "type": "object"
+   },
+   "StudioNarrationIn": {
+    "additionalProperties": false,
+    "properties": {
+     "segments": {
+      "items": {
+       "$ref": "#/components/schemas/StudioSegmentIn"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "segments"
+    ],
+    "type": "object"
+   },
+   "StudioNarrationOut": {
+    "properties": {
+     "segments": {
+      "items": {
+       "$ref": "#/components/schemas/StudioSegmentOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "segments"
     ],
     "type": "object"
    },
@@ -3677,6 +3849,76 @@
     ],
     "type": "object"
    },
+   "StudioSegmentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 5000,
+      "minLength": 1,
+      "type": "string"
+     },
+     "voice": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioVoice"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "text"
+    ],
+    "type": "object"
+   },
+   "StudioSegmentOut": {
+    "properties": {
+     "asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "text": {
+      "type": "string"
+     },
+     "voice": {
+      "$ref": "#/components/schemas/StudioVoice"
+     }
+    },
+    "required": [
+     "id",
+     "text",
+     "voice",
+     "asset_id",
+     "seconds"
+    ],
+    "type": "object"
+   },
    "StudioSlot": {
     "description": "A weekly posting time in IST.",
     "properties": {
@@ -3756,6 +3998,24 @@
     "required": [
      "timezone",
      "slots"
+    ],
+    "type": "object"
+   },
+   "StudioSpokenIn": {
+    "additionalProperties": false,
+    "description": "Says that a narration file of the project speaks this segment.",
+    "properties": {
+     "asset_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "segment": {
+      "$ref": "#/components/schemas/StudioSegmentIn"
+     }
+    },
+    "required": [
+     "asset_id",
+     "segment"
     ],
     "type": "object"
    },
@@ -3930,6 +4190,73 @@
      "offset",
      "bytes",
      "max_piece_bytes"
+    ],
+    "type": "object"
+   },
+   "StudioVoice": {
+    "additionalProperties": false,
+    "description": "A narrator, as the voice service names it.",
+    "properties": {
+     "language": {
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "maxLength": 80,
+      "type": "string"
+     },
+     "provider": {
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+      "type": "string"
+     },
+     "voice_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "provider",
+     "voice_id",
+     "language"
+    ],
+    "type": "object"
+   },
+   "StudioVoiceIn": {
+    "additionalProperties": false,
+    "properties": {
+     "voice": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioVoice"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "voice"
+    ],
+    "type": "object"
+   },
+   "StudioVoiceOut": {
+    "properties": {
+     "voice": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioVoice"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "voice"
     ],
     "type": "object"
    }
@@ -5593,6 +5920,78 @@
     "x-permission": "edit"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/images": {
+   "post": {
+    "description": "The job's result names the new pictures. An unchanged request returns the earlier job.",
+    "operationId": "make_images_api_v1_studio_brands__brand__projects__project_id__images_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioImagesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioCreativeStartedOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Make Images",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/media": {
    "get": {
     "description": "The disk space of a project's videos, and what retention will do with them.",
@@ -5858,6 +6257,148 @@
      "studio"
     ],
     "x-permission": "publish"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/narration": {
+   "post": {
+    "description": "Compares a script with the project's narration files. Changes nothing, costs nothing.",
+    "operationId": "check_narration_api_v1_studio_brands__brand__projects__project_id__narration_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioNarrationIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioNarrationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Check Narration",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "put": {
+    "description": "For uploaded narration, also from a voice service's own page.",
+    "operationId": "set_narration_api_v1_studio_brands__brand__projects__project_id__narration_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioSpokenIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioSegmentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Set Narration",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/parts": {
@@ -7789,6 +8330,110 @@
      "studio"
     ],
     "x-permission": "publish"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/voice": {
+   "get": {
+    "operationId": "get_voice_api_v1_studio_brands__brand__voice_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioVoiceOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Voice",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "put": {
+    "description": "Choose the brand's narrator. Segments spoken with another voice then count as missing.",
+    "operationId": "put_voice_api_v1_studio_brands__brand__voice_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioVoiceIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioVoiceOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Put Voice",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/calendar": {

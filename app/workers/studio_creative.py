@@ -41,14 +41,28 @@ TOOLS = "Read,Write,Edit,Glob,Grep,Bash"
 LOGINS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 
 
-def argv_for(request: dict[str, Any], binary: str, mcp_config: str | None) -> list[str]:
+def mcp_servers(config: str | None) -> list[str]:
+    """The names of the servers in an MCP configuration file."""
+    if not config:
+        return []
+    names = list(json.loads(Path(config).read_text())["mcpServers"])
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]{1,40}", n) for n in names):
+        raise ValueError("MCP server names: letters, digits, - and _")
+    return names
+
+
+def argv_for(
+    request: dict[str, Any], binary: str, mcp_config: str | None, servers: list[str]
+) -> list[str]:
     """Every limit is explicit; no MCP server except those the operator listed."""
     argv = [
         binary, "-p", "--output-format", "stream-json", "--verbose",
         "--model", str(request["model"]),
         "--max-turns", str(int(request["max_turns"])),
         "--max-budget-usd", str(request["max_usd"]),
-        "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk",
+        "--tools", TOOLS,
+        "--allowedTools", ",".join([TOOLS, *(f"mcp__{s}" for s in servers)]),
+        "--permission-mode", "dontAsk",
         "--setting-sources", "user", "--strict-mcp-config", "--no-session-persistence",
     ]  # fmt: skip
     if mcp_config:
@@ -173,6 +187,7 @@ class Runner:
         self.path = env.get("PATH", os.defpath)
         self.login = {k: env[k] for k in LOGINS if env.get(k)}
         self.mcp = env.get("CREATIVE_MCP_CONFIG") or None
+        self.servers = mcp_servers(self.mcp)
         self.stopping = False
         self.version = self._version()
         self._alive = 0.0
@@ -195,7 +210,7 @@ class Runner:
         if now or time.monotonic() - self._alive > ALIVE_S:
             self._alive = time.monotonic()
             with contextlib.suppress(OSError):  # a full disk must not end a job
-                self.spool.alive(self.version, busy)
+                self.spool.alive(self.version, busy, self.servers)
 
     def recover(self) -> None:
         """Jobs that an earlier process of this container left running."""
@@ -236,7 +251,7 @@ class Runner:
         try:
             with (home / "stdout").open("w+b") as out, (home / "stderr").open("w+b") as err:
                 proc = subprocess.Popen(  # noqa: S603
-                    argv_for(request, self.binary, self.mcp), cwd=work, env=env,
+                    argv_for(request, self.binary, self.mcp, self.servers), cwd=work, env=env,
                     stdin=subprocess.PIPE, stdout=out, stderr=err, start_new_session=True,
                     preexec_fn=lambda: _limits(max_bytes),
                 )  # fmt: skip
@@ -291,7 +306,11 @@ def main() -> int:
     if not root.is_dir():
         print(f"the spool folder {root} is not mounted", file=sys.stderr)
         return 1
-    runner = Runner(Spool(root), dict(os.environ))
+    try:
+        runner = Runner(Spool(root), dict(os.environ))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"CREATIVE_MCP_CONFIG is not usable: {type(exc).__name__}", file=sys.stderr)
+        return 1
     if len(runner.login) != 1:
         print(f"set exactly one of {', '.join(LOGINS)} in .env.creative", file=sys.stderr)
         return 1

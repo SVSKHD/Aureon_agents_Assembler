@@ -37,6 +37,10 @@
 - Creative jobs show their progress (turns, tool calls, tokens) and whether the runner lives; a
   spent turn or money limit and a refused login are named as such. `scripts/studio_creative_selftest.py`
   checks the built image with the real Claude Code and no cost. Migration **0064** (1 column).
+- Pictures by OpenAI for a project, off by default (`STUDIO_IMAGE_BUDGET_USD`): bought once per
+  request, reserved in Studio's and Aureon's budgets, never repeated by itself. Narration in segments
+  with a voice per brand: only changed segments are missing; uploads, or a voice service of the
+  creative runner. Tested against stand-ins only. Migration **0065**.
 - The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
   exemptions are gone; everything in use was ported. It stays in the git history.
 - Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the

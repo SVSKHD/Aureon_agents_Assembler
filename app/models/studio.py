@@ -67,7 +67,7 @@ PUBLICATION_STATUSES = (
     "scheduled", "processing", "publishing", "published", "failed", "missed", "needs_review",
     "cancelled",
 )  # fmt: skip
-CREATIVE_KINDS = ("project", "parts", "files")
+CREATIVE_KINDS = ("project", "parts", "files", "narration", "image")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
 
 
@@ -96,6 +96,8 @@ class StudioBrand(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Archive a project's videos this long after its last post; null = only when asked.
     retention_days: Mapped[int | None] = mapped_column(SmallInteger)
+    # The brand's narrator: {provider, voice_id, name, language}. Null = none chosen.
+    voice: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _now()
 
 
@@ -245,6 +247,11 @@ class StudioAsset(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
 
+    @property
+    def available(self) -> bool:
+        """The file is in its place: neither archived nor removed."""
+        return self.quarantined_at is None
+
 
 class StudioRevision(Base):
     __tablename__ = "revisions"
@@ -367,8 +374,9 @@ class StudioJob(Base):
 
 
 class StudioCreativeRun(Base):
-    """One Claude job and its money. `reserved` and `started` runs count with their maximum, and so
-    does an ended one whose cost was not reported; `not_run` costs nothing."""
+    """One paid creative job (Claude, or pictures by OpenAI) and its money. `reserved` and
+    `started` runs count with their maximum, and so does an ended one whose cost was not
+    reported; `not_run` costs nothing."""
 
     __tablename__ = "creative_runs"
     __table_args__ = (

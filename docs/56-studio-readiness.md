@@ -92,7 +92,7 @@ The B8 code was removed because everything it did well was ported. It stays in t
 | Request | Why | What it needs |
 |---|---|---|
 | Rendering an edited native timeline | The compositor's code is not in this repository | Its source, or a decision to build one |
-| GPT and GPT Image | Claude is Aureon's only provider | A provider, a key and a budget: a paid service |
+| GPT Image | Built (docs/54, Pictures), off; never run against OpenAI | The owner's key, price and budget |
 | AI Awaaz from the server | It is connected to a person's Claude account | A server API key and a budget |
 | Synchronising with a "Spasta Calendar" | Aureon has no calendar service | Nothing, if the Studio calendar is enough |
 | Reach over a week as unique people; units of Reels watch time | Meta's pages do not say | Shown as "not stated" |

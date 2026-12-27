@@ -168,6 +168,25 @@ async def test_retention_rolls_back_only_without_archived_files(scratch: str) ->
     assert r.returncode != 0 and "restore them first" in r.stderr
 
 
+async def test_generated_media_roll_back_only_while_unused(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    for args in (("upgrade", "0065"), ("downgrade", "0064"), ("upgrade", "0065")):
+        r = await step(*args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    await _sql(
+        scratch,
+        "WITH j AS (INSERT INTO studio.jobs (brand_id, kind, payload, idempotency_key, "
+        "request_hash) VALUES ('svskhd', 'image', '{}', 'k', repeat('0', 64)) RETURNING id) "
+        "INSERT INTO studio.creative_runs (brand_id, job_id, kind, reason, request, model, "
+        "max_turns, max_seconds, max_cost_usd) SELECT 'svskhd', id, 'image', 'r', '{}', 'm', "
+        "1, 1, 1 FROM j",
+    )
+    r = await step("downgrade", "0064")
+    assert r.returncode != 0 and "refusing" in r.stderr
+
+
 async def test_creative_activity_rolls_back(scratch: str) -> None:
     async def step(*args: str) -> subprocess.CompletedProcess[str]:
         return await asyncio.to_thread(_alembic, scratch, *args)

@@ -31,11 +31,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.budget import PgUsageStore, month_start
 from app.integrations.claude_cli import CLI_BUDGET, CLIResult, cli_usage, settlement_of
-from app.models.studio import StudioAsset, StudioCreativeRun, StudioJob, StudioRevision
+from app.models.studio import StudioAsset, StudioBrand, StudioCreativeRun, StudioJob, StudioRevision
 from app.plugins.context import AiNecessity, AiPurpose, ai_purpose
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, edits, importer, jobs, projects, renders
+from app.studio import creative_delivery, edits, importer, jobs, narration, projects, renders
 from app.studio.documents import Strict, asset_refs, hash_obj, parse_json
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles, write_new
@@ -61,6 +61,8 @@ class MadeFile(Strict):
     role: str = Field(max_length=20)
     # The id of a render part this file is, e.g. "scene:intro" or "sound".
     part: str | None = Field(default=None, max_length=140)
+    # The id of the narration segment this file speaks.
+    segment: str | None = Field(default=None, max_length=120)
     license: str = Field(default="", max_length=500)
     attribution: str = Field(default="", max_length=500)
 
@@ -71,6 +73,17 @@ _FILES = TypeAdapter(list[MadeFile])
 # --- asking ----------------------------------------------------------------------------------
 
 
+# A run's cost: real where it is known, otherwise what it may have been.
+COST = case(
+    (StudioCreativeRun.state == "ended",
+     func.coalesce(StudioCreativeRun.cost_usd, StudioCreativeRun.max_cost_usd)),
+    # Ended before it began.
+    ((StudioCreativeRun.state == "reserved")
+     & StudioJob.status.in_(("cancelled", "failed")), Decimal(0)),
+    else_=StudioCreativeRun.max_cost_usd,
+)  # fmt: skip
+
+
 @dataclass(frozen=True, slots=True)
 class Used:
     brand: Decimal
@@ -79,25 +92,34 @@ class Used:
 
 async def used(db: AsyncSession, brand: str) -> Used:
     """This month's creative cost: real where it is known, otherwise what it may have been."""
-    cost = case(
-        (StudioCreativeRun.state == "ended",
-         func.coalesce(StudioCreativeRun.cost_usd, StudioCreativeRun.max_cost_usd)),
-        # Ended before it began.
-        ((StudioCreativeRun.state == "reserved")
-         & StudioJob.status.in_(("cancelled", "failed")), Decimal(0)),
-        else_=StudioCreativeRun.max_cost_usd,
-    )  # fmt: skip
     row = (
         await db.execute(
             select(
-                func.coalesce(func.sum(cost).filter(StudioCreativeRun.brand_id == brand), 0),
-                func.coalesce(func.sum(cost), 0),
+                func.coalesce(func.sum(COST).filter(StudioCreativeRun.brand_id == brand), 0),
+                func.coalesce(func.sum(COST), 0),
             )
             .join(StudioJob, StudioJob.id == StudioCreativeRun.job_id)
             .where(StudioCreativeRun.created_at >= month_start())
         )
     ).one()
     return Used(Decimal(row[0]), Decimal(row[1]))
+
+
+async def require_budget(
+    db: AsyncSession, studio: StudioSettings, brand: str, most: Decimal
+) -> None:
+    """`most` fits this month's creative budgets. The caller holds the lock."""
+    now = await used(db, brand)
+    for name, spent, limit in (
+        ("this brand's", now.brand, studio.STUDIO_CREATIVE_BRAND_BUDGET_USD),
+        ("the", now.total, studio.STUDIO_CREATIVE_TOTAL_BUDGET_USD),
+    ):
+        if spent + most > limit:
+            raise StudioError(
+                409, "budget_exceeded",
+                f"${most} does not fit {name} creative budget: ${spent:.2f} of ${limit:.2f} is "
+                "used or reserved this month.",
+            )  # fmt: skip
 
 
 def missing_parts(
@@ -146,6 +168,11 @@ async def request(
             raise StudioError(422, "invalid_request", "Name the project the files are for.")
         p = await projects.get_project(db, brand, pid, active=True)
         asked["revision"] = p.current_revision
+        if kind == "narration" and not voice_ready(files, studio):
+            raise StudioError(
+                409, "narration_unavailable",
+                "No voice service is connected to the creative runner. Upload the narration.",
+            )  # fmt: skip
     # One key, one job, one reservation. The month is locked so two requests cannot share money.
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('studio.creative'))"))
     job, created = await jobs.submit(
@@ -153,7 +180,8 @@ async def request(
         payload={"kind": kind, "model": model, "max_turns": turns, "max_minutes": minutes,
                  "max_usd": str(most), "reason": body["reason"],
                  "instructions": asked["instructions"], "asset_ids": asked["asset_ids"],
-                 "parts": sorted(set(body["parts"]))},
+                 "parts": sorted(set(body["parts"])),
+                 **({"segments": body["segments"]} if kind == "narration" else {})},
         idempotency_key=body["idempotency_key"], created_by=actor, max_open=MAX_OPEN,
         max_attempts=ATTEMPTS,
     )  # fmt: skip
@@ -174,19 +202,16 @@ async def request(
             if not wanted:
                 raise StudioError(409, "nothing_to_make", "Every part exists already.")
             asked["parts"] = {w: missing[w] for w in wanted}
+        if kind == "narration":
+            b = await db.get(StudioBrand, brand)
+            assert b is not None  # the caller's access was checked
+            rows = narration.plan(body["segments"], b.voice, assets.values())
+            asked["segments"] = [narration.note_of(s) for s in rows if s["asset_id"] is None]
+            if not asked["segments"]:
+                raise StudioError(409, "nothing_to_make", "Every segment is spoken already.")
     elif asked["asset_ids"]:
         raise StudioError(422, "invalid_request", "A new project has no assets yet.")
-    now = await used(db, brand)
-    for name, spent, limit in (
-        ("this brand's", now.brand, studio.STUDIO_CREATIVE_BRAND_BUDGET_USD),
-        ("the", now.total, studio.STUDIO_CREATIVE_TOTAL_BUDGET_USD),
-    ):
-        if spent + most > limit:
-            raise StudioError(
-                409, "budget_exceeded",
-                f"${most} does not fit {name} creative budget: ${spent:.2f} of ${limit:.2f} is "
-                "used or reserved this month.",
-            )  # fmt: skip
+    await require_budget(db, studio, brand, most)
     run = StudioCreativeRun(
         brand_id=brand, project_id=pid, job_id=job.id, kind=kind, reason=body["reason"],
         request=asked, model=model, max_turns=turns, max_seconds=minutes * 60,
@@ -238,6 +263,14 @@ PARTS = """Make only the parts listed in context.json under "parts", one file ea
 to the part's id. A picture part (role scene) is a video of exactly the given width, height,
 frames per second and number of frames, with a transition drawn inside the scenes it touches. The
 part "sound" (role narration) is one finished mix as long as the whole video.
+"""
+
+
+NARRATION = """Make one audio file for each entry of "segments" in context.json, with the voice
+service whose MCP tools you have, and set "segment" to the entry's id, role narration. Speak the
+text exactly as it is written, with the given voice and language. Call the service once per
+segment: every call costs money, also a repeated one. Never use another voice or a speech program
+of this computer; leave a segment out when the service refuses it, and say so.
 """
 
 
@@ -319,6 +352,9 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
             more, needed = _parts_context(rev, row.request["parts"])
             context |= more
             wanted |= needed
+        elif row.kind == "narration":
+            task += NARRATION
+            context["segments"] = row.request["segments"]
         elif rev.timeline is not None:
             context["timeline"] = edits.outline(rev.timeline)
         inputs = [assets[a] for a in sorted(wanted) if a in assets]
@@ -352,7 +388,7 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
 # --- running ---------------------------------------------------------------------------------
 
 
-async def _set(run: JobRun, row: StudioCreativeRun, was: str, **values: Any) -> bool:
+async def mark(run: JobRun, row: StudioCreativeRun, was: str, **values: Any) -> bool:
     async with run.maker() as db, db.begin():
         r = await db.execute(
             update(StudioCreativeRun)
@@ -379,7 +415,7 @@ def activity_of(raw: Any) -> dict[str, Any] | None:
 
 async def _note_activity(run: JobRun, row: StudioCreativeRun, activity: dict[str, Any]) -> None:
     if activity != row.activity:
-        await _set(run, row, "started", activity=activity)
+        await mark(run, row, "started", activity=activity)
         row.activity = activity
 
 
@@ -405,7 +441,7 @@ async def _settle(
     cost = u.cost_usd
     if cost is None and reason == "login_refused" and not (seen or {}).get("turns"):
         cost = Decimal(0)  # nothing was answered, so nothing was used
-    first = await _set(
+    first = await mark(
         run, row, "started", state="ended", outcome=outcome, ended_at=func.now(),
         cost_usd=cost, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
         cache_read_tokens=u.cache_read_tokens, cache_write_tokens=u.cache_write_tokens,
@@ -423,7 +459,7 @@ async def _settle(
 
 
 async def _not_run(run: JobRun, row: StudioCreativeRun, why: str) -> None:
-    await _set(
+    await mark(
         run, row, "started", state="ended", outcome="not_run", cost_usd=Decimal(0),
         error=why, ended_at=func.now(),
     )  # fmt: skip
@@ -529,7 +565,7 @@ async def run_creative(run: JobRun) -> Outcome:
         await _make_room(run, spool, rid)
         await _prepare(run, spool, row)
         run.check()
-        if not await _set(run, row, "reserved", state="started", started_at=func.now()):
+        if not await mark(run, row, "reserved", state="started", started_at=func.now()):
             raise RetryLater("run_changed", "The run changed meanwhile.", 5)
     if row.state != "ended":
         # A crash between "started" and here left the folder prepared: the runner never saw it.
@@ -586,6 +622,8 @@ async def _import_files(run: JobRun, spool: Spool, row: StudioCreativeRun) -> Ou
     async with run.maker() as db:
         known = {a.sha256: a.id for a in (await projects.get_assets(db, brand, pid)).values()}
     parts: dict[str, str] = row.request.get("parts", {})
+    segments = {s["id"]: s for s in row.request.get("segments", [])}
+    spoken: set[str] = set()
     new: list[StudioAsset] = []
     refused: list[dict[str, str]] = []
     use: dict[str, str] = {}
@@ -596,11 +634,17 @@ async def _import_files(run: JobRun, spool: Spool, row: StudioCreativeRun) -> Ou
         try:
             if m.part is not None and m.part not in parts:
                 raise StudioError(422, "part_not_asked", "This part was not asked for.")
+            if (m.segment is not None or segments) and (
+                m.segment not in segments or m.segment in spoken or m.role != "narration"
+            ):
+                raise StudioError(422, "segment_not_asked", "This segment was not asked for.")
             kind = check_file(m.path, m.role)
             src = f"{base}/{m.path}"
             found = await asyncio.to_thread(run.files.hash, src)
             if found.identity.size == 0:
                 raise StudioError(422, "empty_asset", "The file is empty.")
+            if found.sha256 in known and m.segment is not None:
+                raise StudioError(422, "duplicate_asset", "This sound exists already.")
             if found.sha256 in known:  # it handed an existing file back
                 taken.append(known[found.sha256])
             else:
@@ -616,12 +660,17 @@ async def _import_files(run: JobRun, spool: Spool, row: StudioCreativeRun) -> Ou
                         origin="generated", media_type=kind, sha256=kept.sha256,
                         bytes=kept.identity.size, mtime_ns=kept.identity.mtime_ns,
                         inode=kept.identity.inode, license=m.license, attribution=m.attribution,
-                        meta={"creativeRun": str(row.id), **({"media": facts} if facts else {})},
+                        meta={
+                            "creativeRun": str(row.id), **({"media": facts} if facts else {}),
+                            **({"narration": segments[m.segment]} if m.segment else {}),
+                        },
                         created_by=run.job.created_by,
                     )
                 )  # fmt: skip
                 known[kept.sha256] = aid
                 taken.append(aid)
+            if m.segment is not None:
+                spoken.add(m.segment)
             if m.part is not None:
                 use[m.part] = known[found.sha256]
         except StudioError as exc:
@@ -650,6 +699,7 @@ async def _import_files(run: JobRun, spool: Spool, row: StudioCreativeRun) -> Ou
         return {
             "assets": taken, "parts": sorted(use), "refused": refused,
             "parts_missing": sorted(set(parts) - set(use)),
+            **({"segments_missing": sorted(set(segments) - spoken)} if segments else {}),
         }  # fmt: skip
 
     return Outcome({}, apply)
@@ -666,16 +716,23 @@ def _copy(files: StudioFiles, src: str, path: str) -> None:
     os.replace(temp, target)
 
 
+def voice_ready(files: StudioFiles, studio: StudioSettings) -> bool:
+    """The runner has the voice service. It only ever refuses a job; the runner decides."""
+    name = studio.STUDIO_NARRATION_MCP
+    return bool(name) and name in runner_status(files)["mcp_servers"]
+
+
 def runner_status(files: StudioFiles) -> dict[str, Any]:
     raw = Spool(files.root / "creative").runner() or {}
     at, version = raw.get("at"), raw.get("version")
     if not isinstance(at, int | float) or not 0 < at < 1e11:
-        return {"state": "offline", "seen_at": None, "claude_version": None}
-    late = time.time() - at > SILENT_S
+        return {"state": "offline", "seen_at": None, "claude_version": None, "mcp_servers": []}
+    late, mcp = time.time() - at > SILENT_S, raw.get("mcp")
     return {
         "state": "offline" if late else "busy" if raw.get("busy") is True else "idle",
         "seen_at": datetime.fromtimestamp(at, UTC),
         "claude_version": version[:32] if isinstance(version, str) else None,
+        "mcp_servers": [str(m)[:40] for m in mcp[:20]] if isinstance(mcp, list) else [],
     }
 
 

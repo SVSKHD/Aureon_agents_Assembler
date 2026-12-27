@@ -131,6 +131,7 @@ def test_the_runner_shows_that_it_lives(tmp_path: Path) -> None:
     assert spool.runner() is None
     r.alive()
     st = spool.runner()
+    assert st is not None and st["mcp"] == []
     assert st is not None and (st["version"], st["busy"]) == ("2.1.355", False)
     (spool.root / "runner.json").unlink()
     (spool.root / "runner.json").symlink_to("/etc/hostname")

@@ -136,7 +136,8 @@ job as `login_refused`, at no cost.
 databases, networks or media: only `<STUDIO_DIR>/creative` and one Claude login. Each job gets a new
 home directory and copies of its input files. One job runs at a time and the previous job's folder
 is removed first, so no job sees another brand's files. MCP servers are off unless
-`CREATIVE_MCP_CONFIG` in `.env.creative` names a configuration file inside the container.
+`CREATIVE_MCP_CONFIG` in `.env.creative` names a configuration file inside the container; a job may
+then use every tool of the servers in it.
 
 What isolation does not cover: a job can reach the internet and read its own Claude login. Use a
 login for this container alone, which can be revoked by itself.
@@ -162,8 +163,44 @@ docker run --rm --network none --memory 3g --read-only --tmpfs /tmp:size=1g,exec
   <image> /app/scripts/studio_creative_selftest.py
 ```
 
-There is no voice or picture provider. AI Awaaz is connected to a person's Claude account, not to
-this server. Narration and pictures come from uploads or from what a creative job can make itself.
+### Pictures
+
+`POST .../projects/{id}/images` makes 1 to 4 pictures with OpenAI from a prompt and, if wanted,
+pictures of the project (`asset_ids`). They become ordinary assets of the project. The same request
+again returns the pictures it made before; `again: true` buys a variation.
+
+OpenAI has no cost limit per request, so the owner states the most one picture can cost
+(`STUDIO_IMAGE_MAX_USD_EACH`). That is reserved per picture in the picture budget, in the creative
+budgets and in Aureon's monthly AI budget. The real cost comes from the reported tokens and
+`AI_MODEL_PRICES`. The request is sent once. When no answer comes, the job is `needs_review` and the
+money stays reserved.
+
+To switch it on: store the OpenAI key in Aureon's settings, set the price, the two limits and the
+creative budgets. OpenAI's price list of 27 December 2026 says 8 USD per million picture input tokens
+and 30 USD per million output tokens; text input is cheaper and is counted at 8 too. Check it first:
+
+```
+AI_MODEL_PRICES={"openai:gpt-image-2.6-flare":{"input":8,"output":30}}
+```
+
+Not known: whether OpenAI bills a picture its safety check stopped. Such a run has no known cost and
+counts with its maximum.
+
+### Narration
+
+A script is a list of segments: an id, a text and a voice (by default the brand's, `PUT .../voice`).
+`POST .../narration` compares it with the project's files and says which segments are still to be
+spoken; it costs nothing. A changed sentence makes only its own segment missing.
+
+Missing segments are filled in one of two ways:
+
+- Upload the sound and name its segment with `PUT .../narration`. This works today.
+- A creative job of kind `narration`. It needs a voice service with an MCP server: list it in the file
+  that `CREATIVE_MCP_CONFIG` names, and put its name into `STUDIO_NARRATION_MCP`. What the voice
+  service charges is not in Studio's costs.
+
+AI Awaaz is connected to a person's Claude account, not to this server. Until its owner gets a login
+for a server (an MCP address with a token, or an API with documentation), narration is uploaded.
 
 ## Calendar, insights and weekly reports
 
@@ -329,7 +366,7 @@ interrupted. It also removes work folders of crashes and rendered files that wer
 
 ## Operating it
 
-1. Migrate (0059 to 0064), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0065), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 

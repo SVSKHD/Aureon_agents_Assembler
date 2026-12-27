@@ -134,8 +134,11 @@ class Spool:
     def report(self, run: str, activity: dict[str, Any]) -> None:
         _replace(self.job(run) / "activity.json", activity)
 
-    def alive(self, version: str, busy: bool) -> None:
-        _replace(self.root / "runner.json", {"at": time.time(), "version": version, "busy": busy})
+    def alive(self, version: str, busy: bool, mcp: list[str]) -> None:
+        _replace(
+            self.root / "runner.json",
+            {"at": time.time(), "version": version, "busy": busy, "mcp": mcp},
+        )
 
     def waiting(self) -> list[str]:
         """Submitted runs without a state, oldest first."""
