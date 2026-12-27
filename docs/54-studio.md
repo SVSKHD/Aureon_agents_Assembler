@@ -14,7 +14,7 @@ per person and brand, in `studio.brand_grants`:
 | Capability | Allows |
 |---|---|
 | `view` | see projects, jobs, approvals and accounts; play media |
-| `edit` | import folders, save revisions, cancel jobs |
+| `edit` | import folders, add files, save revisions, render, cancel jobs |
 | `approve` | approve a revision, withdraw an approval |
 | `publish` | schedule, cancel and resolve publications |
 | `connect` | connect and disconnect publishing accounts |
@@ -43,6 +43,57 @@ base is a 409 `revision_conflict`. Two hashes describe it:
 then the export.
 
 Lists never contain timelines; `GET .../revisions/{n}` returns the full one.
+
+## Editing
+
+| | |
+|---|---|
+| `POST .../edits {base_revision, edits: [...]}` | change scenes, clips, tracks or document fields of a native timeline |
+| `POST .../cuts {base_revision, segments: [[0, 450], [600, 900]]}` | keep these source frames of a flattened video, end not included |
+| `GET .../revisions/{n}/outline`, `/clips?scene_id=` | read a timeline in parts |
+
+An edit is `timeline.set`, or `add`, `set` and `remove` for `scene`, `clip` and `track`, or
+`scene.move`. `set` is a JSON merge patch: null removes a field, lists are replaced. All edits of a
+request make one revision, or none. The answer names the parts that have to be made again. A
+revision stores the whole timeline: save when a person pauses, not on every key stroke.
+
+Frame numbers need a constant frame rate. A video without one is refused, not guessed at.
+
+New files come in with `POST .../uploads` (then `PUT ?offset=` in pieces of at most 1 MiB, which
+passes nginx as it is, then `/complete`), or with `POST .../assets` for a file that was put into
+the project's folder. `GET .../uploads/{id}` says where to go on.
+
+`POST .../proxies {asset_id}` makes a small copy for the editor: 540 pixels, a key frame every
+second, the same frame numbers. Cut previews need no render: seek in the proxy.
+
+## Exports
+
+`GET .../revisions/{n}/render-plan` lists the parts of an export with their keys and whether each
+is ready. `POST .../renders {revision, idempotency_key}` answers 200 with a finished video when
+there is one for exactly this picture and sound, else 202 with a job.
+
+- `original`: nothing changed; the imported file is the export.
+- `cut`: Studio encodes the kept frames in pieces of at most ten seconds, on a fixed grid of the
+  source. Moving a cut encodes the pieces at that cut only. The rest is copied.
+- `native`: one picture part per scene and one sound part. **Studio does not draw scenes.** Their
+  effects, fonts and 3D belong to the editor's compositor, whose code is not in this repository,
+  and something similar would not be what a person approved. The compositor delivers each part
+  that is not ready: register the file, then `POST .../parts {revision, part, key, asset_id}`.
+
+What a compositor has to deliver:
+
+- a scene part has the timeline's width, height and frame rate, and exactly `frames` frames;
+- a transition is drawn inside the scenes it touches; the video is the scenes one after another;
+- the sound part is one finished mix within half a second of the video's length.
+
+A key covers everything a part may depend on: its clips and their parents, asset bytes, tracks,
+the scenes on both sides of a transition, and for clips without a scene the scene's place in the
+video. When in doubt it changes. Labels and locks never change it.
+
+One encoder runs at a time for all brands, which take turns: `nice 19`, `MUSIC_RENDER_THREADS` for
+decoder and encoder, `MUSIC_FFMPEG_MEMORY_MB`, a time limit, and the container's low CPU weight. It
+slows down beside other renders instead of waiting for them. A stopped render goes on with its
+finished pieces. Work directories are always removed; leftovers of a crash go at the next start.
 
 ## Approvals
 
@@ -109,7 +160,7 @@ scheduled -> missed        processing -> failed        scheduled, processing -> 
   `{outcome: not_posted}` states that you looked, and allows a new attempt.
 
 Instagram's quota is read from the API before each post (its pages say both 50 and 100 per day).
-Duration, codec and frame rate are checked by the platforms, not here yet.
+Duration, size, codec and frame rate are checked at approval from FFprobe's facts of the file.
 
 Meta downloads media from `GET /api/public/studio-media/{token}`: a random secret stored as a hash,
 valid for at most three hours and only while that post is being prepared. `/api/public/` already
@@ -145,7 +196,8 @@ day, and accounts to reconnect.
 
 `DATA_ROOT/STUDIO_DIR` on the HDD. Nothing is read or written unless the disk's marker file exists
 and the directory is on the same filesystem, and nothing new is written below
-`STUDIO_MIN_FREE_GB`. Paths are opened from directory handles without following symlinks; hard
+`STUDIO_MIN_FREE_GB`. Finished pieces are kept in `cache/<brand>/` up to `STUDIO_CACHE_MAX_GB`, the
+least recently used go first. Paths are opened from directory handles without following symlinks; hard
 links are refused. Whole files are read at import, approval and sending only. Playing and seeking
 compare size, mtime and inode with the registered file.
 

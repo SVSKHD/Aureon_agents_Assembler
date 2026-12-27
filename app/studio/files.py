@@ -15,8 +15,9 @@ import hashlib
 import os
 import shutil
 import stat
+import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,6 +69,8 @@ class StudioFiles:
         self.root = settings.DATA_ROOT / studio.STUDIO_DIR
         self.min_free = int(studio.STUDIO_MIN_FREE_GB * GIB)
         self.import_max = int(studio.STUDIO_IMPORT_MAX_GB * GIB)
+        self.upload_max = int(studio.STUDIO_UPLOAD_MAX_GB * GIB)
+        self.cache_max = int(studio.STUDIO_CACHE_MAX_GB * GIB)
 
     # --- the disk -------------------------------------------------------------------------
 
@@ -234,6 +237,85 @@ class StudioFiles:
             os.unlink(source)
             os.fsync(dfd)
         return new
+
+    def present(self, asset: StudioAsset) -> bool:
+        """Is the registered file still there, unchanged? Reads no content."""
+        if asset.purged_at is not None:
+            return False
+        try:
+            with self.open(asset.path) as fd:
+                found = Identity.of(os.fstat(fd))
+        except StudioError as exc:
+            if exc.status >= 500:  # the disk is gone, not the file
+                raise
+            return False
+        return found == Identity(asset.bytes, asset.mtime_ns, asset.inode)
+
+    # --- rendered pieces ------------------------------------------------------------------
+
+    @staticmethod
+    def _piece(brand: str, key: str) -> str:
+        return f"cache/{brand}/{key[:2]}/{key}.mp4"
+
+    def cached(self, brand: str, key: str) -> Path | None:
+        """A finished piece, marked as used now."""
+        self.require_mount()
+        path = self.root / self._piece(brand, key)
+        try:
+            os.utime(path, follow_symlinks=False)
+        except OSError:
+            return None
+        return path
+
+    def cache(self, source: Path, brand: str, key: str) -> Path:
+        """Keep a finished piece under its key. It appears complete or not at all."""
+        *dirs, name = self._parts(self._piece(brand, key))
+        with self._dir(dirs, create=True) as dfd:
+            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(source, name, dst_dir_fd=dfd)
+        return self.root / self._piece(brand, key)
+
+    def trim_cache(self, keep: Collection[str] = ()) -> int:
+        """Delete the least recently used pieces above the limit. Returns the bytes freed."""
+        self.require_mount()
+        found = []
+        for path in (self.root / "cache").glob("*/??/*.mp4"):
+            with contextlib.suppress(OSError):
+                st = path.lstat()
+                if stat.S_ISREG(st.st_mode):
+                    found.append((st.st_mtime, st.st_size, path))
+        total, freed = sum(f[1] for f in found), 0
+        for _, size, path in sorted(found):
+            if total - freed <= self.cache_max:
+                break
+            if path.stem not in keep:
+                path.unlink(missing_ok=True)
+                freed += size
+        return freed
+
+    def clean_temp(self, older_than_s: int = 2 * 86400) -> int:
+        """Remove work directories and uploads that a crash or a closed browser left behind."""
+        self.require_mount()
+        n = 0
+        for path in (self.root / "temp").glob("*"):
+            if not path.name.startswith(("work-", "upload-")) or path.is_symlink():
+                continue
+            try:
+                newest = max([path.stat().st_mtime, *(p.lstat().st_mtime for p in path.glob("*"))])
+                if time.time() - newest < older_than_s:
+                    continue
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+                n += 1
+            except OSError:
+                continue
+        return n
 
     # --- serving --------------------------------------------------------------------------
 

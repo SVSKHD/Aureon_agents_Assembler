@@ -27,6 +27,13 @@ class StudioSettings(BaseSettings):
     # One imported project folder, all registered files together.
     STUDIO_IMPORT_MAX_GB: float = Field(default=10.0, gt=0, le=200)
 
+    # One uploaded file.
+    STUDIO_UPLOAD_MAX_GB: float = Field(default=2.0, gt=0, le=50)
+    # The longest video Studio renders.
+    STUDIO_RENDER_MAX_SECONDS: int = Field(default=900, ge=10, le=7200)
+    # Rendered pieces kept for the next export; the least recently used go first.
+    STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
+
     # Off = nothing can be scheduled and the worker calls no platform.
     STUDIO_PUBLISHING_ENABLED: bool = False
     # Where the browser and the platforms reach this API: OAuth callbacks and media downloads.

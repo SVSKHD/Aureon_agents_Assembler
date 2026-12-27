@@ -384,6 +384,10 @@ async def build_artifact(
             "media": media,
         }
         rules.check(dest, _media(video) if video else None, _media(cover) if cover else None)
+        for m in media or ([_media(video)] if video else []):
+            facts = (assets[m["assetId"]].meta or {}).get("media")
+            if facts:
+                rules.check_facts(m, facts, account.platform, d["post_type"])
         out.append(dest)
     artifact = {
         "version": 1,

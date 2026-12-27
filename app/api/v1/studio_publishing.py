@@ -28,17 +28,17 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.models.studio import StudioAsset, StudioMediaGrant, StudioPublication
 from app.schemas.studio import (
-    AccountOut,
-    CompleteOut,
-    ConnectIn,
-    ConnectOut,
-    DisconnectOut,
-    PublicationOut,
-    PublicationWithEvents,
-    PublishingStatus,
-    RescheduleIn,
-    ResolveIn,
-    ScheduleIn,
+    StudioAccountOut,
+    StudioCompleteOut,
+    StudioConnectIn,
+    StudioConnectOut,
+    StudioDisconnectOut,
+    StudioPublicationOut,
+    StudioPublicationWithEvents,
+    StudioPublishingStatus,
+    StudioRescheduleIn,
+    StudioResolveIn,
+    StudioScheduleIn,
 )
 from app.services.app_settings import Cipher, cipher_for
 from app.studio import accounts, oauth
@@ -93,10 +93,10 @@ def _platform_failure(exc: PlatformError) -> StudioError:
     return StudioError(409, exc.code, exc.message)
 
 
-@router.get("/publishing", response_model=PublishingStatus, openapi_extra=HIDDEN)
-async def publishing_status(_: Current, studio: StudioSettingsDep) -> PublishingStatus:
+@router.get("/publishing", response_model=StudioPublishingStatus, openapi_extra=HIDDEN)
+async def publishing_status(_: Current, studio: StudioSettingsDep) -> StudioPublishingStatus:
     """Whether publishing is switched on, and which platforms this server is set up for."""
-    return PublishingStatus(
+    return StudioPublishingStatus(
         enabled=studio.STUDIO_PUBLISHING_ENABLED,
         platforms={p: studio.platform_ready(p) for p in ("instagram", "threads", "youtube")},
         max_late_minutes=studio.STUDIO_PUBLISH_MAX_LATE_MINUTES,
@@ -106,15 +106,17 @@ async def publishing_status(_: Current, studio: StudioSettingsDep) -> Publishing
 # --- accounts ----------------------------------------------------------------------------------
 
 
-@router.post("/brands/{brand}/accounts/connect", response_model=ConnectOut, openapi_extra=HIDDEN)
+@router.post(
+    "/brands/{brand}/accounts/connect", response_model=StudioConnectOut, openapi_extra=HIDDEN
+)
 async def connect_account(
-    body: ConnectIn,
+    body: StudioConnectIn,
     ctx: CanConnect,
     db: DbSession,
     request: Request,
     response: Response,
     studio: StudioSettingsDep,
-) -> ConnectOut:
+) -> StudioConnectOut:
     """Start connecting an account; open the returned address in this browser."""
     if not studio.platform_ready(body.platform):
         raise StudioError(
@@ -126,7 +128,7 @@ async def connect_account(
     ctx.record(db, "account_connect_started", platform=body.platform)
     await db.commit()
     url = platform_for(body.platform, studio, _http(request)).authorize_url(state)
-    return ConnectOut(authorize_url=url, expires_in=oauth.TTL_S)
+    return StudioConnectOut(authorize_url=url, expires_in=oauth.TTL_S)
 
 
 @router.get("/oauth/{platform}/callback", include_in_schema=False)
@@ -167,7 +169,9 @@ async def oauth_callback(
 
 
 @router.post(
-    "/brands/{brand}/accounts/connect/complete", response_model=CompleteOut, openapi_extra=HIDDEN
+    "/brands/{brand}/accounts/connect/complete",
+    response_model=StudioCompleteOut,
+    openapi_extra=HIDDEN,
 )
 async def complete_connection(
     ctx: CanConnect,
@@ -175,7 +179,7 @@ async def complete_connection(
     request: Request,
     response: Response,
     studio: StudioSettingsDep,
-) -> CompleteOut:
+) -> StudioCompleteOut:
     """Finish the connection this person started for this brand in this browser session."""
     settings: Settings = request.app.state.settings
     state = request.cookies.get(oauth.cookie_name(settings))
@@ -198,17 +202,17 @@ async def complete_connection(
     )  # fmt: skip
     await db.commit()
     _cookie(response, settings, None)
-    return CompleteOut(account=AccountOut.model_validate(account), reconnected=again)
+    return StudioCompleteOut(account=StudioAccountOut.model_validate(account), reconnected=again)
 
 
 @router.post(
     "/brands/{brand}/accounts/{account_id}/disconnect",
-    response_model=DisconnectOut,
+    response_model=StudioDisconnectOut,
     openapi_extra=HIDDEN,
 )
 async def disconnect_account(
     account_id: uuid.UUID, ctx: CanConnect, db: DbSession, request: Request
-) -> DisconnectOut:
+) -> StudioDisconnectOut:
     """Forget the login and cancel the account's waiting posts."""
     a, former, cancelled = await accounts.disconnect(db, ctx.brand, account_id, ctx.user_id)
     ctx.record(
@@ -218,7 +222,7 @@ async def disconnect_account(
     await db.commit()
     if former:
         await accounts.revoke(cipher_for(request.app.state.env_settings), a, former, _http(request))
-    return DisconnectOut(account=AccountOut.model_validate(a), cancelled=cancelled)
+    return StudioDisconnectOut(account=StudioAccountOut.model_validate(a), cancelled=cancelled)
 
 
 # --- publications ------------------------------------------------------------------------------
@@ -226,13 +230,13 @@ async def disconnect_account(
 
 @router.post(
     "/brands/{brand}/projects/{project_id}/publications",
-    response_model=list[PublicationOut],
+    response_model=list[StudioPublicationOut],
     status_code=201,
     openapi_extra=HIDDEN,
 )
 async def schedule(
     project_id: ProjectId,
-    body: ScheduleIn,
+    body: StudioScheduleIn,
     ctx: CanPublish,
     db: DbSession,
     studio: StudioSettingsDep,
@@ -258,7 +262,7 @@ async def schedule(
 
 
 @router.get(
-    "/brands/{brand}/publications", response_model=list[PublicationOut], openapi_extra=HIDDEN
+    "/brands/{brand}/publications", response_model=list[StudioPublicationOut], openapi_extra=HIDDEN
 )
 async def list_publications(
     ctx: CanView,
@@ -278,21 +282,21 @@ async def list_publications(
 
 @router.get(
     "/brands/{brand}/publications/{publication_id}",
-    response_model=PublicationWithEvents,
+    response_model=StudioPublicationWithEvents,
     openapi_extra=HIDDEN,
 )
 async def get_publication(publication_id: uuid.UUID, ctx: CanView, db: DbSession) -> Any:
     """One post with its history."""
     p = await pubs.get(db, ctx.brand, publication_id)
     return {
-        **PublicationOut.model_validate(p).model_dump(),
+        **StudioPublicationOut.model_validate(p).model_dump(),
         "events": await pubs.events(db, p.id),
     }
 
 
 @router.post(
     "/brands/{brand}/publications/{publication_id}/cancel",
-    response_model=PublicationOut,
+    response_model=StudioPublicationOut,
     openapi_extra=HIDDEN,
 )
 async def cancel_publication(publication_id: uuid.UUID, ctx: CanPublish, db: DbSession) -> Any:
@@ -305,12 +309,12 @@ async def cancel_publication(publication_id: uuid.UUID, ctx: CanPublish, db: DbS
 
 @router.post(
     "/brands/{brand}/publications/{publication_id}/reschedule",
-    response_model=PublicationOut,
+    response_model=StudioPublicationOut,
     openapi_extra=HIDDEN,
 )
 async def reschedule_publication(
     publication_id: uuid.UUID,
-    body: RescheduleIn,
+    body: StudioRescheduleIn,
     ctx: CanPublish,
     db: DbSession,
     studio: StudioSettingsDep,
@@ -327,12 +331,12 @@ async def reschedule_publication(
 
 @router.post(
     "/brands/{brand}/publications/{publication_id}/resolve",
-    response_model=PublicationOut,
+    response_model=StudioPublicationOut,
     openapi_extra=HIDDEN,
 )
 async def resolve_publication(
     publication_id: uuid.UUID,
-    body: ResolveIn,
+    body: StudioResolveIn,
     ctx: CanPublish,
     db: DbSession,
     request: Request,
