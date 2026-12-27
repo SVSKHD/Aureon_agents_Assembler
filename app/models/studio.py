@@ -414,6 +414,8 @@ class StudioCreativeRun(Base):
     cache_write_tokens: Mapped[int | None] = mapped_column(BigInteger)
     response_model: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(String(64))
+    # What the runner has counted so far: turns, tool calls, tokens. Null = nothing seen yet.
+    activity: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     requested_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

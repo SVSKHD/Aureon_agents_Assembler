@@ -431,3 +431,58 @@ async def test_suggested_texts_save_nothing(
         set_studio_settings(STUDIO)
         r = await env.send("a", "POST", path, json=body)
         assert r.json()["detail"]["code"] == "texts_disabled"
+
+
+async def test_a_refused_login_costs_nothing_and_says_so(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    studio_root(settings)
+    async with make_env() as env:
+        await grant(env, "a")
+        s = await start(env)
+        retry = json.dumps({"type": "system", "error": "authentication_failed"})
+        body = f"for _ in range(2): print({retry!r}, flush=True)\ntime.sleep(60)"
+        await work(env, settings, tmp_path / "bin", body)
+        job, run = await job_of(env, s), await last_run(env)
+        assert (job["status"], job["error_code"]) == ("failed", "creative_failed")
+        assert "login" in job["error"]
+        assert (run["error"], run["cost_usd"]) == ("login_refused", "0.000000")
+
+
+async def test_progress_runner_state_and_a_spent_limit_are_shown(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(creative, "NOTE_S", 0.0)
+    studio_root(settings)
+    async with make_env() as env:
+        await grant(env, "a")
+        assert (await env.get("a", C)).json()["runner"]["state"] == "offline"
+        s = await start(env)
+        out_of_turns = {
+            "type": "result", "subtype": "error_max_turns", "is_error": True,
+            "total_cost_usd": 0.2, "usage": {"input_tokens": 5, "output_tokens": 6},
+        }  # fmt: skip
+        # The real program ends with exit code 1 after its last event.
+        body = (
+            "turn(1, 'Bash'); time.sleep(5)\n"
+            f"print({json.dumps(json.dumps(out_of_turns))}); sys.exit(1)"
+        )
+        task = asyncio.create_task(work(env, settings, tmp_path / "bin", body))
+        for _ in range(150):
+            run = await last_run(env)
+            if run["activity"]:
+                break
+            await asyncio.sleep(0.05)
+        assert run["state"] == "started"
+        assert (run["activity"]["turns"], run["activity"]["last_tool"]) == (1, "Bash")
+        assert (await env.get("a", C)).json()["runner"]["state"] == "busy"
+        await task
+        job, run = await job_of(env, s), await last_run(env)
+        assert (job["status"], job["error_code"]) == ("failed", "creative_failed")
+        assert "turns" in job["error"]
+        assert (run["error"], run["cost_usd"]) == ("cli_error_max_turns", "0.200000")

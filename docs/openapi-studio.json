@@ -993,6 +993,41 @@
     ],
     "type": "object"
    },
+   "StudioCreativeActivity": {
+    "description": "Counted while the job runs. Tokens include what was read from the cache.",
+    "properties": {
+     "input_tokens": {
+      "type": "integer"
+     },
+     "last_tool": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "output_tokens": {
+      "type": "integer"
+     },
+     "tools": {
+      "type": "integer"
+     },
+     "turns": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "turns",
+     "tools",
+     "last_tool",
+     "input_tokens",
+     "output_tokens"
+    ],
+    "type": "object"
+   },
    "StudioCreativeIn": {
     "additionalProperties": false,
     "properties": {
@@ -1100,6 +1135,16 @@
    },
    "StudioCreativeRunOut": {
     "properties": {
+     "activity": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioCreativeActivity"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "cache_read_tokens": {
       "anyOf": [
        {
@@ -1291,11 +1336,51 @@
      "cache_read_tokens",
      "cache_write_tokens",
      "response_model",
+     "activity",
      "error",
      "requested_by",
      "created_at",
      "started_at",
      "ended_at"
+    ],
+    "type": "object"
+   },
+   "StudioCreativeRunner": {
+    "properties": {
+     "claude_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "offline",
+       "idle",
+       "busy"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "seen_at",
+     "claude_version"
     ],
     "type": "object"
    },
@@ -1343,12 +1428,16 @@
       },
       "type": "array"
      },
+     "runner": {
+      "$ref": "#/components/schemas/StudioCreativeRunner"
+     },
      "texts_enabled": {
       "type": "boolean"
      }
     },
     "required": [
      "enabled",
+     "runner",
      "texts_enabled",
      "models",
      "max_turns",

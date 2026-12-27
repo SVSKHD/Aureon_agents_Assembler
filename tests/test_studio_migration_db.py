@@ -166,3 +166,12 @@ async def test_retention_rolls_back_only_without_archived_files(scratch: str) ->
     await _sql(scratch, asset.format("now()", "NULL"))
     r = await step("downgrade", "0062")
     assert r.returncode != 0 and "restore them first" in r.stderr
+
+
+async def test_creative_activity_rolls_back(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    for args in (("upgrade", "0064"), ("downgrade", "0063"), ("upgrade", "0064")):
+        r = await step(*args)
+        assert r.returncode == 0, r.stderr[-2000:]
