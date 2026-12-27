@@ -880,6 +880,73 @@ class StudioReportOut(StudioReportSummary):
     notes: list[str]
 
 
+# --- content performance -------------------------------------------------------------------------
+
+
+class StudioPerformancePost(BaseModel):
+    publication_id: uuid.UUID
+    project_id: str
+    account_id: uuid.UUID
+    platform: Literal["instagram", "youtube", "threads"]
+    post_type: str
+    title: str
+    permalink: str | None
+    published_at: datetime
+    # Views at an age of 1, 3, 7 and 28 days. Null: no reading near that age.
+    views: dict[Literal["1", "3", "7", "28"], Number | None]
+    engagement: StudioEngagement | None
+    # Views at 7 days divided by the median of `peers` other posts of this account and type.
+    index: float | None
+    peers: int
+    facts: dict[str, str]
+
+
+class StudioPattern(BaseModel):
+    """Posts with this value did better than the account's other posts of the same type."""
+
+    platform: Literal["instagram", "youtube", "threads"]
+    account_id: uuid.UUID
+    post_type: str
+    facet: Literal[
+        "weekday", "time_of_day", "length", "caption_length", "hashtags", "question_in_title",
+        "cover",
+    ]  # fmt: skip
+    value: str
+    ratio: float
+    # Share of direct comparisons that the better group won.
+    wins: float
+    posts: int
+    other_posts: int
+    median_views: Number
+    other_median_views: Number
+
+
+class StudioReuse(BaseModel):
+    publication_id: uuid.UUID
+    project_id: str
+    title: str
+    platform: Literal["instagram", "youtube", "threads"]
+    index: float
+    missing_platforms: list[Literal["instagram", "youtube", "threads"]]
+
+
+class StudioPerformanceOut(BaseModel):
+    days: int
+    timezone: str
+    # True: only the newest posts of the period were looked at.
+    truncated: bool
+    posts_total: int
+    posts_too_young: int
+    posts_known: int
+    posts_unknown: int
+    posts_rated: int
+    best: list[StudioPerformancePost]
+    weakest: list[StudioPerformancePost]
+    patterns: list[StudioPattern]
+    reuse: list[StudioReuse]
+    notes: list[str]
+
+
 # --- retention -----------------------------------------------------------------------------------
 
 

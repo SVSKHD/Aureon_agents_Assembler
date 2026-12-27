@@ -63,6 +63,9 @@
   (`POST .../accounts/{id}/check`), administrators see what each platform still needs
   (`GET /publishing/setup`), and an Instagram login without the publishing permission is refused
   when it is connected instead of at the first post. No migration.
+- Content performance (`GET .../performance`): posts compared at the same age with their own peers,
+  what the better ones have in common, and good posts not yet used on another platform. Fixed rules
+  on stored numbers, no AI, no migration.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 
