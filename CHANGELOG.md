@@ -66,6 +66,10 @@
 - Content performance (`GET .../performance`): posts compared at the same age with their own peers,
   what the better ones have in common, and good posts not yet used on another platform. Fixed rules
   on stored numbers, no AI, no migration.
+- Content plan: rules that ask for a new draft on chosen weekdays inside the creative budgets, with an
+  end, an accountable person and one try a day (`STUDIO_AUTOMATION_ENABLED`, off); planned drafts in
+  the calendar; approved posts can be queued at the next free posting time. Rules never approve or
+  post. Migration **0067** (1 table).
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

@@ -29,6 +29,7 @@ from app.api.v1 import (
     studio_editor,
     studio_insights,
     studio_library,
+    studio_planner,
     studio_publishing,
     studio_qa,
     studio_retention,
@@ -48,6 +49,7 @@ MODULES = (
     studio_qa,
     studio_insights,
     studio_library,
+    studio_planner,
     studio_retention,
 )
 ERROR = {

@@ -880,6 +880,12 @@
       },
       "type": "array"
      },
+     "planned_drafts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPlannedDraft"
+      },
+      "type": "array"
+     },
      "posts": {
       "items": {
        "$ref": "#/components/schemas/StudioCalendarPost"
@@ -899,7 +905,8 @@
      "end",
      "timezone",
      "posts",
-     "free_slots"
+     "free_slots",
+     "planned_drafts"
     ],
     "type": "object"
    },
@@ -3288,6 +3295,32 @@
     ],
     "type": "object"
    },
+   "StudioPlannedDraft": {
+    "description": "A content rule will ask for a draft then. It is not a post.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "brand_id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "rule_id": {
+      "format": "uuid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "brand_id",
+     "rule_id",
+     "name",
+     "at"
+    ],
+    "type": "object"
+   },
    "StudioPlatformSetup": {
     "properties": {
      "callback_url": {
@@ -4452,6 +4485,34 @@
     ],
     "type": "object"
    },
+   "StudioQueueIn": {
+    "additionalProperties": false,
+    "properties": {
+     "account_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "type": "array"
+     },
+     "approval_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "idempotency_key": {
+      "pattern": "^[A-Za-z0-9._:-]{8,120}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "approval_id",
+     "account_ids",
+     "idempotency_key"
+    ],
+    "type": "object"
+   },
    "StudioRecommendation": {
     "properties": {
      "code": {
@@ -5030,6 +5091,200 @@
      "note",
      "created_by",
      "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioRuleIn": {
+    "additionalProperties": false,
+    "properties": {
+     "enabled": {
+      "default": false,
+      "type": "boolean"
+     },
+     "ends_on": {
+      "format": "date",
+      "type": "string"
+     },
+     "instructions": {
+      "maxLength": 10000,
+      "minLength": 10,
+      "type": "string"
+     },
+     "max_usd": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "time": {
+      "description": "HH:MM, Asia/Kolkata",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "type": "string"
+     },
+     "weekdays": {
+      "items": {
+       "maximum": 6.0,
+       "minimum": 0.0,
+       "type": "integer"
+      },
+      "maxItems": 7,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "instructions",
+     "weekdays",
+     "time",
+     "ends_on",
+     "max_usd"
+    ],
+    "type": "object"
+   },
+   "StudioRuleOut": {
+    "properties": {
+     "authorized_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "ends_on": {
+      "format": "date",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "instructions": {
+      "type": "string"
+     },
+     "last_day": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_job_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "max_usd": {
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "time": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "weekdays": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "instructions",
+     "weekdays",
+     "time",
+     "ends_on",
+     "model",
+     "max_usd",
+     "enabled",
+     "authorized_by",
+     "last_day",
+     "last_job_id",
+     "last_error",
+     "updated_at"
+    ],
+    "type": "object"
+   },
+   "StudioRulesOut": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/StudioRuleOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "enabled",
+     "rules"
     ],
     "type": "object"
    },
@@ -6033,7 +6288,7 @@
   },
   "/api/v1/studio/brands/{brand}/calendar": {
    "get": {
-    "description": "The brand's posts and free posting times.",
+    "description": "The brand's posts, free posting times and planned drafts.",
     "operationId": "brand_calendar_api_v1_studio_brands__brand__calendar_get",
     "parameters": [
      {
@@ -6095,6 +6350,236 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/content-rules": {
+   "get": {
+    "description": "The brand's standing orders for drafts.",
+    "operationId": "list_rules_api_v1_studio_brands__brand__content_rules_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioRulesOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Rules",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Ask for one new draft on these weekdays until `ends_on`. You authorize its cost.",
+    "operationId": "create_rule_api_v1_studio_brands__brand__content_rules_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioRuleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioRuleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Create Rule",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/content-rules/{rule_id}": {
+   "delete": {
+    "description": "Its drafts stay.",
+    "operationId": "delete_rule_api_v1_studio_brands__brand__content_rules__rule_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Delete Rule",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   },
+   "put": {
+    "description": "Replace a rule. From now on it runs on your authority.",
+    "operationId": "replace_rule_api_v1_studio_brands__brand__content_rules__rule_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioRuleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioRuleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Replace Rule",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/creative": {
@@ -8787,6 +9272,81 @@
      }
     },
     "summary": "Schedule",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "publish"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/publications/queue": {
+   "post": {
+    "description": "Schedule approved destinations at the brand's next free posting times, all or none.",
+    "operationId": "queue_publication_api_v1_studio_brands__brand__projects__project_id__publications_queue_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioQueueIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StudioPublicationOut"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Queue Publication",
     "tags": [
      "studio"
     ],

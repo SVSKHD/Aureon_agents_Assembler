@@ -196,5 +196,9 @@ def test_tasks_run_only_when_switched_on(settings: Any, monkeypatch: pytest.Monk
         assert not both & names_with(STUDIO_PUBLISHING_ENABLED=True)
         assert names_with(STUDIO_INSIGHTS_ENABLED=True) == set()
         assert both < names_with(STUDIO_PUBLISHING_ENABLED=True, STUDIO_INSIGHTS_ENABLED=True)
+        assert names_with(STUDIO_AUTOMATION_ENABLED=True) == set()
+        assert names_with(STUDIO_AUTOMATION_ENABLED=True, STUDIO_CREATIVE_ENABLED=True) == {
+            "studio_content_rules"
+        }
     finally:
         set_studio_settings(None)

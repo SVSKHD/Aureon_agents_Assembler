@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -758,12 +758,23 @@ class StudioFreeSlot(BaseModel):
     at: datetime
 
 
+class StudioPlannedDraft(BaseModel):
+    """A content rule will ask for a draft then. It is not a post."""
+
+    brand_id: str
+    rule_id: uuid.UUID
+    name: str
+    at: datetime
+
+
 class StudioCalendarOut(BaseModel):
     start: date
     end: date
     timezone: str
     posts: list[StudioCalendarPost]
     free_slots: list[StudioFreeSlot]
+    # Empty while content rules are switched off.
+    planned_drafts: list[StudioPlannedDraft]
 
 
 class StudioPostReading(Out):
@@ -878,6 +889,60 @@ class StudioReportOut(StudioReportSummary):
     posts: list[StudioPostWeek]
     recommendations: list[StudioRecommendation]
     notes: list[str]
+
+
+# --- content plan --------------------------------------------------------------------------------
+
+
+class StudioRuleIn(In):
+    name: str = Field(min_length=1, max_length=120)
+    instructions: str = Field(min_length=10, max_length=10_000)
+    # 0 = Monday.
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7)
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="HH:MM, Asia/Kolkata")
+    # The last day it runs; at most 92 days ahead.
+    ends_on: date
+    model: str | None = Field(default=None, max_length=64)
+    # The most one draft may cost.
+    max_usd: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
+    enabled: bool = False
+
+    _text = field_validator("name", "instructions")(_no_nul)
+
+    def values_for_rule(self) -> dict[str, Any]:
+        out = self.model_dump(exclude={"time", "weekdays"})
+        return {**out, "weekdays": sorted(set(self.weekdays)),
+                "local_time": time.fromisoformat(self.time)}  # fmt: skip
+
+
+class StudioRuleOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    instructions: str
+    weekdays: list[int]
+    time: str
+    ends_on: date
+    model: str | None
+    max_usd: Decimal
+    enabled: bool
+    authorized_by: uuid.UUID | None
+    last_day: date | None
+    last_job_id: uuid.UUID | None
+    # Why no draft was started on `last_day`.
+    last_error: str | None
+    updated_at: datetime
+
+
+class StudioRulesOut(BaseModel):
+    # False: this server starts no draft by itself.
+    enabled: bool
+    rules: list[StudioRuleOut]
+
+
+class StudioQueueIn(In):
+    approval_id: uuid.UUID
+    account_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    idempotency_key: IdempotencyKey
 
 
 # --- content performance -------------------------------------------------------------------------

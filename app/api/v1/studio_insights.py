@@ -34,10 +34,11 @@ from app.schemas.studio import (
     StudioSlotsIn,
     StudioSlotsOut,
 )
-from app.studio import calendar, performance
+from app.studio import calendar, performance, planner
 from app.studio import publications as pubs
 from app.studio.access import CanPublish, CanView
 from app.studio.errors import StudioError
+from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
 First = Annotated[date, Query(alias="from", description="First day, IST")]
@@ -75,21 +76,34 @@ async def put_slots(body: StudioSlotsIn, ctx: CanPublish, db: DbSession) -> Stud
     return _slots(await calendar.slots(db, [ctx.brand]))
 
 
+async def _calendar(
+    db: DbSession, studio: StudioSettings, brands: list[str], first: date, last: date
+) -> dict[str, Any]:
+    out = await calendar.entries(db, brands, first, last)
+    on = studio.STUDIO_AUTOMATION_ENABLED and studio.STUDIO_CREATIVE_ENABLED
+    rules = await planner.rules_of(db, brands) if on else []
+    return {**out, "planned_drafts": planner.upcoming(rules, first, last, datetime.now(UTC))}
+
+
 @router.get("/brands/{brand}/calendar", response_model=StudioCalendarOut, openapi_extra=HIDDEN)
-async def brand_calendar(first: First, last: Last, ctx: CanView, db: DbSession) -> Any:
-    """The brand's posts and free posting times."""
-    return await calendar.entries(db, [ctx.brand], first, last)
+async def brand_calendar(
+    first: First, last: Last, ctx: CanView, db: DbSession, studio: StudioSettingsDep
+) -> Any:
+    """The brand's posts, free posting times and planned drafts."""
+    return await _calendar(db, studio, [ctx.brand], first, last)
 
 
 @router.get("/calendar", response_model=StudioCalendarOut, openapi_extra=HIDDEN)
-async def all_calendars(first: First, last: Last, current: Current, db: DbSession) -> Any:
+async def all_calendars(
+    first: First, last: Last, current: Current, db: DbSession, studio: StudioSettingsDep
+) -> Any:
     """The same for every brand you may view."""
     brands = await db.scalars(
         select(StudioBrand.id)
         .join(StudioBrandGrant, StudioBrandGrant.brand_id == StudioBrand.id)
         .where(StudioBrandGrant.user_id == current.user.id, StudioBrand.enabled)
     )
-    return await calendar.entries(db, list(brands), first, last)
+    return await _calendar(db, studio, list(brands), first, last)
 
 
 @router.get(
