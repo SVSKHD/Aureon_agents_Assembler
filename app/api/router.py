@@ -53,6 +53,7 @@ from app.api.v1 import (
     studio_editor,
     studio_insights,
     studio_library,
+    studio_planner,
     studio_publishing,
     studio_qa,
     studio_retention,
@@ -109,6 +110,7 @@ api_router.include_router(studio_qa.router)  # checks of a finished video
 api_router.include_router(studio_library.router)  # reusable media and templates
 api_router.include_router(studio_publishing.router)  # accounts, publications, OAuth callback
 api_router.include_router(studio_insights.router)  # calendar, insights, weekly reports
+api_router.include_router(studio_planner.router)  # content rules, next free posting time
 api_router.include_router(studio_retention.router)  # archive, restore, recheck
 api_router.include_router(studio_publishing.media_router)  # /api/public/studio-media/{token}
 api_router.include_router(system.router)  # /api/v1/system (Phase 22 integrations card)

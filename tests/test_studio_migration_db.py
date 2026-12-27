@@ -214,3 +214,22 @@ async def test_the_library_rolls_back_only_while_empty(scratch: str) -> None:
     await _sql(scratch, item.format("own", "", "'{}'"))
     r = await step("downgrade", "0065")
     assert r.returncode != 0 and "refusing" in r.stderr
+
+
+async def test_content_rules_roll_back_only_while_there_are_none(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    for args in (("upgrade", "0067"), ("downgrade", "0066"), ("upgrade", "0067")):
+        r = await step(*args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    rule = (
+        "INSERT INTO studio.content_rules (brand_id, name, instructions, weekdays, local_time, "
+        "ends_on, max_usd) VALUES ('svskhd', 'n', 'i', '{}', '09:00', '2027-01-31', 1)"
+    )
+    for days in ("{}", "{7}"):
+        with pytest.raises(Exception, match="ck_content_rules_weekdays"):
+            await _sql(scratch, rule.replace("{}", days))
+    await _sql(scratch, rule.replace("{}", "{0,4}"))
+    r = await step("downgrade", "0066")
+    assert r.returncode != 0 and "refusing" in r.stderr

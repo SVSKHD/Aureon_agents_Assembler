@@ -47,6 +47,9 @@ class StudioSettings(BaseSettings):
     # Creative Claude jobs, run by the isolated `studio-creative` container. Off by default, and
     # with a budget of 0 nothing can be started. Budgets are per calendar month (IST), in USD.
     STUDIO_CREATIVE_ENABLED: bool = False
+    # Content rules: new drafts on chosen weekdays through the same jobs and budgets. A rule only
+    # makes drafts; approving and scheduling stay with people.
+    STUDIO_AUTOMATION_ENABLED: bool = False
     STUDIO_CREATIVE_BRAND_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
     STUDIO_CREATIVE_TOTAL_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
     # The most one job may be allowed to use.

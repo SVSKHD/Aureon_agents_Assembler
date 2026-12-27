@@ -289,6 +289,30 @@ growth, and recommendations that name the numbers behind them. The rules are fix
 posts per group and 1.5 times the median); no model is involved. Last week's report is provisional
 from Monday and final on Friday, because platforms deliver up to three days late.
 
+### Content plan
+
+A content rule (`/brands/{brand}/content-rules`, `app/studio/planner.py`) asks Claude for one new draft on
+its weekdays and time. It is an ordinary creative job: same switch, same limits, same monthly budgets.
+
+- **A rule only makes drafts.** Approving, scheduling and posting stay with people.
+- It ends by itself after at most 92 days, runs on the authority of whoever saved it last, and stops
+  when that person may no longer edit the brand.
+- It is tried once a day, whatever comes of it, so a problem never repeats a paid job. `last_error`
+  says why there was no draft (`budget_exceeded`, `drafts_waiting`, `too_late`, `not_authorized`...).
+- With three drafts that nobody approved or archived it waits. It is told the last 20 titles, so that
+  it does not repeat a topic.
+- Off until `STUDIO_AUTOMATION_ENABLED` and `STUDIO_CREATIVE_ENABLED` are set. Aureon's scheduler runs
+  it every ten minutes; there is no second scheduler.
+
+`POST .../projects/{id}/publications/queue {approval_id, account_ids}` schedules approved destinations at
+the brand's next free posting time of each platform. It uses the ordinary schedule request, so the
+approval, one-post-per-account and idempotency rules are the same.
+
+**Spasta Calendar.** Aureon has no calendar service: the orchestrator's Calendar Agent is registered as
+not implemented. `GET /calendar` is what such a calendar can read: posts, free posting times and planned
+drafts of every brand the person may view. Nothing is copied into another store, and Aquakart is not in
+it. This is a stated gap until a Spasta Calendar exists.
+
 ### Content performance
 
 `GET /brands/{brand}/performance?days&platform` (`app/studio/performance.py`) compares posts at the same
@@ -484,7 +508,7 @@ interrupted. It also removes work folders of crashes and rendered files that wer
 
 ## Operating it
 
-1. Migrate (0059 to 0066), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0067), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 

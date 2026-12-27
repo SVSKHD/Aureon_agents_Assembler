@@ -126,7 +126,12 @@ posting: show `ok`, `quota_used` of `quota_total` when known, or `message`. `GET
 
 **Calendar.** `GET .../calendar?from&to` for a brand, `GET /calendar` for all of a person's brands.
 Entries are the publications themselves. `free_slots` are planned times without a post
-(`PUT .../slots`). Aquakart does not appear: its calendar is in Aqua CRM.
+(`PUT .../slots`). Aquakart does not appear: its calendar is in Aqua CRM. `planned_drafts` are drafts a
+content rule will ask for: show them differently from posts, because nothing is posted.
+"Add to queue" is `POST .../projects/{id}/publications/queue`; it answers the chosen times.
+
+**Content rules.** `/content-rules`: say "makes drafts, posts nothing", show the cost per draft times the
+runs until `ends_on`, `last_error` in words, and that saving authorizes the cost in your name.
 
 **Insights and reports.** `GET .../publications/{id}/insights`, `/accounts/{id}/insights`, `/reports`,
 `/reports/{monday}`. **A missing or null number is "not known". Never show 0 for it.** Show
