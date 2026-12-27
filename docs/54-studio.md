@@ -278,11 +278,34 @@ least recently used go first. Paths are opened from directory handles without fo
 links are refused. Whole files are read at import, approval and sending only. Playing and seeking
 compare size, mtime and inode with the registered file.
 
-A restore from backup gives files new inodes: re-register them (planned with retention) before use.
+A restore from backup gives files new inodes, and Studio then refuses them as changed. Run
+`POST /brands/{brand}/media/recheck` for each brand: files that look different are hashed and
+accepted when their content is the registered one. The job lists what is missing or changed.
+
+## Freeing disk space
+
+Only a project's large videos are touched (the original, exports and proxies), and only when every
+post of it is published; cancelled posts do not count. Covers, sounds, sources, project files and
+all records stay.
+
+1. **Archive.** The files move to `archive/<path>` on the same disk. A person does it with
+   `POST .../projects/{id}/media/archive`, or the night does it when the brand has a retention time
+   (`PUT /brands/{brand}/retention {days}`, administrators).
+2. **Restore** with `POST .../media/restore`. The project is then kept (`PUT .../media {keep}`)
+   until someone changes that.
+3. **Delete.** Only at night, only what has been archived for `STUDIO_QUARANTINE_DAYS` (at least 7),
+   and only with `STUDIO_RETENTION_ENABLED`. No route deletes a file. The published post stays on
+   the platform; the local copy is gone for good.
+
+Archiving itself frees nothing: it is the time in which a mistake can be undone.
+
+The decision is stored before a file moves, and the nightly run finishes moves that a crash
+interrupted. It also removes work folders of crashes and rendered files that were never registered
+(older than a week). Unregistered files under `generated/` are only listed: they may have cost money.
 
 ## Operating it
 
-1. Migrate (0059, 0060), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0063), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 

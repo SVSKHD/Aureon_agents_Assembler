@@ -145,3 +145,24 @@ async def test_insights_roll_back_only_while_empty(scratch: str) -> None:
     await _sql(scratch, report.format("2026-12-21"))
     r = await step("downgrade", "0061")
     assert r.returncode != 0 and "refusing to drop" in r.stderr
+
+
+async def test_retention_rolls_back_only_without_archived_files(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    assert (await step("upgrade", "0063")).returncode == 0
+    r = await step("downgrade", "0062")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert (await step("upgrade", "0063")).returncode == 0
+    await _sql(scratch, "INSERT INTO studio.projects (brand_id, id) VALUES ('svskhd', 'p')")
+    asset = (
+        "INSERT INTO studio.assets (brand_id, project_id, id, path, role, media_type, sha256, "
+        "bytes, mtime_ns, inode, quarantined_at, purged_at) VALUES ('svskhd', 'p', 'a', 'x', "
+        "'export', 'video/mp4', repeat('0', 64), 1, 1, 1, {}, {})"
+    )
+    with pytest.raises(Exception, match="ck_assets_purged"):
+        await _sql(scratch, asset.format("NULL", "now()"))
+    await _sql(scratch, asset.format("now()", "NULL"))
+    r = await step("downgrade", "0062")
+    assert r.returncode != 0 and "restore them first" in r.stderr

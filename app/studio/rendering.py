@@ -62,7 +62,7 @@ def _free_id(assets: dict[str, StudioAsset], base: str) -> str:
     return next(i for i in (base, *(f"{base}-{n}" for n in range(2, 10_000))) if i not in assets)
 
 
-def _record(run: JobRun, event: str, **details: Any) -> Any:
+def record(run: JobRun, event: str, **details: Any) -> Any:
     def write(db: AsyncSession) -> None:
         audit.record(
             db, f"studio.{event}", ClientInfo(), actor_user_id=run.job.created_by,
@@ -94,7 +94,7 @@ async def store(
             )
         )  # fmt: skip
         await db.flush()
-        _record(run, f"{role}_made", asset=asset_id, sha256=found.sha256)(db)
+        record(run, f"{role}_made", asset=asset_id, sha256=found.sha256)(db)
         return {"asset_id": asset_id, "reused": False}
 
     return Outcome({}, apply)

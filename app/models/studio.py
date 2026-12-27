@@ -87,12 +87,15 @@ class StudioBrand(Base):
     __tablename__ = "brands"
     __table_args__ = (
         CheckConstraint("id ~ '^[a-z][a-z0-9]{1,39}$' AND id NOT LIKE 'aqua%'", name="id"),
+        CheckConstraint("retention_days BETWEEN 7 AND 3650", name="retention"),
         {"schema": S},
     )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Archive a project's videos this long after its last post; null = only when asked.
+    retention_days: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = _now()
 
 
@@ -180,6 +183,8 @@ class StudioProject(Base):
     import_hash: Mapped[str | None] = mapped_column(String(64))
     state: Mapped[str] = mapped_column(String(16), server_default=text("'active'"))
     current_revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # Retention leaves this project alone.
+    keep_media: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
@@ -205,6 +210,11 @@ class StudioAsset(Base):
         CheckConstraint(_in("origin", ASSET_ORIGINS), name="origin"),
         CheckConstraint(f"sha256 ~ '{SHA_RE}'", name="sha256"),
         CheckConstraint("bytes > 0", name="bytes"),
+        # Nothing is deleted that was not archived before.
+        CheckConstraint(
+            "purged_at IS NULL OR (quarantined_at IS NOT NULL AND quarantined_at < purged_at)",
+            name="purged",
+        ),
         Index("ix_assets_sha256", "brand_id", "sha256"),
         {"schema": S},
     )
@@ -228,6 +238,8 @@ class StudioAsset(Base):
     visual_hash: Mapped[str | None] = mapped_column(String(64))
     # Probe result, generation parameters, scene id…
     meta: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Set while retention keeps the file under archive/ (app/studio/retention.py).
+    quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when retention removed the bytes; the row stays as the record of what was published.
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())

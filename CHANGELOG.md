@@ -29,8 +29,11 @@
 - `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
   accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).
-- The B8 preview mount is gone; `app/studio/b8` stays only as the reference for the parts not
-  ported yet, with its tests.
+- Archive, restore and delayed deletion of published videos, nightly clean-up of leftovers, and a
+  recheck after a restore from backup. Deleting is off by default (`STUDIO_RETENTION_ENABLED`).
+  Migration **0063** (3 columns).
+- The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
+  exemptions are gone; everything in use was ported. It stays in the git history.
 - Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the
   integrity closure of the released plugin `document.spreadsheet.text@1.0.0`.
 - CI installs ffmpeg/ffprobe and fails if they are missing. The market-data tests no longer

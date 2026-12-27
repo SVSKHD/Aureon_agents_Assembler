@@ -53,6 +53,7 @@ from app.api.v1 import (
     studio_editor,
     studio_insights,
     studio_publishing,
+    studio_retention,
     system,
     trading,
     transcribe,
@@ -104,6 +105,7 @@ api_router.include_router(studio_editor.router)  # edits, uploads, render plans 
 api_router.include_router(studio_creative.router)  # creative Claude jobs, text suggestions
 api_router.include_router(studio_publishing.router)  # accounts, publications, OAuth callback
 api_router.include_router(studio_insights.router)  # calendar, insights, weekly reports
+api_router.include_router(studio_retention.router)  # archive, restore, recheck
 api_router.include_router(studio_publishing.media_router)  # /api/public/studio-media/{token}
 api_router.include_router(system.router)  # /api/v1/system (Phase 22 integrations card)
 # /api/v1/ingest/* + the V1.6.3 reads (role bearer tokens, docs/34)

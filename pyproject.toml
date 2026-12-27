@@ -38,9 +38,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    # Studio reference regression suite; no production requirement or worker.
-    "Pillow>=10,<15",
-    "mcp>=1.12,<2",
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
     "respx>=0.21",
@@ -65,7 +62,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.fitness" = ["data/*.json", "data/*.md"]
-"app.studio.b8" = ["contracts/*.json"]
+"app.studio" = ["project.schema.json"]
 
 [tool.ruff]
 line-length = 100
@@ -80,10 +77,6 @@ extend-exclude = [
     "app/aureon/positions.py",
     "tests/fixtures/aureon_v163",
     "tests/fixtures/aureon_v164",
-    # B8 reference import: retain tested source and fixtures until native port review.
-    # New native wrapper and native tests remain subject to all existing lint rules.
-    "app/studio/b8",
-    "tests/studio_b8",
 ]
 
 [tool.ruff.lint]
@@ -101,7 +94,7 @@ ignore = ["S101"]  # asserts are fine in tests
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-exclude = ["alembic/versions/", "tests/fixtures/aureon_v163/", "tests/fixtures/aureon_v164/", "app/studio/b8/", "tests/studio_b8/"]
+exclude = ["alembic/versions/", "tests/fixtures/aureon_v163/", "tests/fixtures/aureon_v164/"]
 
 [[tool.mypy.overrides]]
 # Aureon V1.6.3 strategy code, kept byte-for-byte as shipped (untyped, see docs/34).
@@ -111,10 +104,6 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = ["app.aureon.weekend_review", "app.aureon.sunday_review", "app.aureon.detector"]
 disallow_untyped_calls = false
-
-[[tool.mypy.overrides]]
-module = ["app.studio.b8.*"]
-ignore_errors = true
 
 [[tool.mypy.overrides]]
 module = ["asyncpg.*"]

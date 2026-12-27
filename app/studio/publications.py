@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import (
     StudioApproval,
+    StudioAsset,
     StudioJob,
     StudioMediaGrant,
     StudioPublication,
@@ -181,6 +182,8 @@ async def schedule(
         if account.status != "connected":
             raise StudioError(409, "account_unavailable", f"Reconnect {account.username} first.")
         sent = media_of(approval.artifact, d)
+        used = [sent["video"], sent["cover"], *d["media"]]
+        await _refuse_archived(db, brand, project_id, {m["assetId"] for m in used if m})
         rules.check(d, sent["video"], sent["cover"])
         publish_at, expires_at = slot(at, studio, now)
         taken = await db.scalar(
@@ -219,6 +222,21 @@ async def schedule(
     for pub in out:
         await db.refresh(pub)
     return sorted(out, key=lambda x: (x.publish_at, str(x.id))), True
+
+
+async def _refuse_archived(db: AsyncSession, brand: str, pid: str, assets: set[str]) -> None:
+    """A post is not planned with a file that retention took away."""
+    a = StudioAsset
+    gone = await db.scalar(
+        select(a.id)
+        .where(
+            a.brand_id == brand, a.project_id == pid, a.id.in_(assets),
+            a.quarantined_at.is_not(None),
+        )
+        .limit(1)
+    )  # fmt: skip
+    if gone is not None:
+        raise StudioError(409, "asset_archived", "The video is archived; restore it first.")
 
 
 def _duplicate(username: str, status: str) -> StudioError:

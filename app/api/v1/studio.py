@@ -250,7 +250,7 @@ def _summary(p: StudioProject, r: StudioRevision) -> dict[str, Any]:
 
 
 def asset_out(a: StudioAsset) -> StudioAssetOut:
-    gone = a.purged_at is not None
+    gone = a.purged_at is not None or a.quarantined_at is not None
     return StudioAssetOut(
         id=a.id,
         role=a.role,
@@ -261,6 +261,7 @@ def asset_out(a: StudioAsset) -> StudioAssetOut:
         license=a.license,
         attribution=a.attribution,
         available=not gone,
+        archived=a.quarantined_at is not None and a.purged_at is None,
         media=a.meta.get("media"),
         visual_hash=a.visual_hash,
         proxy_of=a.meta.get("proxyOf"),
