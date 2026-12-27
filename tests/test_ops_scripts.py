@@ -716,6 +716,15 @@ def test_backup_covers_every_schema_the_migrations_create(migrated: str) -> None
     assert sorted(set(found) - set(owned)) == []
 
 
+def test_default_data_dirs_include_profile_images() -> None:
+    out = subprocess.run(
+        ["bash", "-c", f'source {OPS / "lib.sh"}; echo "$BACKUP_DATA_DIRS"'],
+        env={**os.environ, "OPS_ENV_FILE": "/nonexistent"},
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert {"images", "finance-attachments", "profile-images"} <= set(out)
+
+
 @pytest.mark.db
 def test_real_backup_and_restore_drill(ops: Ops, migrated: str) -> None:
     if not shutil.which("pg_dump"):
