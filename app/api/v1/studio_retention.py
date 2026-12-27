@@ -14,6 +14,8 @@ from app.api.v1.studio import HIDDEN, ProjectId, StudioRoute
 from app.auth.deps import AdminRequired, DbSession
 from app.models.studio import StudioBrand
 from app.schemas.studio import (
+    StudioBackupIn,
+    StudioBackupOut,
     StudioJobOut,
     StudioKeepIn,
     StudioMediaJobIn,
@@ -21,8 +23,9 @@ from app.schemas.studio import (
     StudioRetentionIn,
     StudioRetentionOut,
 )
-from app.studio import jobs, projects, retention
+from app.studio import copies, jobs, projects, retention
 from app.studio.access import BrandContext, CanEdit, CanPublish, CanView
+from app.studio.errors import StudioError
 from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
@@ -81,6 +84,9 @@ async def _state(
         deleted_files=s.purged,
         archive_at=s.archive_at if studio.STUDIO_RETENTION_ENABLED else None,
         delete_at=retention.purge_at(s, studio),
+        delete_blocked=await copies.missing_for(db, studio, brand, s.archived)
+        if s.archived
+        else None,
     )
 
 
@@ -175,5 +181,33 @@ async def recheck_media(body: StudioMediaJobIn, ctx: CanEdit, db: DbSession) -> 
     )  # fmt: skip
     if created:
         ctx.record(db, "media_recheck_requested", job=str(job.id))
+    await db.commit()
+    return job
+
+
+@router.get("/brands/{brand}/backup", response_model=StudioBackupOut, openapi_extra=HIDDEN)
+async def backup_status(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> Any:
+    """How much of the brand's media has a checked copy on another disk."""
+    return await copies.status(db, studio, ctx.brand)
+
+
+@router.post(
+    "/brands/{brand}/backup", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+)
+async def start_backup(
+    body: StudioBackupIn, ctx: CanPublish, db: DbSession, studio: StudioSettingsDep
+) -> Any:
+    """Copy now, test a restore, or bring back missing and damaged files. Deletes nothing."""
+    if not studio.STUDIO_BACKUP_DIR:
+        raise StudioError(409, "backup_not_configured", "No backup folder is set.")
+    if body.project_id is not None:
+        await projects.get_project(db, ctx.brand, body.project_id)
+    job, created = await jobs.submit(
+        db, brand=ctx.brand, kind=copies.KIND, project_id=body.project_id,
+        payload={"action": body.action}, idempotency_key=body.idempotency_key,
+        created_by=ctx.user_id, max_open=3,
+    )  # fmt: skip
+    if created:
+        ctx.record(db, f"backup_{body.action}_requested", project=body.project_id, job=str(job.id))
     await db.commit()
     return job

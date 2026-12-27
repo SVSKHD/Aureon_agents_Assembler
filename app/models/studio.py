@@ -16,6 +16,7 @@
 - weekly_reports   one report per brand and week, computed from those rows.
 - library_items    media and templates a brand uses again, with their rights (migration 0066).
 - content_rules    standing orders for new drafts, each with an end (migration 0067).
+- media_copies     which file contents have a checked copy on another disk (migration 0068).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
 Every child table repeats `brand_id` in its foreign key, so a row can never point at another
@@ -644,6 +645,26 @@ class StudioPostingSlot(Base):
     local_time: Mapped[time] = mapped_column(Time, primary_key=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
+
+
+class StudioMediaCopy(Base):
+    """A file content in the backup folder (app/studio/backup.py). It belongs to no brand: two
+    brands with the same file share the copy."""
+
+    __tablename__ = "media_copies"
+    __table_args__ = (
+        CheckConstraint(f"sha256 ~ '{SHA_RE}'", name="sha256"),
+        {"schema": S},
+    )
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    copied_at: Mapped[datetime] = _now()
+    # Last read back completely.
+    checked_at: Mapped[datetime] = _now()
+    # Last restored to the media disk as a test.
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(String(64))
 
 
 class StudioContentRule(Base):

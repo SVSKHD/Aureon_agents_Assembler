@@ -44,6 +44,17 @@ class StudioSettings(BaseSettings):
     STUDIO_RETENTION_ENABLED: bool = False
     STUDIO_QUARANTINE_DAYS: int = Field(default=14, ge=7, le=365)
 
+    # Archived videos are deleted for good only when each has a checked copy in the backup folder
+    # and a restore from it was tested within three months.
+    STUDIO_DELETE_NEEDS_BACKUP: bool = True
+
+    # Nightly copy of the media to another disk (absolute path in the container). Empty = off. The
+    # folder must hold the file .spasta-studio-backup, which a person creates.
+    STUDIO_BACKUP_DIR: str = Field(default="", pattern=r"^(/[^\x00]*)?$")
+    STUDIO_BACKUP_MIN_FREE_GB: float = Field(default=20.0, ge=0, le=10_000)
+    STUDIO_BACKUP_GB_PER_RUN: float = Field(default=20.0, gt=0, le=2_000)
+    STUDIO_BACKUP_MB_PER_S: float = Field(default=20.0, ge=1, le=1_000)
+
     # Creative Claude jobs, run by the isolated `studio-creative` container. Off by default, and
     # with a budget of 0 nothing can be started. Budgets are per calendar month (IST), in USD.
     STUDIO_CREATIVE_ENABLED: bool = False

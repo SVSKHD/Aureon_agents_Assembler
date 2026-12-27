@@ -7,19 +7,49 @@ from datetime import timedelta
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models.studio import StudioPublication, StudioSocialAccount
+from app.models.studio import StudioJob, StudioPublication, StudioSocialAccount
+from app.studio.copies import KIND as BACKUP
 from app.studio.settings import studio_settings
 
 PATH = "/dev/studio"
 SEVERITY = {"needs_review": "error", "missed": "warning", "failed": "warning"}
 
 
+async def _backups(
+    maker: async_sessionmaker[AsyncSession],
+) -> list[tuple[str, str, str, str, str]]:
+    async with maker() as db:
+        failed = await db.scalars(
+            select(StudioJob)
+            .where(
+                StudioJob.kind == BACKUP, StudioJob.status == "failed",
+                StudioJob.finished_at > func.now() - timedelta(days=1),
+            )
+            .order_by(StudioJob.finished_at.desc())
+            .limit(20)
+        )  # fmt: skip
+        return [
+            (
+                "studio_backup",
+                f"{j.brand_id}:{j.error_code}",
+                "error",
+                f"Studio media backup: {j.brand_id}",
+                f"{j.error or j.error_code or ''} (job {j.id})",
+            )
+            for j in failed
+        ]
+
+
 async def collect(
     maker: async_sessionmaker[AsyncSession],
 ) -> list[tuple[str, str, str, str, str]]:
-    """(kind, key, severity, title, detail). Nothing is read while publishing is off."""
-    if not studio_settings().STUDIO_PUBLISHING_ENABLED:
-        return []
+    """(kind, key, severity, title, detail). Nothing is read for what is switched off."""
+    studio = studio_settings()
+    out: list[tuple[str, str, str, str, str]] = []
+    if studio.STUDIO_BACKUP_DIR:
+        out += await _backups(maker)
+    if not studio.STUDIO_PUBLISHING_ENABLED:
+        return out
     async with maker() as db:
         posts = await db.scalars(
             select(StudioPublication)
@@ -38,7 +68,7 @@ async def collect(
         accounts = await db.scalars(
             select(StudioSocialAccount).where(StudioSocialAccount.status == "needs_reconnect")
         )
-        out = [
+        out += [
             (
                 "studio_post",
                 f"{p.id}:{p.status}:{p.attempts}",

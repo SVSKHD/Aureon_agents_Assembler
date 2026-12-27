@@ -28,7 +28,9 @@ from tests.test_studio_publishing_db import (  # noqa: F401
 )
 
 pytestmark = pytest.mark.db
-STUDIO = PUB.model_copy(update={"STUDIO_RETENTION_ENABLED": True})
+STUDIO = PUB.model_copy(
+    update={"STUDIO_RETENTION_ENABLED": True, "STUDIO_DELETE_NEEDS_BACKUP": False}
+)
 URL = f"{API}/{BRAND}/projects/reel-1/media"
 VIDEO = f"projects/{BRAND}/reel-1/reel.mp4"
 

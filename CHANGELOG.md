@@ -70,6 +70,10 @@
   end, an accountable person and one try a day (`STUDIO_AUTOMATION_ENABLED`, off); planned drafts in
   the calendar; approved posts can be queued at the next free posting time. Rules never approve or
   post. Migration **0067** (1 table).
+- Media backup to another disk, off until `STUDIO_BACKUP_DIR` is set: copies named by fingerprint and
+  read back, monthly restore tests, restore of missing, damaged or deleted files, limits on space,
+  amount and speed. Retention deletes nothing without a checked copy and a tested restore
+  (`STUDIO_DELETE_NEEDS_BACKUP`). Migration **0068** (1 table).
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

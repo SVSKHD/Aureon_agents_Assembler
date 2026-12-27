@@ -1,0 +1,13 @@
+# Gives the Studio worker the folder on ANOTHER disk that holds the media backup. Optional:
+#   COMPOSE_FILE=compose.yaml:deploy/compose.studio-backup.yaml
+#   STUDIO_BACKUP_HOST_DIR=/mnt/<other disk>/spasta-studio-backup
+#   STUDIO_BACKUP_DIR=/studio-backup
+# The folder must exist and hold the file .spasta-studio-backup (docs/54-studio.md).
+services:
+  studio-worker:
+    volumes:
+      - type: bind
+        source: ${STUDIO_BACKUP_HOST_DIR:?set STUDIO_BACKUP_HOST_DIR}
+        target: /studio-backup
+        bind:
+          create_host_path: false

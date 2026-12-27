@@ -839,6 +839,130 @@
     ],
     "type": "object"
    },
+   "StudioBackupIn": {
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "enum": [
+       "copy",
+       "test",
+       "restore"
+      ],
+      "type": "string"
+     },
+     "idempotency_key": {
+      "pattern": "^[A-Za-z0-9._:-]{8,120}$",
+      "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "action",
+     "idempotency_key"
+    ],
+    "type": "object"
+   },
+   "StudioBackupOut": {
+    "description": "The brand's media on the backup disk, as far as the last jobs know.",
+    "properties": {
+     "bytes": {
+      "type": "integer"
+     },
+     "configured": {
+      "type": "boolean"
+     },
+     "copied_bytes": {
+      "type": "integer"
+     },
+     "copied_files": {
+      "type": "integer"
+     },
+     "damaged_copies": {
+      "type": "integer"
+     },
+     "files": {
+      "type": "integer"
+     },
+     "last_copy_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_job_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_restore_test_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "oldest_check_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "configured",
+     "files",
+     "bytes",
+     "copied_files",
+     "copied_bytes",
+     "damaged_copies",
+     "oldest_check_at",
+     "last_copy_at",
+     "last_restore_test_at",
+     "last_job_id",
+     "last_error"
+    ],
+    "type": "object"
+   },
    "StudioBrandOut": {
     "properties": {
      "capabilities": {
@@ -2783,6 +2907,16 @@
        }
       ]
      },
+     "delete_blocked": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "deleted_files": {
       "type": "integer"
      },
@@ -2809,7 +2943,8 @@
      "archived_bytes",
      "deleted_files",
      "archive_at",
-     "delete_at"
+     "delete_at",
+     "delete_blocked"
     ],
     "type": "object"
    },
@@ -6284,6 +6419,111 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/backup": {
+   "get": {
+    "description": "How much of the brand's media has a checked copy on another disk.",
+    "operationId": "backup_status_api_v1_studio_brands__brand__backup_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioBackupOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Backup Status",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Copy now, test a restore, or bring back missing and damaged files. Deletes nothing.",
+    "operationId": "start_backup_api_v1_studio_brands__brand__backup_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioBackupIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Start Backup",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "publish"
    }
   },
   "/api/v1/studio/brands/{brand}/calendar": {

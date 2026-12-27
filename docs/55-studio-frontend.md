@@ -130,6 +130,10 @@ Entries are the publications themselves. `free_slots` are planned times without 
 content rule will ask for: show them differently from posts, because nothing is posted.
 "Add to queue" is `POST .../projects/{id}/publications/queue`; it answers the chosen times.
 
+**Backup.** `GET .../backup`: show `copied_files` of `files`, the last restore test and `last_error`.
+`configured: false` means that every video exists once: say so. `delete_blocked` in `GET .../media` is why
+an archived video is not deleted.
+
 **Content rules.** `/content-rules`: say "makes drafts, posts nothing", show the cost per draft times the
 runs until `ends_on`, `last_error` in words, and that saving authorizes the cost in your name.
 
