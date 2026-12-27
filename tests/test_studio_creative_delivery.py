@@ -64,6 +64,25 @@ class TestEditableDelivery(unittest.TestCase):
                 clip["hidden"] = True
         self.assert_refused()
 
+    def test_layers_nobody_can_see_do_not_count(self) -> None:
+        for change in ({"scale": 0}, {"opacity": 0}, {"scaleX": 0}):
+            with self.subTest(change=change):
+                self.timeline = delivery.example_timeline("motiondozze", "ai-test")
+                for clip in self.timeline["clips"]:
+                    clip["transform"].update(change)
+                self.assert_refused()
+        # A layer that fades in from nothing is visible.
+        for clip in self.timeline["clips"]:
+            clip["transform"] = {"x": 50, "y": 50, "scale": 1, "rotation": 0, "opacity": 0}
+            clip["keyframes"] = [{"frame": 10, "prop": "opacity", "value": 1}]
+        delivery.validate_delivery(self.manifest, self.timeline, "Caption")
+
+    def test_blank_text_does_not_count(self) -> None:
+        self.timeline["clips"] = [c for c in self.timeline["clips"] if c["track"] == "text"]
+        for clip in self.timeline["clips"]:
+            clip["text"] = "  "
+        self.assert_refused()
+
     def test_clip_cannot_extend_past_scene(self) -> None:
         self.timeline["clips"][0]["duration"] += 1
         self.assert_refused()
@@ -85,8 +104,13 @@ class TestEditableDelivery(unittest.TestCase):
         }  # fmt: skip
         delivery.validate_export_facts(self.timeline, facts)
         for key, value in (
-            ("frames", 899), ("fps", "25"), ("fps", None), ("width", 720),
-            ("constantRate", False), ("squarePixels", False), ("kind", "image"),
+            ("frames", 899),
+            ("fps", "25"),
+            ("fps", None),
+            ("width", 720),
+            ("constantRate", False),
+            ("squarePixels", False),
+            ("kind", "image"),
         ):
             with self.subTest(key=key, value=value):
                 changed = {**facts, key: value}
@@ -102,8 +126,10 @@ class TestEditableDelivery(unittest.TestCase):
         ]  # fmt: skip
         delivery.validate_source_facts(self.timeline, assets, original)
         for key, value in (
-            ("sha256", "final"), ("media_type", "application/octet-stream"),
-            ("meta", {}), ("meta", {"media": {"kind": "video", "seconds": 5}}),
+            ("sha256", "final"),
+            ("media_type", "application/octet-stream"),
+            ("meta", {}),
+            ("meta", {"media": {"kind": "video", "seconds": 5}}),
         ):
             with self.subTest(key=key, value=value):
                 altered = [{**assets[0], key: value}, assets[1]]

@@ -151,18 +151,23 @@ async def test_a_new_project_and_its_cost(
 
 
 async def test_flattened_creative_output_is_refused_and_preserved(
-    make_env: EnvFactory, settings: Settings, tmp_path: Path  # noqa: F811
+    make_env: EnvFactory,
+    settings: Settings,
+    tmp_path: Path,  # noqa: F811
 ) -> None:
     studio_root(settings)
     async with make_env() as env:
         await grant(env, "a")
         s = await start(env)
-        flattened = PROJECT + """
+        flattened = (
+            PROJECT
+            + """
 p = out / 'manifest.json'
 m = json.loads(p.read_text())
 m['native_project'] = None
 p.write_text(json.dumps(m))
 """
+        )
         await work(env, settings, tmp_path / "bin", flattened)
         job = await job_of(env, s)
         assert (job["status"], job["error_code"]) == ("failed", "creative_delivery_invalid")

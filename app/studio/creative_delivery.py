@@ -70,6 +70,16 @@ def _refuse(message: str) -> StudioError:
     return StudioError(422, "creative_delivery_invalid", message)
 
 
+def _shown(clip: dict[str, Any]) -> bool:
+    """False when a layer can never be seen: no size or no opacity, and nothing animates it."""
+    t = clip["transform"]
+    moving = {k["prop"] for k in clip["keyframes"]}
+    return (t["opacity"] > 0 or "opacity" in moving) and (
+        (t["scale"] > 0 and t.get("scaleX", 1) > 0 and t.get("scaleY", 1) > 0)
+        or bool(moving & {"scale", "scaleX", "scaleY"})
+    )
+
+
 def validate_delivery(manifest: Manifest, timeline: dict[str, Any] | None, caption: str) -> None:
     """Require a real source timeline plus finished deliverables for the editable profile."""
     roles = {a.id: a.role for a in manifest.assets}
@@ -104,9 +114,10 @@ def validate_delivery(manifest: Manifest, timeline: dict[str, Any] | None, capti
             and clip["track"] in VISUAL
             and not clip["hidden"]
             and not tracks[clip["trackId"]]["hidden"]
+            and _shown(clip)
             and (
                 roles.get(asset) in ("scene", "image", "model")
-                or clip.get("text")
+                or (clip.get("text") or "").strip()
                 or clip.get("shape")
                 or clip.get("scene3d")
                 or clip.get("particles")
