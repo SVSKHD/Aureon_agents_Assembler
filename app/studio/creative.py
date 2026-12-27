@@ -35,8 +35,17 @@ from app.models.studio import StudioAsset, StudioBrand, StudioCreativeRun, Studi
 from app.plugins.context import AiNecessity, AiPurpose, ai_purpose
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, edits, importer, jobs, narration, projects, renders
-from app.studio.documents import Strict, asset_refs, hash_obj, parse_json
+from app.studio import (
+    compose,
+    creative_delivery,
+    edits,
+    importer,
+    jobs,
+    narration,
+    projects,
+    renders,
+)
+from app.studio.documents import EFFECTS_FILE, Strict, asset_refs, hash_obj, parse_json
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles, write_new
 from app.studio.media import PROBED
@@ -124,14 +133,14 @@ async def require_budget(
 
 def missing_parts(
     files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset],
-    compositor: bool,
+    by: renders.Maker,
 ) -> dict[str, str]:  # fmt: skip
     """{part id: key} of what an export still needs. Finished scenes are not in it, nor those
     that Studio draws itself."""
     plan = renders.plan(rev, assets)
     if plan.mode != "native":
         raise StudioError(409, "nothing_to_make", "Studio renders this revision without a model.")
-    return renders.undrawn(files, brand, rev, assets, plan, compositor)
+    return renders.undrawn(files, brand, rev, assets, plan, by)
 
 
 async def request(
@@ -197,9 +206,8 @@ async def request(
         if unknown := [a for a in asked["asset_ids"] if a not in assets]:
             raise StudioError(404, "asset_not_found", f"Asset {unknown[0]} is not here.")
         if kind == "parts":
-            missing = await asyncio.to_thread(
-                missing_parts, files, brand, rev, assets, studio.STUDIO_COMPOSITOR_ENABLED
-            )
+            by = await asyncio.to_thread(renders.maker, files, studio)
+            missing = await asyncio.to_thread(missing_parts, files, brand, rev, assets, by)
             wanted = sorted(set(body["parts"])) or sorted(missing)
             if ready := [w for w in wanted if w not in missing]:
                 raise StudioError(409, "part_ready", f"{ready[0]} needs no new file.")
@@ -246,27 +254,44 @@ scene, image, narration, music, sound_effect, model, source, other. List every f
 scene, narration segment and source file as its own asset, so that one can be changed later
 without making the others again.
 """
-EDITABLE_PROJECT = """The editable-v1 delivery profile is required for this job.
+_EDITABLE = """The {profile} delivery profile is required for this job.
 - Set manifest.native_project to project.json, never null. Provide the finished original_video,
-  a cover and a non-empty caption, plus the real editable schema-4 timeline and source assets.
+  a cover and a non-empty caption, plus the real editable schema-{schema} timeline and source
+  assets.
 - Read project.example.json for the shape and project.schema.json for the exact editor fields.
   Replace example IDs, assets, scene durations and content with the actual edit. The example
   is not a storyboard. Scene and clip times are frames; scene clips start within that scene.
 - Each scene needs a separate visible editable visual layer; never use the final video as a
   source clip. Keep titles, narration segments and sound separate from scene footage whenever
   possible. Use asset IDs that are listed in the manifest. Preserve source and licensing data.
-- The MP4 dimensions, frame rate and exact total frame count must match the timeline.
+{more}- The MP4 dimensions, frame rate and exact total frame count must match the timeline.
 - Write project.json before manifest.json. Do not claim support for effects not in the editor.
   If the deliverables cannot be made, report the limitation instead of making a flattened fake.
 """
+_PHASE_2 = """- Give every scene its "meta": the role in the story, the spoken script, the asset IDs
+  of its picture and narration, and under "sources" each claim with the address it comes from. Leave
+  a claim out rather than give an address you did not read.
+- Write the post text in the timeline: "caption" without hashtags, "hashtags" as "#one #two",
+  "coverAssetId" the cover. Leave the manifest's caption out.
+- Layers that come back in several scenes belong in "compositions" once; each use is a clip with
+  "comp". A composition cannot contain another one.
+- effects.json lists the effects of the editor with their parameters; use no others.
+- Use the fonts Geist or Geist Mono for text layers. List scripts that made a picture as assets
+  with role source. Leave out "origin" and "rendered": Studio fills them in.
+"""
+EDITABLE_PROJECT = {
+    creative_delivery.V1: _EDITABLE.format(profile="editable-v1", schema=4, more=""),
+    creative_delivery.PROFILE: _EDITABLE.format(profile="editable-v2", schema=5, more=_PHASE_2),
+}
 SOME_FILES = """List the files you made in out/files.json, written last:
 [{"path": "file.mp4", "role": "scene", "part": null, "license": "", "attribution": ""}]
 Roles: cover, caption, scene, image, narration, music, sound_effect, source, other.
 """
 PARTS = """Make only the parts listed in context.json under "parts", one file each, and set "part"
 to the part's id. A picture part (role scene) is a video of exactly the given width, height,
-frames per second and number of frames, with a transition drawn inside the scenes it touches. The
-part "sound" (role narration) is one finished mix as long as the whole video.
+frames per second and number of frames. A transition is drawn in the first frames of the scene
+it leads into, over the last picture of the scene before. The part "sound" (role narration) is
+one finished mix as long as the whole video.
 """
 
 
@@ -280,8 +305,8 @@ of this computer; leave a segment out when the service refuses it, and say so.
 
 def _parts_context(rev: StudioRevision, parts: dict[str, str]) -> tuple[dict[str, Any], set[str]]:
     """Only the clips the wanted parts are made of, and the assets those use."""
-    t = rev.timeline
-    assert t is not None
+    assert rev.timeline is not None
+    t = compose.expand(rev.timeline)  # a part shows the layers, not the name of a composition
     scenes = [s["id"] for s in t["scenes"]]
     lengths = {s["id"]: s["duration"] for s in t["scenes"]}
     near: set[Any] = {None}
@@ -303,7 +328,7 @@ def _parts_context(rev: StudioRevision, parts: dict[str, str]) -> tuple[dict[str
             up = by_id[up].get("parentId")
     clips = list(keep.values())
     context = {
-        "timeline": edits.outline(t),
+        "timeline": edits.outline(rev.timeline),
         "clips": clips,
         "parts": [
             {"id": p, "frames": lengths.get(p.removeprefix("scene:"), sum(lengths.values()))}
@@ -337,10 +362,10 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
     if row.kind == "project":
         context["project_id"] = project_id_of(row.id)
         task = NEW_PROJECT
-        if row.request.get("delivery_profile") == creative_delivery.PROFILE:
-            context["delivery_profile"] = creative_delivery.PROFILE
+        if (profile := row.request.get("delivery_profile")) in creative_delivery.PROFILES:
+            context["delivery_profile"] = profile
             task = NEW_PROJECT.replace('"native_project": null', '"native_project": "project.json"')
-            task += EDITABLE_PROJECT
+            task += EDITABLE_PROJECT[profile]
     else:
         async with run.maker() as db:
             pid = str(row.project_id)
@@ -373,12 +398,14 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
         new = spool.prepare(row.id.hex)
         _copy_inputs(run.files, inputs, new / "work" / "in")
         write_new(new / "work" / "context.json", json.dumps(context, ensure_ascii=False).encode())
-        if context.get("delivery_profile") == creative_delivery.PROFILE:
-            example = creative_delivery.example_timeline(row.brand_id, project_id_of(row.id))
+        if profile := context.get("delivery_profile"):
+            example = creative_delivery.example_of(profile, row.brand_id, project_id_of(row.id))
             write_new(new / "work" / "project.example.json", json.dumps(example).encode())
             write_new(
-                new / "work" / "project.schema.json", creative_delivery.SCHEMA_FILE.read_bytes()
+                new / "work" / "project.schema.json",
+                creative_delivery.SCHEMA_FILES[profile].read_bytes(),
             )
+            write_new(new / "work" / "effects.json", EFFECTS_FILE.read_bytes())
         request = {
             "model": row.model, "max_turns": row.max_turns, "max_seconds": row.max_seconds,
             "max_usd": str(row.max_cost_usd), "max_bytes": run.files.import_max,

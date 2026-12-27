@@ -137,14 +137,14 @@ def _changed(ops: list[dict[str, Any]], start: list[dict[str, Any]] | None = Non
         ({"op": "scene.set", "id": "s2", "changes": {"background": "#fff"}}, ["scene:s2"]),
         ({"op": "scene.set", "id": "s2", "changes": {"duration": 90}}, ["scene:s2", "sound"]),
         ({"op": "scene.set", "id": "s2", "changes": {"name": "x"}}, []),
-        ({"op": "track.set", "id": "t-music", "changes": {"muted": True}}, ["sound"]),
+        ({"op": "track.set", "id": "t-music", "changes": {"muted": True}}, []),  # no sound at all
         ({"op": "timeline.set", "changes": {"name": "Other"}}, []),
-        ({"op": "scene.move", "id": "s3", "index": 0}, ["sound"]),  # the pictures are the same
+        ({"op": "scene.move", "id": "s3", "index": 0}, []),  # the music is on the whole video
         ({"op": "scene.remove", "id": "s3"}, ["sound"]),
-        # Both sides of a transition show both scenes.
+        # The later scene draws the transition.
         (
             {"op": "scene.set", "id": "s2", "changes": {"transition": {"type": "fade",
-             "frames": 10}}}, ["scene:s1", "scene:s2", "scene:s3", "sound"],
+             "frames": 10}}}, ["scene:s2"],
         ),
     ],
 )  # fmt: skip
@@ -161,11 +161,19 @@ def test_dependencies_between_scenes_count() -> None:
     parent = {"op": "clip.set", "id": "c2", "changes": {"parentId": "c1"}}
     move = {"op": "clip.set", "id": "c1", "changes": {"transform": {"x": 5}}}
     assert _changed([move], [parent]) == ["scene:s1", "scene:s2"]
-    logo = {"op": "clip.add", "clip": {**_timeline()["clips"][1], "id": "logo", "sceneId": None}}
+    total = sum(s["duration"] for s in _timeline()["scenes"])
+    mark = {**_timeline()["clips"][1], "id": "logo", "sceneId": None, "duration": total}
+    logo = {"op": "clip.add", "clip": mark}
     everywhere = [f"scene:s{i}" for i in range(4)]
     assert _changed([logo]) == everywhere
     longer = {"op": "scene.set", "id": "s0", "changes": {"duration": 61}}
-    assert _changed([longer], [logo]) == [*everywhere, "sound"]  # the logo's time moved
+    assert _changed([longer], [logo]) == [
+        "scene:s0",
+        "scene:s3",
+        "sound",
+    ]  # the last one loses the logo
+    mark["keyframes"] = [{"frame": 0, "prop": "x", "value": 1}]
+    assert _changed([longer], [logo]) == [*everywhere, "sound"]  # the place in its animation moved
 
 
 def test_changed_asset_bytes_change_the_part() -> None:

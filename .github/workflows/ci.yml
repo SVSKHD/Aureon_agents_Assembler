@@ -37,6 +37,10 @@ jobs:
           cache: false
       # ffmpeg/ffprobe: the Studio media tests (tests/test_studio_media.py)
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # The editor's compositor for tests/test_studio_engine.py; the runner has Google Chrome.
+      - name: Build the Studio engine page
+        working-directory: studio-engine
+        run: npm ci --no-audit --no-fund --ignore-scripts && npm run build
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .

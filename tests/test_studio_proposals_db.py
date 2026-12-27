@@ -90,7 +90,7 @@ async def test_a_proposal_saves_nothing_until_a_person_applies_it(
         ai.answer = "Here:\n" + json.dumps(_says(_set(text="Slowly", style={"weight": 500})))
         got = await _ask(env)
         assert got["changed_parts"] == ["scene:hook"]
-        assert got["kept_parts"] == ["scene:explanation", "sound"]
+        assert got["kept_parts"] == ["scene:explanation"]  # every clip is silent
         assert (got["frames_before"], got["frames_after"], got["cost_usd"]) == (900, 900, "0.02")
         assert ai.calls[0]["budget"] == "studio"
         sent = ai.calls[0]["messages"][0]["content"]

@@ -1,6 +1,7 @@
 # 55. Spasta Studio: handoff to the ASTRA frontend
 
-The contract is `docs/openapi-studio.json` (72 paths). Generate types from it. A test fails when the
+The contract is `docs/openapi-studio.json` (74 paths). How each interface, patch, generation request and MCP
+tool of the Phase 2 editor maps to it: **docs/58-studio-phase2.md**. Generate types from it. A test fails when the
 API and that file differ; `python scripts/export_studio_openapi.py` writes it again, and the diff
 shows what the frontend has to follow. The rules behind the API are in docs/54-studio.md.
 
@@ -56,6 +57,10 @@ paid or external work ended without a known result. It is never repeated by itse
 **Project list.** `GET /brands/{brand}/projects?state&cursor&limit`: pass `next_cursor` on until it is
 null. Items are summaries without timelines.
 
+**New project.** `POST /brands/{brand}/projects` with `{title, aspect, fps, brief}`, or `{timeline}` for the first save of
+one made in the browser: 201, or 200 when it is there already. Files come after that (docs/58, "Files of a project
+made in the browser").
+
 **Import.** `POST .../imports {folder, idempotency_key}`, poll the job, open the project.
 
 **Project.** `GET .../projects/{id}`: assets, current title and caption, active approval. Play
@@ -72,12 +77,16 @@ null. Items are summaries without timelines.
 2. `POST .../edits {base_revision, edits}`: up to 200 edits make one revision, or none. `set` is a
    JSON merge patch. Save when a person pauses, not on every key stroke: each save stores a
    whole revision.
-3. The answer's `changed_parts` names the scenes to draw again.
+   The editor's `Patch[]` go unchanged to `POST .../patches {base_revision, patches, scope}`: split, trim, insert and
+   remove frames and the rest. `.../patches/preview` says what they would change and saves nothing.
+3. The answer's `changed_parts` names the scenes to draw again. This, not the browser's own cache, decides
+   what an export makes.
 4. Parts with `drawable: true` are made by Studio when it renders. For the others show
    `unsupported`; the editor delivers them (docs/54, "What another compositor has to deliver"), or a
    creative job of kind `parts` makes them.
-5. Before `STUDIO_COMPOSITOR_ENABLED` goes on, compare Studio's frames with the editor's for every
-   entry of `ASSUMED` in `app/studio/drawable.py`, and say which are wrong.
+5. `unsupported: ["engine_offline"]`: the server's engine was never started; `["compositor_off"]`: drawing is
+   switched off. Both are for an administrator.
+6. `409 scene_locked`: offer to unlock the scene, as a change of its own.
 
 **Undo.** Revisions never change. Load an older one and save its content as a new revision.
 
@@ -157,7 +166,7 @@ scene), optional `clip_ids` and `instructions`. It costs one answer of Claude an
 sends `edits` unchanged to `POST .../edits` with `base_revision`; "Discard" sends nothing. `new_media`
 says what has to be made or uploaded first. After `proposal_refused` (502) nothing changed, but the
 answer was paid: do not repeat it by itself. Moving, trimming, text, volume and timing always go
-straight to `.../edits`, without AI. An edit the v4 editor could not open is refused as
+straight to `.../edits`, without AI. An edit the editor could not open is refused as
 `invalid_timeline`, naming the field.
 
 **Checks.** `GET .../revisions/{n}/qa` beside the approval: show `fail` and `warn` with a jump to `at`

@@ -77,6 +77,14 @@
 - `scripts/studio_mcp.py`: Studio as MCP tools, as a client of the API with a person's own login.
   Reading by default; `--allow edit|spend|schedule` adds more; approving is never offered. One test
   goes the whole way from a brief to the archive through it. No migration.
+- Spasta Studio fits the Phase 2 editor ([docs/58](docs/58-studio-phase2.md)): timeline schema 5 with
+  compositions, scene notes, sources, covers and hashtags (3 and 4 still work); the editor's patches on the
+  server (`.../patches`, `.../patches/preview`) and new projects without a folder; Claude's
+  `claude-project.json` packages; 26 of the editor's 36 MCP tool names (`serve --editor`), the others refused
+  with a reason. No migration.
+- The editor's own compositor and sound mix, unmodified, in an opt-in image (`studio-engine`,
+  `STUDIO_ENGINE_DIR`): exports look as in the editor. Studio's small compositor was corrected against it and
+  no longer draws text. Moving a still layer no longer draws every scene again.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

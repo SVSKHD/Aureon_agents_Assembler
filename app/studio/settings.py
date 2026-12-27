@@ -33,9 +33,18 @@ class StudioSettings(BaseSettings):
     STUDIO_UPLOAD_MAX_GB: float = Field(default=2.0, gt=0, le=50)
     # The longest video Studio renders.
     STUDIO_RENDER_MAX_SECONDS: int = Field(default=900, ge=10, le=7200)
-    # Draw native scenes and mix their sound here, as far as docs/54-studio.md lists. Off until the
-    # editor's team confirmed the assumptions: what Studio draws must look like the editor.
+    # Draw native scenes and mix their sound here. Without the engine below: only what
+    # docs/54-studio.md lists; everything else has to be delivered.
     STUDIO_COMPOSITOR_ENABLED: bool = False
+    # The editor's own compositor (docs/58-studio-phase2.md): the built page, and the headless
+    # Chromium that runs it. Both are in the image `studio-engine`. Empty = without it.
+    STUDIO_ENGINE_DIR: str = Field(default="", pattern=r"^(/[^\x00]*)?$")
+    STUDIO_ENGINE_BROWSER: str = Field(
+        default="/usr/lib/chromium/chromium-headless-shell", pattern=r"^/[^\x00]+$"
+    )
+    # Chromium's inner sandbox. The worker's container drops every capability, so it cannot start
+    # there; the container and a page without network are the boundary then.
+    STUDIO_ENGINE_SANDBOX: bool = True
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 

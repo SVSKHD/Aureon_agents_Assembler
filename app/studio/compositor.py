@@ -1,9 +1,11 @@
 """Draws the scenes and mixes the sound of a native timeline (what app/studio/drawable.py allows).
 
-Every frame is computed from the document alone: the same scene always gives the same pixels
-before encoding, and a scene can be drawn without the others. FFmpeg decodes, scales, rasterises
-text and encodes; numpy puts the layers together in the picture's own (sRGB) values, as a browser
-does. Everything here blocks: call it in a thread. `stop` is looked at between frames.
+The simple half of the editor's compositor, for a server without a browser (engine.py has all of
+it). Every frame is computed from the document alone: the same scene always gives the same pixels
+before encoding, and a scene can be drawn without the others. FFmpeg decodes, scales and encodes;
+numpy puts the layers together in the picture's own (sRGB) values, as a browser does. Timelines
+come with their compositions expanded. Everything here blocks: call it in a thread. `stop` is
+looked at between frames.
 """
 
 from __future__ import annotations
@@ -11,8 +13,8 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import re
 import signal
-import struct
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
@@ -25,19 +27,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from app.music.media import INPUT_GUARD, file_arg
-from app.studio.drawable import PICTURES, WORDS, colour, fade, value
+from app.studio.browser import Stopped
+from app.studio.drawable import background, colour, drawn, fade, moving, source_time, value
 from app.studio.errors import StudioError
 from app.studio.media import _QUIET, _x264
 
 F32 = NDArray[np.floating[Any]]  # always float32
 RATE = 48_000
 MAX_LAYER = 4096  # pixels a side, for one decoded picture
-LINE = 1.2
-FONT_WEIGHTS = (100, 200, 300, 400, 500, 600, 700, 800, 900)
-
-
-class Stopped(Exception):
-    pass
+CORNER = 1.5  # a rectangle's, in percent of the picture's width
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,11 +50,9 @@ class Studio:
 
     ffmpeg: str
     sources: dict[str, Source]
-    fonts: Path
     work: Path
     stop: Callable[[], bool] = lambda: False
     threads: int = 2
-    _text: dict[Any, F32] = field(default_factory=dict)
     _still: dict[Any, F32] = field(default_factory=dict)
 
 
@@ -102,10 +98,19 @@ def _even(v: float) -> int:
     return max(1, round(v))
 
 
+def _frame(c: dict[str, Any], src: Source, w: int, h: int) -> tuple[float, float]:
+    """The box that shows the media: the picture, or a smaller one for a picture-in-picture."""
+    if src.media["kind"] == "video" or c.get("fit") == "cover":
+        return w, h
+    return (w * 0.96, h * 0.54) if c["track"] == "video" else (w * 0.5, h * 0.36)
+
+
 def _box(c: dict[str, Any], src: Source, w: int, h: int) -> tuple[float, float]:
     """The size of the whole media at scale 1."""
     mw, mh = src.media["width"], src.media["height"]
-    k = (max if c.get("fit") == "cover" else min)(w / mw, h / mh)
+    fw, fh = _frame(c, src, w, h)
+    cover = (c.get("fit") or ("cover" if src.media["kind"] == "video" else "contain")) == "cover"
+    k = (max if cover else min)(fw / mw, fh / mh)
     return mw * k, mh * k
 
 
@@ -129,36 +134,37 @@ def _decode_size(c: dict[str, Any], src: Source, w: int, h: int) -> tuple[int, i
     return _even(bw * k), _even(bh * k)
 
 
-def _shape_media(c: dict[str, Any], px: F32, w: int, h: int, box: tuple[float, float]) -> F32:
-    """Cut away what `fit: cover`, crop and mask hide. Works in the decoded size."""
+def number(src: Source, seconds: float) -> int:
+    """The frame of a video that is shown at this second."""
+    n = int(max(seconds, 0) * float(Fraction(src.media["fps"])) + 1e-4)
+    return int(min(n, (src.media.get("frames") or math.inf) - 1))
+
+
+def _shape_media(c: dict[str, Any], px: F32, frame: tuple[float, float], k: float) -> F32:
+    """Cut away what lies outside the box, its crop or its mask. `k`: pixels here per pixel of the
+    picture."""
     ph, pw = px.shape[:2]
-    keep = np.ones((ph, pw), np.float32)
-    x = (np.arange(pw, dtype=np.float32) + 0.5) / pw
-    y = (np.arange(ph, dtype=np.float32) + 0.5) / ph
-    changed = False
-    fx, fy = min(1.0, w / box[0]), min(1.0, h / box[1])  # the visible share of the media
-    if fx < 0.9999 or fy < 0.9999:
-        keep *= (np.abs(x - 0.5) * 2 <= fx) & (np.abs(y - 0.5) * 2 <= fy)[:, None]
-        changed = True
-    if crop := {k: v for k, v in (c.get("crop") or {}).items() if v}:
-        sx, sy = (x - 0.5) / fx + 0.5, (y - 0.5) / fy + 0.5  # within the shown part
-        keep *= (sx >= crop.get("l", 0) / 100) & (sx <= 1 - crop.get("r", 0) / 100)
-        keep *= ((sy >= crop.get("t", 0) / 100) & (sy <= 1 - crop.get("b", 0) / 100))[:, None]
-        changed = True
+    x = (np.arange(pw, dtype=np.float32) + 0.5 - pw / 2) / k  # from the box's centre
+    y = (np.arange(ph, dtype=np.float32) + 0.5 - ph / 2) / k
+    fw, fh = frame
     if c.get("mask") == "circle":
-        shown_w, shown_h = pw * fx, ph * fy
-        r = min(shown_w, shown_h) / 2
-        d = np.hypot((x - 0.5) * pw, ((y - 0.5) * ph)[:, None])
-        keep *= np.clip(r - d + 0.5, 0, 1)
-        changed = True
-    return px * keep[..., None] if changed else px
+        keep = np.clip((min(fw, fh) / 2 - np.hypot(x, y[:, None])) * k + 0.5, 0, 1)
+    else:
+        crop = {"l": 0, "t": 0, "r": 0, "b": 0} | (c.get("crop") or {})
+        left, right = (crop["l"] / 100 - 0.5) * fw, (0.5 - crop["r"] / 100) * fw
+        top, bottom = (crop["t"] / 100 - 0.5) * fh, (0.5 - crop["b"] / 100) * fh
+        if left <= x[0] and right >= x[-1] and top <= y[0] and bottom >= y[-1]:
+            return px
+        across = np.clip(np.minimum(x - left, right - x) * k + 0.5, 0, 1)
+        down = np.clip(np.minimum(y - top, bottom - y) * k + 0.5, 0, 1)
+        keep = across * down[:, None]
+    out: F32 = px * keep[..., None].astype(np.float32)
+    return out
 
 
-def matrix(w: int, h: int, tag: Any = None) -> str:
-    """The colour matrix of a video; without a tag, by its size, as players do."""
-    if tag in ("smpte170m", "bt470bg", "bt601"):
-        return "bt601"
-    return "bt709" if tag == "bt709" or min(w, h) >= 720 else "bt601"
+def matrix(tag: Any = None) -> str:
+    """The colour matrix of a video. Without a tag it is BT.709, as in the editor."""
+    return "bt601" if tag in ("smpte170m", "bt470bg", "bt601") else "bt709"
 
 
 def _premultiplied(raw: bytes, w: int, h: int) -> F32:
@@ -174,156 +180,47 @@ class Frames:
         self.st, self.src, self.rate, self.size = st, src, rate, size
         self.p: subprocess.Popen[bytes] | None = None
         self.at = -1
-        self.last: F32 | None = None
+        self.last: bytes | None = None
         self.ended = False
 
     def _open(self, n: int) -> None:
         self.close()
         w, h = self.size
-        m = self.src.media
-        colours = matrix(m["width"], m["height"], m.get("colorSpace"))
+        colours = matrix(self.src.media.get("colorSpace"))
         seek = ["-ss", f"{(n - 0.5) / self.rate:.6f}"] if n else []
         self.p = _start(
             [
                 self.st.ffmpeg, *_QUIET, "-threads", str(self.st.threads), *seek, *INPUT_GUARD,
                 "-i", file_arg(self.src.path), "-map", "0:v:0", "-an", "-filter_threads", "1",
-                "-vf", f"setpts=PTS-STARTPTS,fps={self.rate:.6f},"
-                f"scale={w}:{h}:flags=lanczos:in_color_matrix={colours},format=rgba",
+                "-vf",
+                # The browser's own steps, measured: chroma first, then the colours.
+                f"setpts=PTS-STARTPTS,fps={self.rate:.6f},scale=flags=bilinear,format=yuv444p,"
+                f"scale={w}:{h}:flags=bilinear+accurate_rnd+full_chroma_int:"
+                f"in_color_matrix={colours},format=rgba",
                 "-f", "rawvideo", "pipe:1",
             ],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )  # fmt: skip
         self.at, self.ended = n - 1, False
 
-    def get(self, n: int) -> F32 | None:
-        """Frame n; the last one after the end. None = the file has no such picture."""
+    def get(self, n: int) -> bytes | None:
+        """Frame n as RGBA; the last one after the end. None = the file has no such picture."""
         if self.p is None or n < self.at:
             self._open(n)
         assert self.p is not None and self.p.stdout is not None
         w, h = self.size
-        raw = b""
         while self.at < n and not self.ended:
             piece = self.p.stdout.read(w * h * 4)
             if len(piece) < w * h * 4:
                 self.ended = True
                 break
-            raw, self.at = piece, self.at + 1
-        if raw:
-            self.last = _premultiplied(raw, w, h)
+            self.last, self.at = piece, self.at + 1
         return self.last
 
     def close(self) -> None:
         if self.p is not None:
             _kill(self.p)
             self.p = None
-
-
-# --- text ------------------------------------------------------------------------------------
-
-
-def font_file(fonts: Path, font: str, weight: float) -> Path | None:
-    """fonts/<Name>-<weight>.ttf, exactly that weight: another one would look different."""
-    if weight not in FONT_WEIGHTS:
-        return None
-    for suffix in (".ttf", ".otf"):
-        path = fonts / f"{font.replace(' ', '')}-{int(weight)}{suffix}"
-        if path.is_file() and not path.is_symlink():
-            return path
-    return None
-
-
-def characters(path: Path) -> set[int]:
-    """The code points a TrueType/OpenType font has glyphs for (cmap formats 4 and 12)."""
-    data = path.read_bytes()
-    out: set[int] = set()
-    try:
-        (n,) = struct.unpack_from(">H", data, 4)
-        tables = {data[12 + 16 * i : 16 + 16 * i]: struct.unpack_from(">I", data, 20 + 16 * i)[0]
-                  for i in range(n)}  # fmt: skip
-        cmap = tables[b"cmap"]
-        (count,) = struct.unpack_from(">H", data, cmap + 2)
-        for i in range(count):
-            at = cmap + struct.unpack_from(">I", data, cmap + 8 + 8 * i)[0]
-            (kind,) = struct.unpack_from(">H", data, at)
-            if kind == 4:
-                seg = struct.unpack_from(">H", data, at + 6)[0] // 2
-                row = f">{seg}H"
-                ends = struct.unpack_from(row, data, at + 14)
-                starts = struct.unpack_from(row, data, at + 16 + 2 * seg)
-                for a, b in zip(starts, ends, strict=True):
-                    if a <= b < 0xFFFF:
-                        out.update(range(a, b + 1))
-            elif kind == 12:
-                (groups,) = struct.unpack_from(">I", data, at + 12)
-                for g in range(min(groups, 20_000)):
-                    a, b = struct.unpack_from(">II", data, at + 16 + 12 * g)
-                    if a <= b <= 0x10FFFF:
-                        out.update(range(a, b + 1))
-    except (struct.error, KeyError, IndexError):
-        raise StudioError(422, "font_unreadable", f"{path.name} is not a usable font.") from None
-    return out
-
-
-def text_problem(fonts: Path, c: dict[str, Any]) -> str | None:
-    """Why this text cannot be drawn exactly with the fonts there are."""
-    style = c.get("style") or {}
-    path = font_file(fonts, str(style.get("font", "")), style.get("weight", 400))
-    if path is None:
-        return f"font:{style.get('font')}-{style.get('weight', 400)}"
-    lacking = {ord(x) for x in c.get("text") or "" if not x.isspace()} - characters(path)
-    return f"font:{style.get('font')}_lacks_U+{min(lacking):04X}" if lacking else None
-
-
-def _coverage(st: Studio, c: dict[str, Any], size: int, width: int) -> F32:
-    """How much of each pixel the text covers, cropped to its lines (centred on the block)."""
-    style = c.get("style") or {}
-    font = font_file(st.fonts, str(style.get("font")), style.get("weight", 400))
-    if font is None:
-        raise StudioError(422, "font_missing", f"The font {style.get('font')} is not here.")
-    text = (c.get("text") or "").replace("\r\n", "\n").strip("\n")
-    key = (font, text, size, style.get("align", "center"), width)
-    if key in st._text:
-        return st._text[key]
-    lines, step = text.split("\n"), max(1, round(size * LINE))
-    w, h = width * 2, step * len(lines) + 2 * size
-    rows: list[F32] = []
-    with tempfile.TemporaryDirectory(dir=st.work) as d:
-        for i, line in enumerate(lines):
-            (Path(d) / f"{i}.txt").write_text(line)
-        (Path(d) / "font").symlink_to(font.absolute())
-        for i in range(len(lines)):
-            # Every line on its own baseline, white on black: the picture is the coverage.
-            draw = (
-                f"drawtext=fontfile=font:textfile={i}.txt:expansion=none:fontsize={size}:"
-                f"fontcolor=white:x={width // 2}:y={size + size * 9 // 10}-ascent"
-            )
-            raw = _run(
-                [st.ffmpeg, *_QUIET, "-f", "lavfi", "-i", f"color=black:s={w}x{3 * size}:d=1",
-                 "-vf", f"format=gray,{draw}", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt",
-                 "gray", "pipe:1"], cwd=d,
-            )  # fmt: skip
-            rows.append(np.frombuffer(raw, np.uint8).reshape(3 * size, w).astype(np.float32) / 255)
-    spans = []
-    for r in rows:
-        hit = np.flatnonzero(r.max(axis=0) > 0)
-        spans.append((int(hit[0]), int(hit[-1]) + 1) if hit.size else (width // 2, width // 2))
-    if any(b >= w or a <= 0 for a, b in spans) or max(b - a for a, b in spans) > width:
-        raise StudioError(
-            422, "text_too_wide", f"The text of clip {c['id']} is wider than the picture."
-        )
-    block = max(b - a for a, b in spans)
-    out = np.zeros((h, block), np.float32)
-    for i, (r, (a, b)) in enumerate(zip(rows, spans, strict=True)):
-        x = {"left": 0, "right": block - (b - a)}.get(
-            style.get("align", "center"), (block - b + a) // 2
-        )
-        y = i * step
-        part = r[: h - y, a:b]
-        out[y : y + part.shape[0], x : x + b - a] = np.maximum(
-            out[y : y + part.shape[0], x : x + b - a], part
-        )
-    st._text[key] = out
-    return out
 
 
 # --- one frame -------------------------------------------------------------------------------
@@ -339,16 +236,17 @@ class Pose:
     opacity: float
 
 
-def _pose(c: dict[str, Any], frame: int, w: int, h: int, base: tuple[float, float]) -> Pose:
-    t, keys = c.get("transform") or {}, c.get("keyframes") or []
+def _pose(c: dict[str, Any], frame: int, w: int, h: int, base: float) -> Pose:
+    """`base`: picture pixels per layer pixel at scale 1."""
+    t, keys, at = c.get("transform") or {}, c.get("keyframes") or [], moving(c, frame)
 
     def v(prop: str, default: float) -> float:
-        return value(keys, prop, frame, float(t.get(prop, default)))
+        return value(keys, prop, at, float(t.get(prop, default)))
 
     k = v("scale", 1)
     return Pose(
-        v("x", 50) / 100 * w, v("y", 50) / 100 * h, k * v("scaleX", 1) * base[0],
-        k * v("scaleY", 1) * base[1], v("rotation", 0),
+        v("x", 50) / 100 * w, v("y", 50) / 100 * h, k * v("scaleX", 1) * base,
+        k * v("scaleY", 1) * base, v("rotation", 0),
         min(max(v("opacity", 1), 0), 1) * fade(c, frame),
     )  # fmt: skip
 
@@ -377,13 +275,14 @@ def _put(canvas: F32, part: F32, y: int, x: int, opacity: float, mode: str) -> N
     """Composite premultiplied `part` with its corner at (x, y)."""
     h, w = part.shape[:2]
     view = canvas[y : y + h, x : x + w]
-    alpha = part[..., 3:] * opacity
-    colours = part[..., :3] * opacity
-    if mode != "normal":  # the canvas is opaque, so the source shows only through B()
+    src = part * opacity
+    if mode != "normal":  # where there is nothing below, the source stays as it is
+        below, alpha = view[..., 3:], src[..., 3:]
         plain = part[..., :3] / np.maximum(part[..., 3:], 1e-6)
-        colours = _blend(mode, view, plain) * alpha
-    view *= 1 - alpha
-    view += colours
+        mixed = _blend(mode, view[..., :3] / np.maximum(below, 1e-6), plain)
+        src[..., :3] = src[..., :3] * (1 - below) + alpha * below * mixed
+    view *= 1 - src[..., 3:]
+    view += src
 
 
 def place(canvas: F32, layer: F32, p: Pose, mode: str) -> None:
@@ -447,23 +346,17 @@ def _sample(layer: F32, u: F32, v: F32) -> F32:
 
 
 class Scene:
-    """One scene of the timeline, frame by frame."""
+    """One scene of the timeline, frame by frame. `everywhere`: with the clips over all scenes."""
 
-    def __init__(self, st: Studio, timeline: dict[str, Any], index: int) -> None:
-        self.st, self.t, self.scene = st, timeline, timeline["scenes"][index]
+    def __init__(
+        self, st: Studio, timeline: dict[str, Any], index: int, *, everywhere: bool = True
+    ) -> None:
+        self.st, self.scene = st, timeline["scenes"][index]
         self.w, self.h, self.fps = timeline["width"], timeline["height"], float(timeline["fps"])
         self.offset = sum(s["duration"] for s in timeline["scenes"][:index])
-        order = {t["id"]: n for n, t in enumerate(timeline["tracks"])}
-        hidden = {t["id"] for t in timeline["tracks"] if t.get("hidden")}
-        self.clips = sorted(
-            (
-                c for c in timeline["clips"]
-                if c.get("sceneId") in (None, self.scene["id"])
-                and not c.get("hidden") and c["trackId"] not in hidden
-                and c["track"] in (*PICTURES, *WORDS, "shape")
-            ),
-            key=lambda c: order[c["trackId"]],
-        )  # fmt: skip
+        rows = drawn(timeline, self.scene["id"], everywhere=everywhere)
+        self.clips = [c for c in rows if not c.get("comp") and (c.get("shape") or c.get("assetId"))]
+        self.back = _background(self.scene.get("background"), self.w, self.h)
         self.videos: dict[str, Frames] = {}
         self._was: Any = None
         self._drawn: F32 | None = None
@@ -472,90 +365,60 @@ class Scene:
         for v in self.videos.values():
             v.close()
 
-    def _source_frame(self, c: dict[str, Any], src: Source, at: int) -> int | None:
-        """Which frame of a video is shown; None after its end."""
-        rate = float(c.get("sourceFps") or 0) or float(Fraction(src.media["fps"]))
-        first = float(c.get("sourceIn") or 0)
-        n = at / self.fps * float(c.get("speed", 1)) * rate
-        total = src.media.get("frames")
-        frames = total * rate / float(Fraction(src.media["fps"])) if total else math.inf
-        left = frames - first
-        # A hair more, so that 2.9999999 is frame 3.
-        if n + 1e-6 < left:
-            return int(first + n + 1e-6)
-        if (c.get("playback") or {}).get("mode") == "loop" or c.get("extend") == "loop":
-            return int(first + n % max(left, 1) + 1e-6)
-        return int(max(frames - 1, 0)) if c.get("extend") == "hold" else None
-
     def frame(self, n: int) -> F32:
         """The scene's own picture at its frame n (RGB, 0 to 1). Do not change it."""
-        todo: list[tuple[dict[str, Any], Pose, Any]] = []
+        todo: list[tuple[dict[str, Any], Pose, int]] = []
         for c in self.clips:
             at = n + (self.offset if c.get("sceneId") is None else 0) - c["start"]
             if not 0 <= at < c["duration"]:
                 continue
-            what: Any = None
-            base = (1.0, 1.0)
-            if c["track"] in PICTURES:
+            what = 0
+            if c.get("shape"):
+                base = 1 / _detail(c, self.w)
+            else:
                 src = self.st.sources[c["assetId"]]
-                bw, bh = _box(c, src, self.w, self.h)
-                dw, dh = _decode_size(c, src, self.w, self.h)
-                base = (bw / dw, bh / dh)
+                base = _box(c, src, self.w, self.h)[0] / _decode_size(c, src, self.w, self.h)[0]
                 if src.media["kind"] == "video":
-                    what = self._source_frame(c, src, at)
-                    if what is None:
-                        continue
-            elif c["track"] in WORDS and not (c.get("text") or "").strip():
-                continue
+                    what = number(src, source_time(c, at, self.fps, src.media.get("seconds")))
             todo.append((c, _pose(c, at, self.w, self.h, base), what))
         state = [(c["id"], p, what) for c, p, what in todo]
         if self._drawn is not None and state == self._was:
             return self._drawn  # nothing moved
-        r, g, b, a = colour(self.scene.get("background")) or (0, 0, 0, 0)
-        canvas = np.empty((self.h, self.w, 3), np.float32)
-        canvas[:] = (r * a, g * a, b * a)
+        # Layers mix with each other only; the background comes in below them at the end.
+        canvas = np.zeros((self.h, self.w, 4), np.float32)
         for c, p, what in todo:
             layer = self._layer(c, what)
             if layer is not None:
                 place(canvas, layer, p, c.get("blend") or "normal")
-        self._was, self._drawn = state, canvas
-        return canvas
+        self._was = state
+        out: F32 = canvas[..., :3] + self.back * (1 - canvas[..., 3:])
+        self._drawn = out
+        return out
 
-    def _layer(self, c: dict[str, Any], n: int | None) -> F32 | None:
-        if c["track"] in PICTURES:
-            src = self.st.sources[c["assetId"]]
-            size, box = _decode_size(c, src, self.w, self.h), _box(c, src, self.w, self.h)
-            if src.media["kind"] == "image":
-                key = (c["assetId"], size, stable_look(c))
-                if key not in self.st._still:
-                    self.st._still[key] = _shape_media(
-                        c, self._image(src, size), self.w, self.h, box
-                    )
-                return self.st._still[key]
-            if c["id"] not in self.videos:
-                rate = float(c.get("sourceFps") or 0) or float(Fraction(src.media["fps"]))
-                self.videos[c["id"]] = Frames(self.st, src, rate, size)
-            px = self.videos[c["id"]].get(n or 0)
-            return None if px is None else _shape_media(c, px, self.w, self.h, box)
-        if c["track"] in WORDS:
-            style = c.get("style") or {}
-            points = max(1, round(float(style.get("size", 5)) / 100 * self.w))
-            cover = _coverage(self.st, c, points, self.w)
-            return _filled(cover, style.get("color"))
-        s = c["shape"]
-        w, h = _even(s["w"] / 100 * self.w), _even(s["h"] / 100 * self.h)
-        cover = np.ones((h, w), np.float32)
-        if s["kind"] == "circle":
-            x = (np.arange(w, dtype=np.float32) + 0.5 - w / 2) / (w / 2)
-            y = (np.arange(h, dtype=np.float32) + 0.5 - h / 2) / (h / 2)
-            cover = np.clip((1 - np.hypot(x, y[:, None])) * min(w, h) / 2 + 0.5, 0, 1)
-        return _filled(cover, s.get("fill"))
+    def _layer(self, c: dict[str, Any], n: int) -> F32 | None:
+        if c.get("shape"):
+            key: Any = (c["id"], repr(c["shape"]))
+            if key not in self.st._still:
+                self.st._still[key] = _shape(c["shape"], self.w, _detail(c, self.w))
+            return self.st._still[key]
+        src = self.st.sources[c["assetId"]]
+        size, frame = _decode_size(c, src, self.w, self.h), _frame(c, src, self.w, self.h)
+        k = size[0] / _box(c, src, self.w, self.h)[0]
+        if src.media["kind"] == "image":
+            key = (c["assetId"], size, frame, repr([c.get("fit"), c.get("crop"), c.get("mask")]))
+            if key not in self.st._still:
+                self.st._still[key] = _shape_media(c, self._image(src, size), frame, k)
+            return self.st._still[key]
+        if c["id"] not in self.videos:
+            self.videos[c["id"]] = Frames(self.st, src, float(Fraction(src.media["fps"])), size)
+        raw = self.videos[c["id"]].get(n)
+        return None if raw is None else _shape_media(c, _premultiplied(raw, *size), frame, k)
 
     def _image(self, src: Source, size: tuple[int, int]) -> F32:
         w, h = size
         raw = _run(
             [self.st.ffmpeg, *_QUIET, *INPUT_GUARD, "-i", file_arg(src.path), "-frames:v", "1",
-             "-vf", f"format=rgba,scale={w}:{h}:flags=lanczos", "-f", "rawvideo", "-pix_fmt",
+             "-vf", f"format=rgba,scale={w}:{h}:flags=bilinear", "-f", "rawvideo", "-pix_fmt",
              "rgba", "pipe:1"],
         )  # fmt: skip
         if len(raw) != w * h * 4:
@@ -563,62 +426,101 @@ class Scene:
         return _premultiplied(raw, w, h)
 
 
-def stable_look(c: dict[str, Any]) -> str:
-    return repr([c.get("fit"), c.get("crop"), c.get("mask")])
-
-
-def _filled(cover: F32, fill: Any) -> F32:
-    r, g, b, a = colour(fill) or (0, 0, 0, 0)
-    alpha = cover * a
-    return np.stack([alpha * r, alpha * g, alpha * b, alpha], axis=-1).astype(np.float32)
-
-
-def _through(kind: str, move: dict[str, Any], x: float, old: F32, new: F32) -> F32:
-    """The transition at share x (0 = the earlier scene, 1 = the later)."""
-    if kind in ("crossfade", "dissolve"):
-        return old * (1 - x) + new * x
-    if kind == "fade":
-        plain = (colour(move.get("color") or "#000000") or (0, 0, 0, 1))[:3]
-        return np.asarray(plain, np.float32) * (1 - x) + new * x
-    side = move.get("direction", "left")
-    across = side in ("left", "right")
-    h, w = new.shape[:2]
-    n = round((w if across else h) * x)  # so much of the later scene is there
-    a, b = (old, new) if across else (old.swapaxes(0, 1), new.swapaxes(0, 1))
-    size = a.shape[1]
-    out = np.empty_like(a)
-    if side in ("left", "up"):  # it comes in from the right, or from below
-        out[:, size - n :] = b[:, size - n :] if kind == "wipe" else b[:, :n]
-        out[:, : size - n] = a[:, n:] if kind == "push" else a[:, : size - n]
+def _background(v: Any, w: int, h: int) -> F32:
+    kind, stops = background(v)
+    colours = np.array(stops, np.float32)
+    colours = colours[:, :3] * colours[:, 3:]  # over black
+    if kind == "plain":
+        return np.broadcast_to(colours[0], (h, w, 3))
+    y = np.arange(h, dtype=np.float32)[:, None] + 0.5
+    if kind == "linear":
+        at = np.broadcast_to(y / h, (h, w))
     else:
-        out[:, :n] = b[:, :n] if kind == "wipe" else b[:, size - n :]
-        out[:, n:] = a[:, : size - n] if kind == "push" else a[:, n:]
-    return out if across else out.swapaxes(0, 1)
+        x = np.arange(w, dtype=np.float32) + 0.5 - w / 2
+        at = np.clip(np.hypot(x, y - h * 0.42) / (math.hypot(w, h) * 0.6), 0, 1)
+    places = np.linspace(0, 1, len(colours))
+    return np.stack([np.interp(at, places, colours[:, i]) for i in range(3)], -1).astype(np.float32)
+
+
+def _detail(c: dict[str, Any], w: int) -> float:
+    """Layer pixels per picture pixel for a shape: sharp at the largest size it reaches."""
+    s = c["shape"]
+    return min(max(_largest(c), 1.0), MAX_LAYER / (max(s["w"], s["h"], 1) / 100 * w))
+
+
+def _shape(s: dict[str, Any], width: int, k: float) -> F32:
+    """A rectangle or an ellipse. Both sizes are percent of the picture's width."""
+    unit = width / 100 * k
+    w, h = s["w"] * unit, max(s["h"], 0.5) * unit
+    pw, ph = math.ceil(w), math.ceil(h)
+    x = np.abs(np.arange(pw, dtype=np.float32) + 0.5 - pw / 2)
+    y = np.abs(np.arange(ph, dtype=np.float32) + 0.5 - ph / 2)[:, None]
+    if s["kind"] == "circle":
+        away = (np.hypot(x / (w / 2), y / (h / 2)) - 1) * min(w, h) / 2
+    else:
+        r = min(CORNER * unit, w / 2, h / 2)
+        dx, dy = x - (w / 2 - r), y - (h / 2 - r)
+        away = (
+            np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)) + np.minimum(np.maximum(dx, dy), 0) - r
+        )
+    fill = str(s.get("fill"))
+    known = fill == "none" or re.fullmatch(r"#[0-9a-fA-F]{3,8}", fill)
+    r_, g, b, a = colour(fill if known else "#888888")
+    alpha = np.clip(0.5 - away, 0, 1) * a
+    return np.stack([alpha * r_, alpha * g, alpha * b, alpha], axis=-1).astype(np.float32)
+
+
+def _through(move: dict[str, Any], n: int, back: F32, old: F32 | None, new: F32) -> Any:
+    """Frame n of a transition: the later scene comes in over the earlier one's last picture."""
+    kind, side = move["type"], move.get("direction") or "left"
+    e = (n + 1) / (move["frames"] + 1)
+    h, w = new.shape[:2]
+    if kind == "crossfade":
+        return new * e + (old * (1 - e) if old is not None else 0)
+    below = back if old is None or kind == "fade" else old
+    if kind in ("fade", "dissolve"):
+        return below * (1 - e) + new * e
+    if kind in ("wipe", "directional"):  # a wipe always goes from left to right
+        x = (np.arange(w, dtype=np.float32) + 0.5)[None, :]
+        y = (np.arange(h, dtype=np.float32) + 0.5)[:, None]
+        edge = {
+            "wipe": w * e - x, "left": x - w * (1 - e), "right": w * e - x,
+            "up": y - h * (1 - e), "down": h * e - y,
+        }["wipe" if kind == "wipe" else side]  # fmt: skip
+        keep = np.clip(edge + 0.5, 0, 1)[..., None]
+        return below * (1 - keep) + new * keep
+    sign = 1 if side in ("left", "up") else -1
+    out = np.dstack([back, np.ones((h, w), np.float32)])
+
+    def slid(px: F32, share: float) -> None:
+        dx, dy = (share * w, 0.0) if side in ("left", "right") else (0.0, share * h)
+        layer = np.dstack([px, np.ones((h, w), np.float32)])
+        place(out, layer, Pose(w / 2 + dx, h / 2 + dy, 1, 1, 0, 1), "normal")
+
+    if old is not None:
+        slid(old, -e * sign if kind == "push" else 0.0)
+    slid(new, (1 - e) * sign)
+    return out[..., :3]
 
 
 def frames(st: Studio, timeline: dict[str, Any], index: int) -> Iterator[F32]:
     """Every finished frame of one scene part, with the transition into it."""
     scene = Scene(st, timeline, index)
     move = scene.scene.get("transition") or {}
-    kind, length = move.get("type", "cut"), move.get("frames") or 0
+    length = 0 if move.get("type", "cut") == "cut" else move.get("frames") or 0
     old: F32 | None = None
     try:
-        if kind != "cut" and length:
-            if index > 0:
-                before = Scene(st, timeline, index - 1)
-                try:
-                    old = before.frame(before.scene["duration"] - 1).copy()
-                finally:
-                    before.close()
-            else:
-                old = np.zeros((scene.h, scene.w, 3), np.float32)
+        if length and index > 0:
+            before = Scene(st, timeline, index - 1, everywhere=False)
+            try:
+                old = before.frame(before.scene["duration"] - 1).copy()
+            finally:
+                before.close()
         for n in range(scene.scene["duration"]):
             if st.stop():
                 raise Stopped
             px = scene.frame(n)
-            if old is not None and n < length:
-                px = _through(kind, move, n / length, old, px)
-            yield px
+            yield _through(move, n, scene.back, old, px) if n < length else px
     finally:
         scene.close()
 
@@ -628,28 +530,37 @@ def draw(
     on_frame: Callable[[int], None] = lambda n: None,
 ) -> None:  # fmt: skip
     """Render one scene part as a joinable MP4."""
-    w, h = timeline["width"], timeline["height"]
-    if w % 2 or h % 2:
-        raise StudioError(422, "odd_size", "Width and height must be even.")
+
+    def pictures() -> Iterator[bytes]:
+        last: F32 | None = None
+        raw = b""
+        for px in frames(st, timeline, index):
+            if px is not last:
+                raw = (np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
+                last = px
+            yield raw
+
+    encode(st, (timeline["width"], timeline["height"]), "rgb24", pictures(), out, fps, on_frame)
+
+
+def encode(
+    st: Studio, size: tuple[int, int], pixels: str, pictures: Iterator[bytes], out: Path,
+    fps: Fraction, on_frame: Callable[[int], None] = lambda n: None,
+) -> None:  # fmt: skip
+    """Raw pictures as an MP4 that can be joined to every other part without encoding again."""
     log = tempfile.TemporaryFile(dir=st.work)
     p = _start(
         [
-            st.ffmpeg, *_QUIET, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+            st.ffmpeg, *_QUIET, "-f", "rawvideo", "-pix_fmt", pixels, "-s", f"{size[0]}x{size[1]}",
             "-r", str(fps), "-i", "pipe:0", "-vf",
-            f"scale=out_color_matrix={matrix(w, h)}:out_range=tv,setsar=1,format=yuv420p",
-            # The same settings as every other piece: they are joined without encoding again.
+            f"scale=out_color_matrix={matrix()}:out_range=tv,setsar=1,format=yuv420p",
             *_x264(fps, st.threads, 18, "fast"), "-f", "mp4", file_arg(out),
         ],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log,
     )  # fmt: skip
     try:
         assert p.stdin is not None
-        last: F32 | None = None
-        raw = b""
-        for n, px in enumerate(frames(st, timeline, index)):
-            if px is not last:
-                raw = (np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
-                last = px
+        for n, raw in enumerate(pictures):
             p.stdin.write(raw)
             on_frame(n + 1)
         p.stdin.close()
@@ -668,53 +579,42 @@ def draw(
 # --- sound -----------------------------------------------------------------------------------
 
 
-def _tempo(speed: float) -> str:
-    """atempo takes 0.5 and more; slower is done in steps."""
-    steps = []
-    while speed < 0.5:
-        steps.append("atempo=0.5")
-        speed /= 0.5
-    return ",".join([*steps, f"atempo={speed:.6f}"])
-
-
 def mix(
     st: Studio, timeline: dict[str, Any], heard: Sequence[dict[str, Any]], out: Path
 ) -> dict[str, Any]:
-    """The whole video's sound as one 48 kHz stereo WAV. Returns its peak and what was cut off."""
+    """The whole video's sound as one 48 kHz stereo WAV. `heard`: only clips that make sound.
+    Returns its peak and what was cut off."""
     fps = float(timeline["fps"])
     starts, at = {}, 0
     for s in timeline["scenes"]:
         starts[s["id"]] = at
         at += s["duration"]
     total = round(at / fps * RATE)
-    tracks = {t["id"]: t for t in timeline["tracks"]}
-    solo = any(t.get("solo") for t in tracks.values())
+    volume = {t["id"]: float(t.get("volume", 1)) for t in timeline["tracks"]}
     raw = st.work / "mix.f32"
     bus = np.memmap(raw, np.float32, "w+", shape=(total, 2))
     for i, c in enumerate(heard):
-        track = tracks[c["trackId"]]
-        level = float(track.get("volume", 1)) * float(c.get("volume", 1))
-        moves = [k for k in c.get("keyframes") or [] if k["prop"] == "volume"]
-        if track.get("muted") or c.get("hidden") or (solo and not track.get("solo")) or not (
-            level or moves
-        ):  # fmt: skip
-            continue
         if st.stop():
             raise Stopped
         first = (0 if c.get("sceneId") is None else starts[c["sceneId"]]) + c["start"]
-        _add(st, c, bus, round(first / fps * RATE), fps, float(track.get("volume", 1)), i)
+        _add(st, c, bus, round(first / fps * RATE), fps, volume[c["trackId"]], i)
+    report = finish(st, raw, bus, out)
+    raw.unlink()
+    return report
+
+
+def finish(st: Studio, raw: Path, bus: F32, out: Path) -> dict[str, Any]:
+    """Cut off what is louder than full scale, and write the WAV."""
     peak, cut = 0.0, 0
-    for a in range(0, total, RATE * 10):
+    for a in range(0, len(bus), RATE * 10):
         part = bus[a : a + RATE * 10]
         loud = np.abs(part)
         peak = max(peak, float(loud.max(initial=0)))
         cut += int((loud > 1).sum())
         np.clip(part, -1, 1, out=part)
-    bus.flush()
-    del bus
+    bus.flush()  # type: ignore[attr-defined]  # a file in memory
     _run([st.ffmpeg, *_QUIET, "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", file_arg(raw),
           "-c:a", "pcm_s24le", "-f", "wav", file_arg(out)])  # fmt: skip
-    raw.unlink()
     return {"peak": round(peak, 4), "clippedSamples": cut}
 
 
@@ -723,35 +623,39 @@ def _add(
 ) -> None:
     src = st.sources[c["assetId"]]
     speed = float(c.get("speed", 1))
-    rate = float(c.get("sourceFps") or 0) or fps
-    first = float(c.get("sourceIn") or 0) / rate
-    filters = [f"aresample={RATE}"]
-    if speed != 1:
-        filters.append(_tempo(speed))
-    raw = st.work / f"clip-{i}.f32"
+    loop = c.get("extend") == "loop"
+    first = float(c.get("sourceIn") or 0) / float(c.get("sourceFps") or fps)
     length = c["duration"] / fps
-    _run([st.ffmpeg, *_QUIET, "-ss", f"{first:.6f}", *INPUT_GUARD, "-i", file_arg(src.path),
-          "-map", "0:a:0", "-vn", "-t", f"{length * speed + 0.1:.6f}", "-af", ",".join(filters),
+    raw = st.work / f"clip-{i}.f32"
+    # Faster is higher, as on tape: that is how the editor plays it. A loop repeats the whole file.
+    part = [] if loop else ["-ss", f"{first:.6f}"]
+    until = [] if loop else ["-t", f"{length + 0.1:.6f}"]
+    faster = f",asetrate={round(RATE * speed)},aresample={RATE}" if speed != 1 else ""
+    _run([st.ffmpeg, *_QUIET, *part, *INPUT_GUARD, "-i", file_arg(src.path),
+          "-map", "0:a:0", "-vn", *until, "-af", f"aresample={RATE}{faster}",
           "-ar", str(RATE), "-ac", "2", "-f", "f32le", file_arg(raw)])  # fmt: skip
     size = raw.stat().st_size // 8
     want = min(round(length * RATE), len(bus) - at)
     if size and want > 0:
         data = np.memmap(raw, np.float32, "r", shape=(size, 2))
-        loop = (c.get("playback") or {}).get("mode") == "loop" or c.get("extend") == "loop"
-        # The level at every frame, and a straight line between two frames.
-        edges = np.arange(c["duration"] + 1)
+        begin = round(first / speed * RATE) % size if loop else 0
+        # The level is set 20 times a second, with a straight line in between.
+        points = np.linspace(0, length, max(2, math.ceil(length * 20 - 1e-9) + 1))
         base, keys = float(c.get("volume", 1)), c.get("keyframes") or []
         gains = np.array(
-            [track * value(keys, "volume", float(f), base) * fade(c, float(f)) for f in edges],
+            [
+                track * value(keys, "volume", f, base) * fade(c, min(c["duration"] - 1, f))
+                for f in (points * fps).tolist()
+            ],
             np.float32,
         )
         for a in range(0, want, RATE * 10):
             if st.stop():
                 raise Stopped
             n = np.arange(a, min(a + RATE * 10, want))
-            gain = np.interp(n / RATE * fps, edges, gains).astype(np.float32)
+            gain = np.interp(n / RATE, points, gains).astype(np.float32)
             if loop:
-                n = n % size
+                n = (n + begin) % size
             n = n[n < size]
             bus[at + a : at + a + len(n)] += data[n] * gain[: len(n), None]
         del data

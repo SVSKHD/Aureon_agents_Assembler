@@ -135,7 +135,7 @@ async def test_a_new_project_and_its_cost(
         p = (await env.get("a", f"{API}/{BRAND}/projects/{pid}")).json()
         assert p["title"] == "New reel"
         revision = (await env.get("a", f"{API}/{BRAND}/projects/{pid}/revisions/1")).json()
-        assert revision["timeline"]["schema"] == 4
+        assert revision["timeline"]["schema"] == 5
         assert len(revision["timeline"]["scenes"]) == 2
         assert revision["timeline"]["clips"][0]["assetId"] == "hook-asset"
         run = await last_run(env)

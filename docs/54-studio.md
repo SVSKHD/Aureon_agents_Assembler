@@ -81,37 +81,29 @@ there is one for exactly this picture and sound, else 202 with a job.
   (register the file, then `POST .../parts {revision, part, key, asset_id}`), from a creative job, or
   from Studio's own compositor.
 
-### Studio's own compositor
+### Drawing on the server
 
-`STUDIO_COMPOSITOR_ENABLED`, off by default. When it is on, a render draws every missing part it can,
-without a model and without cost. The render plan says for each part whether that is possible
-(`drawable`), what prevents it (`unsupported`) and what is assumed (`assumed`). A part is drawn
-completely or not at all. A delivered part always goes first.
+`STUDIO_COMPOSITOR_ENABLED`, off by default. When it is on, a render draws every missing part it can, without
+a model and without cost. The render plan says for each part whether that is possible (`drawable`) and
+what prevents it (`unsupported`). A part is drawn completely or not at all. A delivered part always goes first.
+
+**With the engine** (`STUDIO_ENGINE_DIR`, `deploy/compose.studio-engine.yaml`): the editor's own compositor draws
+everything the editor shows. How it works, what it costs and how exact it is: docs/58, section 6.
+
+**Without it** a small compositor of Studio's own draws a part of that, measured against the editor
+(at most 0.9 of 255 on average):
 
 | Drawn | Refused by name |
 |---|---|
 | videos, pictures, logos and overlays: `contain`, `cover`, crop, circle mask, speed, loop, hold | rounded mask, reverse, ping-pong, freeze, brightness and other adjustments, HDR |
-| text and subtitles in the exact font and weight | word-by-word captions, a missing font, weight or letter, text wider than the picture |
-| rectangles and circles, filled | other shapes, outlines, charts |
+| rectangles and circles, filled | text and subtitles, other shapes, outlines, charts |
 | position, scale, rotation, opacity, fades, all eight blend modes | anchors, parents, motion paths, camera, depth, particles, 3D, effects, looks, adjustment layers |
 | keyframes: linear, hold, bezier, in, out, inout | spring, bounce, elastic, back, effect and camera keyframes |
 | cut, fade, crossfade, dissolve, slide, push, wipe | zoom, blur, flash, glitch, brand and the other transitions |
 | sound: volume of clip and track, volume keyframes, fades, mute, solo, speed, loop | equaliser, compressor, limiter |
 
-**Before it is switched on**, the editor's team confirms the assumptions (`ASSUMED` in
-`app/studio/drawable.py`): the document says that a title has size 7, not what 7 is a percentage of.
-Compare pictures of the same frames from both. A correction changes `VERSION` there, and every part
-drawn before is made again.
-
-Fonts: put `Geist-400.ttf`, `Geist-700.ttf`, `GeistMono-400.ttf` and so on into `<STUDIO_DIR>/fonts`.
-Geist is under the Open Font License. Georgia needs a licence for a server.
-
 Sound louder than full level is cut off, as in a browser. The export's `sound` says how often that
 happened.
-
-Measured with 2 cores at 1080 x 1920: a video with a title 6 frames per second, a slow zoom over a
-picture 3, a still picture 50; at most 0.6 GB of memory. A 30-second reel takes 2 to 5 minutes, and
-after a change only its changed scenes are drawn.
 
 ### What another compositor has to deliver
 
@@ -147,7 +139,7 @@ finished scenes are never made or paid for again.
 **One scene from a wish.** `POST .../projects/{id}/edit-proposals` is the middle way: Claude sees one
 scene (its clips, the tracks, names of the assets) and answers in the editor's own small edits. They
 may touch only that scene, or only the clips named, never a locked clip or track; the result must be a
-valid timeline and, for a project the v4 editor can open, still open there. The answer shows which
+valid timeline and, for a project the editor can open, still open there. The answer shows which
 parts would be rendered again. A person applies it with `.../edits`; a newer revision in between makes
 that a conflict. Same budget as texts. Edits by hand never use a model.
 
@@ -568,6 +560,8 @@ person's permissions, the budgets, the approvals and the audit. It adds no servi
   same computer only.
 - Text from projects reaches the model of the client. The bridge calls it material, not instructions, but
   that is no protection: give `--allow` only what the task needs.
+- `serve --editor` adds the names of the editor's own MCP contract, as far as they can be kept
+  (docs/58, section 5).
 - It speaks the 2026-07-28 revision of MCP and the older ones with a handshake, over standard input and
   output. It needs Python 3.11 with httpx.
 - With `CF_ACCESS_TEAM_DOMAIN` set, the API answers only requests that came through Cloudflare Access; the

@@ -25,15 +25,18 @@ from app.models.studio import (
     StudioRevision,
     StudioSocialAccount,
 )
-from app.studio.documents import hash_obj, timeline_assets, validate_timeline
+from app.studio import compose
+from app.studio.documents import (
+    asset_refs,
+    hash_obj,
+    lengths_of,
+    timeline_assets,
+    validate_timeline,
+)
 from app.studio.errors import StudioError
 from app.studio.platforms import rules
 
-# Timeline fields that do not change a single rendered frame or sample.
 TODAY = cast(func.timezone("Asia/Kolkata", func.now()), Date)
-NOT_VISUAL = frozenset(
-    {"caption", "name", "brief", "revision", "versions", "rendered", "updatedAt", "licensing"}
-)
 POST_TYPES = {
     "instagram": ("reel", "image", "carousel", "story"),
     "youtube": ("video", "short"),
@@ -170,13 +173,13 @@ async def new_revision(
     in_timeline = timeline_assets(timeline) if timeline else set()
     assets = await get_assets(db, brand, project_id, sorted(used | in_timeline))
     hashes = {k: a.sha256 for k, a in assets.items()}
+    shown = compose.shown(timeline) if timeline else None
+    seen = {r for c in shown["clips"] for r in asset_refs(c)} if shown else set()
     visual = hash_obj(
         {
             "video": hashes[video_asset_id] if video_asset_id else None,
-            "timeline": {k: v for k, v in timeline.items() if k not in NOT_VISUAL}
-            if timeline
-            else None,
-            "assets": {k: hashes[k] for k in sorted(in_timeline)},
+            "timeline": shown,
+            "assets": {k: hashes[k] for k in sorted(seen)},
             "frameEdit": frame_edit,
         }
     )
@@ -209,6 +212,15 @@ async def new_revision(
         note=note,
         created_by=actor,
     )
+
+
+def _words(t: dict[str, Any]) -> tuple[str, str, str | None]:
+    """(title, caption with hashtags, cover) of a schema 5 timeline."""
+    return t["name"], post_text(t), t.get("coverAssetId")
+
+
+def post_text(t: dict[str, Any]) -> str:
+    return "\n\n".join(x for x in (t["caption"].strip(), t.get("hashtags", "").strip()) if x)
 
 
 async def revise(
@@ -244,7 +256,15 @@ async def revise(
         if cur.timeline is None:
             raise StudioError(422, "flattened_project", "A flattened video has no native timeline.")
         known = await get_assets(db, brand, project_id)
-        validation = validate_timeline(timeline, brand, project_id, set(known))
+        validation = validate_timeline(timeline, brand, project_id, set(known), lengths_of(known))
+        compose.check_locks(cur.timeline, timeline)
+        if timeline["schema"] == 5:
+            # The editor keeps the post's words and cover in the document; they follow from there.
+            new, was = _words(timeline), _words(cur.timeline)
+            title = new[0] if title is UNSET and new[0] != was[0] else title
+            caption = new[1] if caption is UNSET and new[1] != was[1] else caption
+            if cover_asset_id is UNSET and new[2] != was[2]:
+                cover_asset_id = new[2]
     if cover_asset_id is not UNSET and cover_asset_id is not None:
         cover = (await get_assets(db, brand, project_id, [cover_asset_id]))[cover_asset_id]
         if not cover.media_type.startswith("image/"):

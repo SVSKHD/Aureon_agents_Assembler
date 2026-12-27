@@ -86,6 +86,25 @@ RUN apt-get update \
 USER aureon
 CMD ["python", "-m", "app.workers.music"]
 
+# --- music worker with the Studio engine (opt-in) -----------------------------------------
+# The editor's own compositor and a headless Chromium to run it (docs/58-studio-phase2.md):
+#   docker build --target studio-engine -t <image> .
+# Only this image has them; the plain music worker stays as it is.
+FROM node:24-slim AS studio-engine-page
+WORKDIR /build
+COPY studio-engine/package.json studio-engine/package-lock.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY studio-engine ./
+RUN npm run build
+
+FROM music AS studio-engine
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=studio-engine-page /build/dist /opt/studio-engine
+USER aureon
+
 # --- studio creative runner (opt-in) -----------------------------------------------------
 # docker compose --profile studio-creative build studio-creative
 # Claude Code for creative Studio jobs (docs/54-studio.md). It gets the spool folder and a Claude

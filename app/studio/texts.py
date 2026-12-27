@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from app.ai.gateway import BudgetRefused, CallResult, ClaudeGateway, GatewayError, NotConfigured
 from app.models.studio import StudioRevision
 from app.plugins.context import AiNecessity, AiPurpose, ai_purpose
+from app.studio import compose
 from app.studio.errors import StudioError
 
 SYSTEM = """You write social media titles and captions for a brand's finished video. Answer with a
@@ -65,7 +66,8 @@ async def suggest(
     limit = CAPTION_MAX[platform]
     words = []
     if rev.timeline is not None:
-        words = [str(c["text"])[:300] for c in rev.timeline["clips"] if c.get("text")][:100]
+        clips = compose.expand(rev.timeline)["clips"]
+        words = [str(c["text"])[:300] for c in clips if c.get("text")][:100]
     material: dict[str, Any] = {
         "brand": brand_name, "title": rev.title, "caption": rev.caption, "on_screen_text": words,
     }  # fmt: skip

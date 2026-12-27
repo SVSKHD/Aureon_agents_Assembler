@@ -1,6 +1,8 @@
 """Studio editor: edits, uploads, render plans and renders (docs/54-studio.md).
 
-POST   .../projects/{id}/edits | cuts                     a new revision from small changes
+POST   .../projects                                       a new, empty native project
+POST   .../projects/{id}/edits | patches | cuts           a new revision from small changes
+POST   .../projects/{id}/patches/preview                  what patches would change
 GET    .../projects/{id}/revisions/{n}/outline | clips    parts of a timeline
 GET    .../projects/{id}/revisions/{n}/render-plan        what exists, what has to be made
 POST   .../projects/{id}/parts | renders | proxies        background jobs
@@ -10,6 +12,7 @@ POST   .../projects/{id}/assets                           a file already in the 
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Any
 
 import anyio
@@ -29,6 +32,11 @@ from app.schemas.studio import (
     StudioOutlineOut,
     StudioPartIn,
     StudioPartOut,
+    StudioPatchesIn,
+    StudioPatchOut,
+    StudioPatchPreviewOut,
+    StudioProjectNewIn,
+    StudioProjectNewOut,
     StudioProxyIn,
     StudioRenderIn,
     StudioRenderOut,
@@ -37,12 +45,21 @@ from app.schemas.studio import (
     StudioUploadIn,
     StudioUploadOut,
 )
-from app.studio import creative_delivery, edits, jobs, projects, renders, uploads
+from app.studio import (
+    creative_delivery,
+    edits,
+    jobs,
+    native,
+    patches,
+    projects,
+    renders,
+    uploads,
+)
 from app.studio.access import BrandContext, CanEdit, CanView
-from app.studio.documents import hash_obj
+from app.studio.documents import hash_obj, lengths_of, validate_timeline
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
-from app.studio.settings import StudioSettingsDep
+from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
 PROJECT = "/brands/{brand}/projects/{project_id}"
@@ -50,6 +67,41 @@ RevisionNo = Annotated[int, Path(ge=1)]
 UploadId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 MAX_OPEN_FILES = 100
 BINARY = {"type": "string", "format": "binary"}
+
+
+# --- new projects ----------------------------------------------------------------------------
+
+
+@router.post(
+    "/brands/{brand}/projects",
+    response_model=StudioProjectNewOut,
+    status_code=201,
+    responses={200: {"model": StudioProjectNewOut, "description": "Created before"}},
+    openapi_extra=HIDDEN,
+)
+async def create_project(
+    body: StudioProjectNewIn, response: Response, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Start a native project. Its files are uploaded to it afterwards."""
+    timeline = body.timeline
+    if timeline is None:
+        assert body.title is not None
+        timeline = native.blank(
+            ctx.brand, f"prj_{uuid.uuid4().hex[:12]}", body.title, fps=body.fps,
+            aspect=body.aspect, brief=body.brief,
+        )  # fmt: skip
+    rev, created = await native.create(db, ctx.brand, timeline, ctx.user_id)
+    if created:
+        ctx.record(db, "project_created", project=rev.project_id)
+    out = StudioProjectNewOut(
+        project_id=rev.project_id,
+        revision=StudioRevisionSummary.model_validate(rev),
+        created=created,
+    )
+    await db.commit()
+    if not created:
+        response.status_code = 200
+    return out
 
 
 # --- edits -----------------------------------------------------------------------------------
@@ -103,6 +155,71 @@ async def edit_timeline(
     return await _revised(
         db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
     )
+
+
+async def _patched(
+    db: AsyncSession, brand: str, pid: str, body: StudioPatchesIn
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, StudioAsset]]:
+    """(timeline before, after, the project's assets)."""
+    old = await _timeline(db, brand, pid, body.base_revision)
+    assets = await projects.get_assets(db, brand, pid)
+    lengths = lengths_of(assets)
+
+    def info(asset_id: str) -> dict[str, Any] | None:
+        return {"seconds": lengths.get(asset_id)} if asset_id in assets else None
+
+    new = await anyio.to_thread.run_sync(patches.apply, old, body.patches, body.scope, info)
+    return old, new, assets
+
+
+@router.post(PROJECT + "/patches", response_model=StudioPatchOut, openapi_extra=HIDDEN)
+async def patch_timeline(
+    project_id: ProjectId, body: StudioPatchesIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Apply the editor's patches, all or none, within their scope. Uses no AI; ends the active
+    approval."""
+    old, new, _ = await _patched(db, ctx.brand, project_id, body)
+    await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
+    out = await _revised(
+        db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
+    )
+    known = {row["id"] for field in ("scenes", "clips") for row in old[field]}
+    return StudioPatchOut(
+        **out.model_dump(),
+        new_scenes=[s["id"] for s in new["scenes"] if s["id"] not in known],
+        new_clips=[c["id"] for c in new["clips"] if c["id"] not in known],
+    )
+
+
+@router.post(
+    PROJECT + "/patches/preview", response_model=StudioPatchPreviewOut, openapi_extra=HIDDEN
+)
+async def preview_patches(
+    project_id: ProjectId, body: StudioPatchesIn, ctx: CanView, db: DbSession
+) -> Any:
+    """Try patches without saving anything: the problem, or what would be made again."""
+    try:
+        old, new, assets = await _patched(db, ctx.brand, project_id, body)
+        seconds = lengths_of(assets)
+        await anyio.to_thread.run_sync(
+            validate_timeline, new, ctx.brand, project_id, set(assets), seconds
+        )
+    except StudioError as exc:
+        if exc.status == 404 or exc.code == "flattened_project":
+            raise
+        return StudioPatchPreviewOut(
+            ok=False, problem=exc.message, problem_code=exc.code, changed_parts=[], kept_parts=[],
+            frames=None,
+        )  # fmt: skip
+    rev = await projects.get_revision(db, ctx.brand, project_id, body.base_revision)
+    before = {p.key for p in renders.parts_of(rev, assets, old)}
+    after = renders.parts_of(rev, assets, new)
+    return StudioPatchPreviewOut(
+        ok=True, problem=None, problem_code=None,
+        changed_parts=[p.id for p in after if p.key not in before],
+        kept_parts=[p.id for p in after if p.key in before],
+        frames=sum(s["duration"] for s in new["scenes"]),
+    )  # fmt: skip
 
 
 @router.post(PROJECT + "/cuts", response_model=StudioEditOut, openapi_extra=HIDDEN)
@@ -182,9 +299,8 @@ async def render_plan(
         export = assets[str(rev.video_asset_id)]
     else:
         export = await renders.export_of(db, files, ctx.brand, project_id, plan.visual_hash)
-    own = studio.STUDIO_COMPOSITOR_ENABLED
     ready, drawings = await anyio.to_thread.run_sync(
-        _parts, files, ctx.brand, rev, assets, plan, own
+        _parts, files, ctx.brand, rev, assets, plan, studio
     )
     return StudioRenderPlanOut(
         revision=number,
@@ -198,9 +314,8 @@ async def render_plan(
             StudioPartOut(
                 id=p.id, kind=p.kind, key=p.key, frames=p.frames,
                 scene_id=p.scene_id, ready=p.key in ready,
-                drawable=own and not d.problems if (d := drawings.get(p.id)) else None,
-                unsupported=list(d.problems) if d else [],
-                assumed=list(d.assumed) if d else [],
+                drawable=None if (d := drawings.get(p.id)) is None else d == (),
+                unsupported=list(d or ()),
             )
             for p in plan.parts
         ],
@@ -210,12 +325,17 @@ async def render_plan(
 
 def _parts(
     files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset],
-    plan: renders.Plan, own: bool,
-) -> tuple[set[str], dict[str, renders.Drawing]]:  # fmt: skip
-    ready = {p.key for p in plan.parts if renders.ready(files, brand, p.key, own) is not None}
+    plan: renders.Plan, studio: StudioSettings,
+) -> tuple[set[str], dict[str, tuple[str, ...]]]:  # fmt: skip
+    """(keys that exist, {part: what stands in the way of making it here})."""
+    by = renders.maker(files, studio)
+    ready = {p.key for p in plan.parts if renders.ready(files, brand, p.key, by) is not None}
     if plan.mode != "native":
         return ready, {}
-    return ready, {p.id: renders.drawing(files, rev, assets, p) for p in plan.parts}
+    if not by.on:
+        off = "engine_offline" if studio.STUDIO_COMPOSITOR_ENABLED else "compositor_off"
+        return ready, {p.id: (off,) for p in plan.parts}
+    return ready, {p.id: renders.drawing(rev, assets, p, by) for p in plan.parts}
 
 
 @router.post(
@@ -239,7 +359,7 @@ async def start_render(
         db, files, brand=ctx.brand, project_id=project_id, revision=body.revision,
         idempotency_key=body.idempotency_key, actor=ctx.user_id,
         max_seconds=studio.STUDIO_RENDER_MAX_SECONDS,
-        compositor=studio.STUDIO_COMPOSITOR_ENABLED,
+        by=await anyio.to_thread.run_sync(renders.maker, files, studio),
     )  # fmt: skip
     if created:
         assert job is not None

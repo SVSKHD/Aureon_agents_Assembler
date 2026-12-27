@@ -219,3 +219,53 @@ def test_the_real_program_speaks_one_message_per_line(tmp_path: Path) -> None:
     assert first["result"]["protocolVersion"] == "2025-11-25"
     assert broken["error"]["code"] == -32700
     assert "cannot be reached" in last["result"]["content"][0]["text"]
+
+
+async def test_the_editors_names_are_offered_only_when_asked_for() -> None:
+    every = mcp.editor.contracts()
+    assert len(every) == 36
+    offered, refused = set(mcp.editor.TOOLS), set(mcp.editor.NOT_OFFERED)
+    assert offered | refused == set(every) and not offered & refused
+    assert not offered & set(mcp.TOOLS)
+    plain, _ = server("edit")
+    names = {t["name"] for t in (await ask(plain, "tools/list"))["tools"]}
+    assert names == {n for n, t in mcp.TOOLS.items() if t.level in ("view", "edit")}
+
+    def with_editor(*allow: str) -> mcp.Server:
+        return mcp.Server(
+            SESSION, allow, with_editor=True,
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])),
+        )  # fmt: skip
+
+    s = with_editor("edit")
+    listed = {t["name"]: t for t in (await ask(s, "tools/list"))["tools"]}
+    assert set(listed) == names | offered
+    for n in offered:  # the editor's own inputs, unchanged; reading is what it calls reading
+        assert listed[n]["inputSchema"] == every[n]["input"]
+        assert listed[n]["annotations"]["readOnlyHint"] == (every[n]["access"] == "read"), n
+    only_view = {t["name"] for t in (await ask(with_editor(), "tools/list"))["tools"]}
+    assert only_view & offered == {n for n in offered if every[n]["access"] == "read"}
+    for n in refused:
+        r = await ask(s, "tools/call", name=n, arguments={})
+        assert r["code"] == -32602 and mcp.editor.NOT_OFFERED[n] in r["message"]
+    r = await ask(with_editor(), "tools/call", name="studio_remove_clip", arguments={})
+    assert "--allow edit" in r["message"]
+    for args, why in (
+        ({}, "brandId is missing"), ({"brandId": "a b"}, "does not match"),
+        ({"brandId": "x", "kind": "film"}, "one of"), ({"brandId": "x", "y": 1}, "y is unknown"),
+    ):  # fmt: skip
+        assert why in (await call(s, "studio_list_projects", **args))[1]
+
+
+@pytest.mark.parametrize(
+    ("schema", "good", "bad"),
+    [
+        ({"type": "integer", "minimum": 1}, 1, (0, True, 1.5, "1")),
+        ({"type": "array", "prefixItems": [{"type": "integer"}], "minItems": 1}, [1], ([], ["x"])),
+        ({"anyOf": [{"type": "number"}, {"type": "null"}]}, None, ("x",)),
+        ({"type": "object", "properties": {"a": {"const": 1}}}, {"a": 1}, ({"a": 2},)),
+    ],
+)
+def test_the_contracts_rules_are_checked(schema: Any, good: Any, bad: tuple[Any, ...]) -> None:
+    assert mcp.editor.problem(schema, good) is None
+    assert all(mcp.editor.problem(schema, b) for b in bad)

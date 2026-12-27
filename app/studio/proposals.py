@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.ai.gateway import ClaudeGateway
 from app.models.studio import StudioAsset, StudioRevision
 from app.studio import creative_delivery, edits, renders
-from app.studio.documents import asset_refs, stable, validate_timeline
+from app.studio.documents import asset_refs, lengths_of, stable, validate_timeline
 from app.studio.edits import AddClip, Edit, RemoveClip, SetClip, SetScene
 from app.studio.errors import StudioError
 from app.studio.texts import ask
@@ -68,6 +68,8 @@ def material(
     scene = next((s for s in t["scenes"] if s["id"] == scene_id), None)
     if scene_id is not None and scene is None:
         raise StudioError(404, "scene_not_found", "There is no such scene.")
+    if scene is not None and (scene.get("meta") or {}).get("locked"):
+        raise StudioError(409, "scene_locked", "Unlock this scene before changing it.")
     clips = [c for c in t["clips"] if c.get("sceneId") == scene_id]
     if missing := sorted(only - {c["id"] for c in clips}):
         raise StudioError(404, "clip_not_found", f"Clip {missing[0]} is not in this scene.")
@@ -111,7 +113,7 @@ def check(
     for e in rows:
         match e:
             case SetScene():
-                if e.id != scene_id or only:
+                if e.id != scene_id or only or "meta" in e.changes:
                     raise bad("It changes something else than asked.")
             case AddClip():
                 if only or e.clip.get("sceneId") != scene_id or e.clip.get("trackId") in locked:
@@ -133,7 +135,7 @@ def check(
             case _:
                 raise bad("It changes something else than asked.")
     new = edits.apply(t, rows)
-    validate_timeline(new, brand, pid, set(assets))
+    validate_timeline(new, brand, pid, set(assets), lengths_of(assets))
     creative_delivery.keep_editable(t, new)
     lengths = {s["id"]: s["duration"] for s in new["scenes"]}
     length = sum(lengths.values()) if scene_id is None else lengths[scene_id]

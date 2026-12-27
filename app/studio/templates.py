@@ -17,6 +17,9 @@ from app.studio.errors import StudioError
 
 MAX_BYTES = 500_000
 MAX_EDITS = 200  # what one request to .../edits takes
+# What a scene's notes say about its look. The rest is about that one video: its script, sources,
+# files, approval and lock.
+KEPT_META = ("role", "camera", "animation", "branding")
 
 
 def _swap(clip: dict[str, Any], change: Callable[[str], str]) -> None:
@@ -42,6 +45,13 @@ def save(
     ids = {c["id"] for c in clips}
     if any(c.get("parentId") and c["parentId"] not in ids for c in clips):
         raise StudioError(422, "not_self_contained", "A layer is attached to one outside.")
+    if any(c.get("comp") for c in clips):
+        raise StudioError(
+            422, "not_self_contained", "A layer shows a composition; replace it by its layers."
+        )
+    scene = copy.deepcopy(scene)
+    if meta := scene.pop("meta", None):
+        scene |= {"meta": kept} if (kept := {k: meta[k] for k in KEPT_META if k in meta}) else {}
     slots: dict[str, dict[str, Any]] = {}
     names: dict[str, str] = {}
     for c in clips:
@@ -57,7 +67,7 @@ def save(
     used = {c["trackId"] for c in clips}
     out = {
         "schema": timeline["schema"], "fps": timeline["fps"], "width": timeline["width"],
-        "height": timeline["height"], "scene": copy.deepcopy(scene), "clips": clips,
+        "height": timeline["height"], "scene": scene, "clips": clips,
         "tracks": [copy.deepcopy(t) for t in timeline["tracks"] if t["id"] in used],
         "slots": slots,
     }  # fmt: skip
@@ -72,7 +82,8 @@ def use(
     fill: Mapping[str, str], index: int | None,
 ) -> tuple[list[dict[str, Any]], str, list[str]]:  # fmt: skip
     """(edits, new scene id, warnings)."""
-    if (t["schema"], t["fps"]) != (timeline["schema"], timeline["fps"]):
+    # A newer schema only adds fields, so an older template fits; its edits are checked anyway.
+    if t["schema"] > timeline["schema"] or t["fps"] != timeline["fps"]:
         raise StudioError(
             422, "template_mismatch",
             f"The template has schema {t['schema']} and {t['fps']} fps, the project "
