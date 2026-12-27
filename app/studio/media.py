@@ -288,6 +288,25 @@ def join_args(
     ]  # fmt: skip
 
 
+def measure_args(src: Path, *, sound: bool, threads: int) -> list[str]:
+    """Decode the whole file once and write what the filters see to picture.txt and sound.txt in
+    the work directory. A damaged frame ends it with an error."""
+    chains = [
+        "[0:v:0]scale=270:-2,blackdetect=d=0.3:pix_th=0.05,freezedetect=n=0.001:d=3,"
+        "metadata=mode=print:file=picture.txt[v]"
+    ]
+    if sound:
+        chains.append(
+            "[0:a:0]silencedetect=n=-50dB:d=1.5,ebur128=metadata=1:peak=true,"
+            "ametadata=mode=print:file=sound.txt[a]"
+        )
+    return [
+        *_QUIET, "-xerror", *_input(src, threads), "-filter_complex", ";".join(chains),
+        "-filter_complex_threads", "1", "-map", "[v]", *(["-map", "[a]"] if sound else []),
+        *_PROGRESS, "-f", "null", "-",
+    ]  # fmt: skip
+
+
 def proxy_args(src: Path, out: Path, *, fps: Fraction, threads: int) -> list[str]:
     """A small copy with the same frame numbers and a key frame every second, for editing."""
     short = f"trunc(min({PROXY_SIDE},{{}})/2)*2"

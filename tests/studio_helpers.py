@@ -112,6 +112,13 @@ class FakeTools(MediaTools):
         return _facts(path)
 
     async def run(self, argv: list[str], *, stop: asyncio.Event, **_: Any) -> None:  # type: ignore[override]
+        if argv[-1] == "-":  # measuring: tests put FFmpeg's lines into the file's facts
+            said = _facts(Path(argv[argv.index("-i") + 1].removeprefix("file:"))).get("says", {})
+            if said is None:
+                raise StudioError(422, "render_failed", "FFmpeg failed: damaged")
+            for name, text in said.items():
+                (Path(_["cwd"]) / name).write_text(text)
+            return
         inputs = [Path(argv[i + 1].removeprefix("file:")) for i, a in enumerate(argv) if a == "-i"]
         out = Path(argv[-1].removeprefix("file:"))
         what = "join" if "concat" in argv else out.stem.partition("-")[0]

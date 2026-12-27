@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.studio import StudioAsset, StudioRevision
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import compositor, drawable, media, projects, renders
+from app.studio import compositor, drawable, jobs, media, projects, renders
+from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import Hashed
 from app.studio.media import frame_rate
@@ -95,6 +96,12 @@ async def store(
         )  # fmt: skip
         await db.flush()
         record(run, f"{role}_made", asset=asset_id, sha256=found.sha256)(db)
+        if role == "export":  # what is going to be approved is checked without being asked
+            check = {"asset_id": asset_id}  # the key a person's request for it has too
+            await jobs.submit(
+                db, brand=job.brand_id, project_id=pid, kind="qa", payload=check,
+                idempotency_key=hash_obj([pid, check]), created_by=job.created_by,
+            )  # fmt: skip
         return {"asset_id": asset_id, "reused": False}
 
     return Outcome({}, apply)

@@ -503,6 +503,10 @@
    "StudioApprovalIn": {
     "additionalProperties": false,
     "properties": {
+     "accept_failed_checks": {
+      "default": false,
+      "type": "boolean"
+     },
      "destinations": {
       "items": {
        "$ref": "#/components/schemas/StudioDestinationIn"
@@ -3920,6 +3924,133 @@
      "enabled",
      "platforms",
      "max_late_minutes"
+    ],
+    "type": "object"
+   },
+   "StudioQaCheck": {
+    "properties": {
+     "assets": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "at": {
+      "default": [],
+      "items": {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "clips": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "warn",
+       "fail",
+       "unknown"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "detail"
+    ],
+    "type": "object"
+   },
+   "StudioQaIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "asset_id"
+    ],
+    "type": "object"
+   },
+   "StudioQaOut": {
+    "properties": {
+     "asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/StudioQaCheck"
+      },
+      "type": "array"
+     },
+     "for_a_person": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "measured_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revision": {
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "warn",
+       "fail",
+       "unknown"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "asset_id",
+     "measured_at",
+     "status",
+     "checks",
+     "for_a_person"
     ],
     "type": "object"
    },
@@ -8082,6 +8213,78 @@
     "x-permission": "publish"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/qa": {
+   "post": {
+    "description": "Decode a video once and store what is measured with it. Uses no AI.",
+    "operationId": "start_qa_api_v1_studio_brands__brand__projects__project_id__qa_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioQaIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Start Qa",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/renders": {
    "post": {
     "description": "Export a revision. 200 with the video when it exists already, else 202 with a job.",
@@ -8559,6 +8762,68 @@
      }
     },
     "summary": "Get Outline",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/qa": {
+   "get": {
+    "description": "What the programs found. A person still has to watch the video.",
+    "operationId": "get_qa_api_v1_studio_brands__brand__projects__project_id__revisions__number__qa_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "number",
+      "required": true,
+      "schema": {
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioQaOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Qa",
     "tags": [
      "studio"
     ],

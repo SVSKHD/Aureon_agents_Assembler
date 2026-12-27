@@ -28,7 +28,7 @@ from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import StudioJob
 from app.services import app_settings
 from app.services.health import check_data_root
-from app.studio import importer, jobs, library, rendering, retention
+from app.studio import importer, jobs, library, qa, rendering, retention
 from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -77,6 +77,7 @@ LANES: tuple[Lane, ...] = (
             "render": rendering.run_render,
             "part": rendering.run_part,
             "proxy": rendering.run_proxy,
+            "qa": qa.run_qa,
         },
     ),
     # One Claude job at a time, waited for here and run by the isolated runner.

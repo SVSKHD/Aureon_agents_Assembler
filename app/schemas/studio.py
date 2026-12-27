@@ -193,6 +193,8 @@ class StudioApprovalIn(In):
     # The export of this revision; left out when the original video is unchanged.
     video_asset_id: AssetId | None = None
     destinations: list[StudioDestinationIn] = Field(min_length=1, max_length=20)
+    # Approve although a check says `fail`. It is noted in the audit log.
+    accept_failed_checks: bool = False
 
 
 class StudioAccountOut(Out):
@@ -1031,3 +1033,35 @@ class StudioTemplateEditsOut(BaseModel):
     edits: list[Edit]
     # aspect: made for another picture shape, so check where things land.
     warnings: list[str]
+
+
+# --- checks of a finished video ----------------------------------------------------------------
+
+
+class StudioQaIn(In):
+    asset_id: AssetId
+
+
+class StudioQaCheck(BaseModel):
+    # readable, format, shape, black, frozen, sound, loudness, length, captions, safe_area, logo,
+    # rights. More may follow.
+    id: str
+    status: Literal["pass", "warn", "fail", "unknown"]
+    detail: str
+    # Where, in seconds of the video.
+    at: list[tuple[float, float]] = []
+    # Clips of the timeline, or assets, that it is about.
+    clips: list[str] = []
+    assets: list[str] = []
+
+
+class StudioQaOut(BaseModel):
+    revision: int
+    # The finished video of this revision; null when it has to be exported first.
+    asset_id: str | None
+    measured_at: datetime | None
+    # unknown: not measured yet. `pass` never means that a person need not look.
+    status: Literal["pass", "warn", "fail", "unknown"]
+    checks: list[StudioQaCheck]
+    # Not checked by any program here.
+    for_a_person: list[str]

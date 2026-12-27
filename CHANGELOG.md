@@ -56,6 +56,9 @@
 - Library of media and scene templates per brand: kept once by fingerprint, used without a copy, with
   rights, an expiry date that blocks approval, and sharing between the Studio brands. `.glb`, `.blend`
   and `.py` files are accepted as sources and never run. Migration **0066** (1 table).
+- Checks of every finished video without AI: damage, length, black, frozen and silent stretches,
+  loudness, captions, safe area, logo and rights. A failed check stops an approval until it is accepted
+  by name. No migration.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 
