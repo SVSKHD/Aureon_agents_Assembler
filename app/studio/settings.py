@@ -123,8 +123,20 @@ class StudioSettings(BaseSettings):
         }[platform]
         return cid.strip(), secret.get_secret_value().strip()
 
+    def platform_missing(self, platform: str) -> list[str]:
+        """The names (never the values) of the settings that this platform still needs."""
+        kind = "CLIENT" if platform == "youtube" else "APP"
+        name = f"STUDIO_{platform.upper()}_{kind}"
+        cid, secret = self.app_credentials(platform)
+        have = {
+            "STUDIO_PUBLIC_BASE_URL": self.STUDIO_PUBLIC_BASE_URL,
+            f"{name}_ID": cid,
+            f"{name}_SECRET": secret,
+        }
+        return [k for k, v in have.items() if not v]
+
     def platform_ready(self, platform: str) -> bool:
-        return bool(self.STUDIO_PUBLIC_BASE_URL and all(self.app_credentials(platform)))
+        return not self.platform_missing(platform)
 
 
 _override: StudioSettings | None = None

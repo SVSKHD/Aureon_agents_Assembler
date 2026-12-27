@@ -216,6 +216,35 @@ class StudioPublishingStatus(BaseModel):
     max_late_minutes: int
 
 
+class StudioPlatformSetup(BaseModel):
+    platform: Literal["instagram", "threads", "youtube"]
+    ready: bool
+    # Names of settings, never their values.
+    missing: list[str]
+    # Register exactly this address with the platform's app; null until the base URL is set.
+    callback_url: str | None
+    scopes: list[str]
+
+
+class StudioPublishingSetup(BaseModel):
+    enabled: bool
+    settings_key: bool
+    platforms: list[StudioPlatformSetup]
+
+
+class StudioAccountCheckOut(BaseModel):
+    """The platform was asked; nothing was posted. `ok` false names the reason in `code`."""
+
+    ok: bool
+    code: str | None
+    message: str
+    username: str | None
+    # The platform's own posting limit for 24 hours; null when it does not tell.
+    quota_used: int | None
+    quota_total: int | None
+    account: StudioAccountOut
+
+
 class StudioConnectIn(In):
     platform: Literal["instagram", "threads", "youtube"]
 

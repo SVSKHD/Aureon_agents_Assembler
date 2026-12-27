@@ -87,6 +87,8 @@ class FakePlatforms:
             )
         path = re.sub(r"^/v[\d.]+/", "/", path)
         if path == "/me":
+            if not ig:
+                return httpx.Response(200, json={"id": "555", "username": "threads.user"})
             if q.get("fields") == "followers_count":
                 return httpx.Response(200, json={"followers_count": self.followers, "id": "1"})
             return httpx.Response(200, json=self.ig)

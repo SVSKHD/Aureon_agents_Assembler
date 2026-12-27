@@ -3,6 +3,8 @@
     POST /brands/{b}/accounts/connect            connect  -> the platform's login page
     GET  /oauth/{platform}/callback              public   -> keeps the code, back to the app
     POST /brands/{b}/accounts/connect/complete   connect  -> stores the encrypted login
+    POST /brands/{b}/accounts/{id}/check         connect  -> asks the platform, posts nothing
+    GET  /publishing/setup                       admin    -> what each platform still needs
     GET  /api/public/studio-media/{token}        public   -> one approved file for one post
 
 The login flow is described in app/studio/oauth.py. A media URL holds a random secret, works only
@@ -23,18 +25,21 @@ from sqlalchemy import func, select
 
 from app.api.v1.public import Limited
 from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
-from app.auth.deps import Current, DbSession
+from app.auth.deps import AdminRequired, Current, DbSession
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.models.studio import StudioAsset, StudioMediaGrant, StudioPublication
 from app.schemas.studio import (
+    StudioAccountCheckOut,
     StudioAccountOut,
     StudioCompleteOut,
     StudioConnectIn,
     StudioConnectOut,
     StudioDisconnectOut,
+    StudioPlatformSetup,
     StudioPublicationOut,
     StudioPublicationWithEvents,
+    StudioPublishingSetup,
     StudioPublishingStatus,
     StudioRescheduleIn,
     StudioResolveIn,
@@ -47,7 +52,7 @@ from app.studio.access import BrandContext, CanConnect, CanPublish, CanView
 from app.studio.credentials import unseal
 from app.studio.errors import StudioError
 from app.studio.platforms import platform_for
-from app.studio.platforms.base import AuthExpired, Http, PlatformError, Temporary
+from app.studio.platforms.base import AuthExpired, Http, PlatformError, Temporary, callback_url
 from app.studio.publisher import grant_hash
 from app.studio.settings import StudioSettingsDep
 
@@ -55,6 +60,7 @@ log = get_logger("studio.publishing")
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
 media_router = APIRouter(prefix="/public", tags=["public"], route_class=StudioRoute)
 PlatformName = Literal["instagram", "threads", "youtube"]
+PLATFORMS: tuple[PlatformName, ...] = ("instagram", "threads", "youtube")
 CODE = re.compile(r"^[\x21-\x7e]{4,2048}$")
 
 
@@ -98,8 +104,29 @@ async def publishing_status(_: Current, studio: StudioSettingsDep) -> StudioPubl
     """Whether publishing is switched on, and which platforms this server is set up for."""
     return StudioPublishingStatus(
         enabled=studio.STUDIO_PUBLISHING_ENABLED,
-        platforms={p: studio.platform_ready(p) for p in ("instagram", "threads", "youtube")},
+        platforms={p: studio.platform_ready(p) for p in PLATFORMS},
         max_late_minutes=studio.STUDIO_PUBLISH_MAX_LATE_MINUTES,
+    )
+
+
+@router.get("/publishing/setup", response_model=StudioPublishingSetup, openapi_extra=HIDDEN)
+async def publishing_setup(
+    _: AdminRequired, request: Request, studio: StudioSettingsDep
+) -> StudioPublishingSetup:
+    """What an administrator still has to set, and what to register with each platform."""
+    return StudioPublishingSetup(
+        enabled=studio.STUDIO_PUBLISHING_ENABLED,
+        settings_key=cipher_for(request.app.state.env_settings) is not None,
+        platforms=[
+            StudioPlatformSetup(
+                platform=p,
+                ready=studio.platform_ready(p),
+                missing=studio.platform_missing(p),
+                callback_url=callback_url(studio, p) if studio.STUDIO_PUBLIC_BASE_URL else None,
+                scopes=list(platform_for(p, studio, _http(request)).scopes),
+            )
+            for p in PLATFORMS
+        ],
     )
 
 
@@ -203,6 +230,35 @@ async def complete_connection(
     await db.commit()
     _cookie(response, settings, None)
     return StudioCompleteOut(account=StudioAccountOut.model_validate(account), reconnected=again)
+
+
+@router.post(
+    "/brands/{brand}/accounts/{account_id}/check",
+    response_model=StudioAccountCheckOut,
+    openapi_extra=HIDDEN,
+)
+async def check_account(
+    account_id: uuid.UUID,
+    ctx: CanConnect,
+    db: DbSession,
+    request: Request,
+    studio: StudioSettingsDep,
+) -> StudioAccountCheckOut:
+    """Ask the platform whether this login still works. Reads only; nothing is posted."""
+    a, found, code, message = await accounts.check(
+        db, studio, _cipher(request), _http(request), ctx.brand, account_id
+    )
+    ctx.record(db, "account_checked", account=str(a.id), platform=a.platform, code=code)
+    await db.commit()
+    return StudioAccountCheckOut(
+        ok=found is not None,
+        code=code,
+        message=message,
+        username=found.username if found else None,
+        quota_used=found.quota_used if found else None,
+        quota_total=found.quota_total if found else None,
+        account=StudioAccountOut.model_validate(a),
+    )
 
 
 @router.post(

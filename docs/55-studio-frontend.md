@@ -120,7 +120,9 @@ frontend may choose another path) with `?studio_connect=<result>&platform=<platf
 call `POST .../accounts/connect/complete` from the same browser session, for the brand it was started
 for: keep the brand in `sessionStorage`. Other results are `access_denied`, `login_expired`,
 `no_pending_login`, `duplicate_callback`, `bad_callback` and `unavailable`: offer to start again.
-`GET /publishing` says what is switched on.
+`GET /publishing` says what is switched on. `POST .../accounts/{id}/check` tests a stored login without
+posting: show `ok`, `quota_used` of `quota_total` when known, or `message`. `GET /publishing/setup`
+(administrators) lists the missing settings and the callback address to register.
 
 **Calendar.** `GET .../calendar?from&to` for a brand, `GET /calendar` for all of a person's brands.
 Entries are the publications themselves. `free_slots` are planned times without a post

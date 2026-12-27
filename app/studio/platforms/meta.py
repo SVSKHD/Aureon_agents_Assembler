@@ -18,6 +18,7 @@ from app.studio.credentials import Tokens
 from app.studio.platforms import insights
 from app.studio.platforms.base import (
     AuthExpired,
+    Checked,
     Http,
     Identity,
     Metrics,
@@ -178,11 +179,16 @@ class _Meta:
             raise Rejected("container_error", f"{self.name} could not process the media: {detail}")
         raise Temporary("unknown_status", f"Container status {status[:40]!r}")
 
-    async def _quota(self, account: str, tokens: Tokens) -> Wait | None:
+    async def _usage(self, account: str, tokens: Tokens) -> tuple[int | None, int | None]:
+        """(posts used, posts allowed) in the platform's own 24 hours; None when not answered."""
         doc = await self._get(f"{account}/{self.quota_path}", tokens, fields="quota_usage,config")
         rows = doc.get("data") or [{}]
         used, total = rows[0].get("quota_usage"), (rows[0].get("config") or {}).get("quota_total")
-        if isinstance(used, int) and isinstance(total, int) and used >= total:
+        return used if isinstance(used, int) else None, total if isinstance(total, int) else None
+
+    async def _quota(self, account: str, tokens: Tokens) -> Wait | None:
+        used, total = await self._usage(account, tokens)
+        if used is not None and total is not None and used >= total:
             return Wait("platform_quota", QUOTA_WAIT_S)
         return None
 
@@ -307,6 +313,11 @@ class Instagram(_Meta):
             doc = doc["data"][0]
         granted = doc.get("permissions") or []
         scopes = granted.split(",") if isinstance(granted, str) else [str(p) for p in granted]
+        # Only when the answer lists them: a list without publishing would fail at the first post.
+        if scopes and (missing := [s for s in self.scopes[:2] if s not in scopes]):
+            raise Rejected(
+                "missing_permission", f"Allow every requested permission; missing: {missing[0]}."
+            )
         token, expires = await self._long_lived(str(doc["access_token"]))
         me = await self._get("me", Tokens(token), fields="id,user_id,username")
         if str(doc.get("user_id")) not in (str(me.get("id")), str(me.get("user_id"))):
@@ -316,6 +327,12 @@ class Instagram(_Meta):
         return Identity(
             str(me["user_id"]), str(me.get("username") or ""), Tokens(token), scopes, expires
         )
+
+    async def check(self, account: str, tokens: Tokens) -> Checked:
+        me = await self._get("me", tokens, fields="id,user_id,username")
+        if str(me.get("user_id")) != account:
+            raise Rejected("identity_mismatch", "The login belongs to a different account.")
+        return Checked(str(me.get("username") or ""), *await self._usage(account, tokens))
 
     async def _item(self, post: Post, m: dict[str, Any], child: bool) -> dict[str, str]:
         url = await post.media_url(m["assetId"])
@@ -408,6 +425,13 @@ class Threads(_Meta):
         return Identity(
             user, str(me.get("username") or ""), Tokens(token), list(self.scopes), expires
         )
+
+    async def check(self, account: str, tokens: Tokens) -> Checked:
+        me = await self._get("me", tokens, fields="id,username")
+        if str(me.get("id")) != account:
+            raise Rejected("identity_mismatch", "The login belongs to a different account.")
+        # Reading the limit needs the publishing permission, which the login did not list.
+        return Checked(str(me.get("username") or ""), *await self._usage(account, tokens))
 
     async def _item(self, post: Post, m: dict[str, Any], child: bool) -> dict[str, str]:
         url = await post.media_url(m["assetId"])
