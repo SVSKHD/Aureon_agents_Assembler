@@ -93,6 +93,8 @@ def facts(data: dict[str, Any], media_type: str, faststart: bool) -> dict[str, A
             and abs(seconds - float(frames / fps)) < max(0.15, 2 / float(fps)),
             "squarePixels": sar in (None, "1:1", "0:1", "N/A"),
             "pixelFormat": video.get("pix_fmt"),
+            "colorSpace": video.get("color_space"),
+            "colorTransfer": video.get("color_transfer"),
             "faststart": faststart,
         }
     if kind in ("video", "audio"):

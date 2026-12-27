@@ -41,6 +41,9 @@
   request, reserved in Studio's and Aureon's budgets, never repeated by itself. Narration in segments
   with a voice per brand: only changed segments are missing; uploads, or a voice service of the
   creative runner. Tested against stand-ins only. Migration **0065**.
+- Studio's own compositor for native timelines, off by default (`STUDIO_COMPOSITOR_ENABLED`): draws
+  scenes and mixes sound for a stated part of the editor's features, refuses the others by name, and
+  lists what it assumes. Only changed scenes are drawn again. No model, no cost, no migration.
 - The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
   exemptions are gone; everything in use was ported. It stays in the git history.
 - Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the

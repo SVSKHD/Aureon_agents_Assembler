@@ -175,6 +175,7 @@ def test_serving_never_hashes_and_notices_a_changed_file(
     assert files.serve(asset, "bytes=0-0", '"stale"').status_code == 200
     assert len(os.listdir("/proc/self/fd")) == before  # no descriptor leaks
     p.write_bytes(b"0123456780")
+    os.utime(p, ns=(0, h.identity.mtime_ns + 1))  # the disk's clock may not have moved yet
     with pytest.raises(StudioError) as exc:
         files.serve(asset, None, None)
     assert code(exc) == "asset_changed"

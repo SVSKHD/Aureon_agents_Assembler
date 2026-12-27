@@ -123,13 +123,15 @@ async def require_budget(
 
 
 def missing_parts(
-    files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset]
-) -> dict[str, str]:
-    """{part id: key} of what an export still needs. Finished scenes are not in it."""
+    files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset],
+    compositor: bool,
+) -> dict[str, str]:  # fmt: skip
+    """{part id: key} of what an export still needs. Finished scenes are not in it, nor those
+    that Studio draws itself."""
     plan = renders.plan(rev, assets)
     if plan.mode != "native":
         raise StudioError(409, "nothing_to_make", "Studio renders this revision without a model.")
-    return {p.id: p.key for p in plan.parts if files.cached(brand, p.key) is None}
+    return renders.undrawn(files, brand, rev, assets, plan, compositor)
 
 
 async def request(
@@ -195,7 +197,9 @@ async def request(
         if unknown := [a for a in asked["asset_ids"] if a not in assets]:
             raise StudioError(404, "asset_not_found", f"Asset {unknown[0]} is not here.")
         if kind == "parts":
-            missing = await asyncio.to_thread(missing_parts, files, brand, rev, assets)
+            missing = await asyncio.to_thread(
+                missing_parts, files, brand, rev, assets, studio.STUDIO_COMPOSITOR_ENABLED
+            )
             wanted = sorted(set(body["parts"])) or sorted(missing)
             if ready := [w for w in wanted if w not in missing]:
                 raise StudioError(409, "part_ready", f"{ready[0]} needs no new file.")
