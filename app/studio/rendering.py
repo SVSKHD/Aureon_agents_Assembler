@@ -20,12 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.studio import StudioAsset, StudioRevision
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import media, projects, renders
+from app.studio import compositor, drawable, media, projects, renders
 from app.studio.errors import StudioError
 from app.studio.files import Hashed
 from app.studio.media import frame_rate
 from app.studio.renders import Part, Plan
-from app.studio.run import JobRun, Outcome
+from app.studio.run import Cancelled, JobRun, Outcome
 
 PIECE_TIMEOUT_S = 1800.0
 FILE_TIMEOUT_S = 3600.0
@@ -117,29 +117,34 @@ async def run_render(run: JobRun) -> Outcome:
         await asyncio.to_thread(run.files.verify, source)
     total = plan.frames
     pictures = [p for p in plan.parts if p.kind == "picture"]
-    made = 0
+    made = drawn = 0
+    own, mixed = run.studio.STUDIO_COMPOSITOR_ENABLED, None
     async with work_dir(run) as work:
         pieces: list[Path] = []
         finished = 0
         for i, part in enumerate(pictures):
             run.check()
-            piece = await asyncio.to_thread(run.files.cached, brand, part.key)
+            piece = await asyncio.to_thread(renders.ready, run.files, brand, part.key, own)
             if piece is None:
-                if source is None:
-                    raise StudioError(409, "parts_missing", f"Part {part.id} must be delivered.")
                 out = work / f"piece-{i}.mp4"
-                await tools.run(
-                    media.picture_args(
-                        run.files.path(source.path), out, start=part.start, frames=part.frames,
-                        fps=plan.fps, threads=tools.threads,
-                    ),
-                    cwd=work, timeout_s=PIECE_TIMEOUT_S, stop=run.stop,
-                    seconds=float(part.frames / plan.fps),
-                    on_part=_share(run, finished, part.frames, total),
-                )  # fmt: skip
+                share = _share(run, finished, part.frames, total)
+                key = part.key
+                if source is None:
+                    await _draw(run, rev, assets, part, out, work, share)
+                    key = renders.own_key(key)
+                    drawn += 1
+                else:
+                    await tools.run(
+                        media.picture_args(
+                            run.files.path(source.path), out, start=part.start,
+                            frames=part.frames, fps=plan.fps, threads=tools.threads,
+                        ),
+                        cwd=work, timeout_s=PIECE_TIMEOUT_S, stop=run.stop,
+                        seconds=float(part.frames / plan.fps), on_part=share,
+                    )  # fmt: skip
                 got = await tools.probe(out, "video/mp4")
                 _expect(got["frames"] == part.frames, f"{got['frames']} of {part.frames} frames")
-                piece = await asyncio.to_thread(run.files.cache, out, brand, part.key)
+                piece = await asyncio.to_thread(run.files.cache, out, brand, key)
                 made += 1
             pieces.append(piece)
             finished += part.frames
@@ -150,10 +155,10 @@ async def run_render(run: JobRun) -> Outcome:
             if source.meta["media"].get("audio"):
                 sound = run.files.path(source.path)
                 cut = media.cut_sound(plan.segments, plan.fps)
-        elif mix := [p.key for p in plan.parts if p.kind == "sound"]:
-            sound = await asyncio.to_thread(run.files.cached, brand, mix[0])
+        elif mix := [p for p in plan.parts if p.kind == "sound"]:
+            sound = await asyncio.to_thread(renders.ready, run.files, brand, mix[0].key, own)
             if sound is None:
-                raise StudioError(409, "parts_missing", "The sound part must be delivered.")
+                sound, mixed = await _mix(run, rev, assets, plan, mix[0], work)
         listing = work / "pieces.txt"
         listing.write_text(media.list_file(pieces))
         out = work / "export.mp4"
@@ -170,13 +175,82 @@ async def run_render(run: JobRun) -> Outcome:
         meta = {
             "renderer": renders.CUT_RENDERER if source is not None else renders.JOIN_RENDERER,
             "revision": rev.number, "parts": len(pictures), "partsMade": made,
+            **({"compositor": drawable.VERSION, "partsDrawn": drawn} if drawn or mixed else {}),
+            **({"sound": mixed} if mixed else {}),
         }  # fmt: skip
         outcome = await store(
             run, out, asset_id=_free_id(assets, f"export-{plan.visual_hash[:24]}"), role="export",
             facts=facts, meta=meta, visual_hash=plan.visual_hash,
         )  # fmt: skip
-    await asyncio.to_thread(run.files.trim_cache, {p.key for p in plan.parts})
+    await asyncio.to_thread(
+        run.files.trim_cache, {k for p in plan.parts for k in (p.key, renders.own_key(p.key))}
+    )
     return outcome
+
+
+async def _drawing(
+    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, work: Path,
+) -> compositor.Studio:  # fmt: skip
+    """Everything the compositor needs for this part, checked."""
+    problems: tuple[str, ...] = ("compositor_off",)
+    if run.studio.STUDIO_COMPOSITOR_ENABLED:
+        problems = (await asyncio.to_thread(renders.drawing, run.files, rev, assets, part)).problems
+    if problems:
+        why = ", ".join(problems[:5])
+        raise StudioError(409, "parts_missing", f"Part {part.id} must be delivered: {why}.")
+    assert rev.timeline is not None
+    used = {str(c["assetId"]) for c in rev.timeline["clips"] if c.get("assetId")}
+    sources = {}
+    for aid in sorted(used & assets.keys()):
+        a = assets[aid]
+        if a.available and (a.meta or {}).get("media"):
+            await asyncio.to_thread(run.files.verify, a)
+            sources[aid] = compositor.Source(run.files.path(a.path), a.meta["media"])
+    return compositor.Studio(
+        ffmpeg=run.settings.MUSIC_FFMPEG_PATH, sources=sources, fonts=run.files.root / "fonts",
+        work=work, stop=run.stop.is_set, threads=run.tools.threads,
+    )  # fmt: skip
+
+
+async def _draw(
+    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, out: Path,
+    work: Path, share: Any,
+) -> None:  # fmt: skip
+    st = await _drawing(run, rev, assets, part, work)
+    t = rev.timeline
+    assert t is not None
+    i = next(n for n, s in enumerate(t["scenes"]) if s["id"] == part.scene_id)
+    fps = frame_rate(t["fps"])
+    assert fps is not None  # validated with the timeline
+    try:
+        await asyncio.to_thread(
+            compositor.draw, st, t, i, out, fps, lambda n: share(n / part.frames)
+        )
+    except compositor.Stopped:
+        raise Cancelled from None
+
+
+async def _mix(
+    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], plan: Plan, part: Part,
+    work: Path,
+) -> tuple[Path, dict[str, Any]]:  # fmt: skip
+    st = await _drawing(run, rev, assets, part, work)
+    assert rev.timeline is not None
+    facts = {k: (a.meta or {}).get("media") or {} for k, a in assets.items()}
+    heard = renders.heard(rev.timeline, facts)
+    try:
+        report = await asyncio.to_thread(compositor.mix, st, rev.timeline, heard, work / "mix.wav")
+    except compositor.Stopped:
+        raise Cancelled from None
+    out = work / "mix.mp4"
+    await run.tools.run(
+        media.sound_args(
+            work / "mix.wav", out, seconds=float(plan.frames / plan.fps), threads=run.tools.threads
+        ),
+        cwd=work, timeout_s=PIECE_TIMEOUT_S, stop=run.stop,
+    )  # fmt: skip
+    key = renders.own_key(part.key)
+    return await asyncio.to_thread(run.files.cache, out, run.job.brand_id, key), report
 
 
 def _share(run: JobRun, done: int, frames: int, total: int) -> Any:

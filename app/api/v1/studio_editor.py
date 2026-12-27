@@ -165,7 +165,12 @@ async def get_clips(
     openapi_extra=HIDDEN,
 )
 async def render_plan(
-    project_id: ProjectId, number: RevisionNo, ctx: CanView, db: DbSession, files: FilesDep
+    project_id: ProjectId,
+    number: RevisionNo,
+    ctx: CanView,
+    db: DbSession,
+    files: FilesDep,
+    studio: StudioSettingsDep,
 ) -> Any:
     """What an export of this revision needs, and which parts of it exist already."""
     rev = await projects.get_revision(db, ctx.brand, project_id, number)
@@ -176,7 +181,10 @@ async def render_plan(
         export = assets[str(rev.video_asset_id)]
     else:
         export = await renders.export_of(db, files, ctx.brand, project_id, plan.visual_hash)
-    ready = await anyio.to_thread.run_sync(_ready, files, ctx.brand, plan)
+    own = studio.STUDIO_COMPOSITOR_ENABLED
+    ready, drawings = await anyio.to_thread.run_sync(
+        _parts, files, ctx.brand, rev, assets, plan, own
+    )
     return StudioRenderPlanOut(
         revision=number,
         mode=plan.mode,
@@ -189,6 +197,9 @@ async def render_plan(
             StudioPartOut(
                 id=p.id, kind=p.kind, key=p.key, frames=p.frames,
                 scene_id=p.scene_id, ready=p.key in ready,
+                drawable=own and not d.problems if (d := drawings.get(p.id)) else None,
+                unsupported=list(d.problems) if d else [],
+                assumed=list(d.assumed) if d else [],
             )
             for p in plan.parts
         ],
@@ -196,8 +207,14 @@ async def render_plan(
     )  # fmt: skip
 
 
-def _ready(files: StudioFiles, brand: str, plan: renders.Plan) -> set[str]:
-    return {p.key for p in plan.parts if files.cached(brand, p.key) is not None}
+def _parts(
+    files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset],
+    plan: renders.Plan, own: bool,
+) -> tuple[set[str], dict[str, renders.Drawing]]:  # fmt: skip
+    ready = {p.key for p in plan.parts if renders.ready(files, brand, p.key, own) is not None}
+    if plan.mode != "native":
+        return ready, {}
+    return ready, {p.id: renders.drawing(files, rev, assets, p) for p in plan.parts}
 
 
 @router.post(
@@ -221,6 +238,7 @@ async def start_render(
         db, files, brand=ctx.brand, project_id=project_id, revision=body.revision,
         idempotency_key=body.idempotency_key, actor=ctx.user_id,
         max_seconds=studio.STUDIO_RENDER_MAX_SECONDS,
+        compositor=studio.STUDIO_COMPOSITOR_ENABLED,
     )  # fmt: skip
     if created:
         assert job is not None

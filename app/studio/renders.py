@@ -4,25 +4,28 @@
 - A flattened video with frame cuts: its kept frames, in pieces of at most ten seconds on a fixed
   grid of the source. Moving one cut makes only the pieces at that cut again.
 - A native timeline: one picture part per scene and one sound part, each with a key over all it
-  depends on. Studio does not draw scenes: effects, fonts and 3D belong to the editor's
-  compositor, and an approximation would not be what a person approved. A compositor (the ASTRA
-  editor, or a creative job) delivers the parts whose key is new; Studio checks, keeps and joins
-  them. An unknown dependency always counts as changed, never as unchanged.
+  depends on. A compositor (the ASTRA editor, or a creative job) delivers the parts whose key is
+  new; Studio checks, keeps and joins them. Parts that use only what app/studio/drawable.py lists
+  can be made by Studio's own compositor when it is switched on; a delivered part goes first.
+  An unknown dependency always counts as changed, never as unchanged.
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import StudioAsset, StudioJob, StudioRevision
-from app.studio import jobs, projects
+from app.studio import drawable, jobs, projects
+from app.studio.compositor import text_problem
 from app.studio.documents import asset_refs, hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -152,6 +155,11 @@ def _has_sound(clip: dict[str, Any], media: dict[str, dict[str, Any]]) -> bool:
     return not (m and m.get("kind") in ("video", "image") and not m.get("audio"))
 
 
+def heard(timeline: dict[str, Any], media: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The clips that make sound."""
+    return [c for c in timeline["clips"] if _has_sound(c, media)]
+
+
 def native_parts(
     timeline: dict[str, Any], hashes: dict[str, str], media: dict[str, dict[str, Any]]
 ) -> tuple[Part, ...]:
@@ -215,9 +223,9 @@ def native_parts(
             near["after"] = own[i + 1]
         key = hash_obj([JOIN_RENDERER, "picture", looks, own[i], near])
         parts.append(Part(f"scene:{s['id']}", "picture", key, s["duration"], scene_id=s["id"]))
-    heard = [c for c in clips if _has_sound(c, media)]
-    if heard:
-        used = {c["trackId"] for c in heard}
+    audible = heard(timeline, media)
+    if audible:
+        used = {c["trackId"] for c in audible}
         key = hash_obj(
             [
                 JOIN_RENDERER,
@@ -226,11 +234,70 @@ def native_parts(
                 [[s["id"], s["duration"], s.get("transition")] for s in scenes],
                 [_without(t, LABELS) for t in tracks if t["id"] in used],
                 solo,
-                with_assets([_without(c, LABELS, LOOK_FIELDS) for c in heard]),
+                with_assets([_without(c, LABELS, LOOK_FIELDS) for c in audible]),
             ]
         )
         parts.append(Part("sound", "sound", key, offset))
     return tuple(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class Drawing:
+    """Can Studio make this part itself?"""
+
+    problems: tuple[str, ...]  # empty = yes
+    assumed: tuple[str, ...]
+
+
+def own_key(key: str) -> str:
+    """Where a part made by Studio's compositor is kept: apart from delivered ones, and made
+    again when the compositor changes."""
+    return hash_obj([drawable.VERSION, key])
+
+
+def drawing(
+    files: StudioFiles, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part
+) -> Drawing:
+    t = rev.timeline
+    assert t is not None  # only native plans have such parts
+    media = {k: (a.meta or {}).get("media") or {} for k, a in assets.items()}
+    if part.kind == "sound":
+        used = heard(t, media)
+        no, yes = drawable.sound(t, used)
+    else:
+        assert part.scene_id is not None
+        no, yes = drawable.picture(t, part.scene_id)
+        i = next(n for n, s in enumerate(t["scenes"]) if s["id"] == part.scene_id)
+        near = {None, part.scene_id} | ({t["scenes"][i - 1]["id"]} if i else set())
+        used = [c for c in t["clips"] if c.get("sceneId") in near and not c.get("hidden")]
+        used = [c for c in used if c["track"] in drawable.DRAWN]
+        for c in used:
+            if c["track"] in drawable.WORDS and (c.get("text") or "").strip():
+                no += [x for x in (text_problem(files.root / "fonts", c),) if x]
+        if t["width"] % 2 or t["height"] % 2 or max(t["width"], t["height"]) > 3840:
+            no.append("size")
+    for c in used:
+        m, a = media.get(str(c.get("assetId"))), assets.get(str(c.get("assetId")))
+        if not c.get("assetId"):
+            continue
+        if a is None or not a.available:
+            no.append("missing_media")
+        elif part.kind == "sound":
+            no += [] if (m or {}).get("audio") else ["unreadable_media"]
+        elif (m or {}).get("kind") not in ("video", "image"):
+            no.append("unreadable_media")
+        elif (
+            m and m["kind"] == "video" and (not m.get("constantRate") or not m.get("squarePixels"))
+        ):
+            no.append("variable_frame_rate")
+        elif str((m or {}).get("colorTransfer")) in ("smpte2084", "arib-std-b67"):
+            no.append("hdr")
+    return Drawing(tuple(sorted(set(no))), tuple(yes))
+
+
+def ready(files: StudioFiles, brand: str, key: str, own: bool) -> Path | None:
+    """The finished file of a part: delivered, or made by Studio itself."""
+    return files.cached(brand, key) or (files.cached(brand, own_key(key)) if own else None)
 
 
 # --- the plan of a revision ------------------------------------------------------------------
@@ -253,6 +320,19 @@ def plan(rev: StudioRevision, assets: dict[str, StudioAsset]) -> Plan:
         "cut", rev.visual_hash, Fraction(rev.frame_edit["fps"]), cut_parts(rev.frame_edit),
         segments=segments,
     )  # fmt: skip
+
+
+def undrawn(
+    files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset], p: Plan,
+    compositor: bool,
+) -> dict[str, str]:  # fmt: skip
+    """{part id: key} of the parts that somebody else has to deliver."""
+    return {
+        x.id: x.key
+        for x in p.parts
+        if ready(files, brand, x.key, compositor) is None
+        and not (compositor and not drawing(files, rev, assets, x).problems)
+    }
 
 
 async def export_of(
@@ -283,6 +363,7 @@ async def submit(
     idempotency_key: str,
     actor: uuid.UUID,
     max_seconds: int,
+    compositor: bool = False,
 ) -> tuple[StudioAsset | None, StudioJob | None, bool]:
     """(finished video, job, job is new). A finished video means that nothing has to be made."""
     await projects.get_project(db, brand, project_id, active=True)
@@ -298,9 +379,9 @@ async def submit(
     if p.frames / p.fps > max_seconds:
         raise StudioError(422, "render_too_long", f"The limit is {max_seconds} seconds.")
     if p.mode == "native":
-        missing = [x.id for x in p.parts if files.cached(brand, x.key) is None]
+        missing = await asyncio.to_thread(undrawn, files, brand, rev, assets, p, compositor)
         if missing:
-            names = ", ".join(missing[:10]) + (", ..." if len(missing) > 10 else "")
+            names = ", ".join(sorted(missing)[:10]) + (", ..." if len(missing) > 10 else "")
             raise StudioError(
                 409, "parts_missing", f"{len(missing)} parts must be delivered first: {names}."
             )

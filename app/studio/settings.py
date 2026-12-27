@@ -33,6 +33,9 @@ class StudioSettings(BaseSettings):
     STUDIO_UPLOAD_MAX_GB: float = Field(default=2.0, gt=0, le=50)
     # The longest video Studio renders.
     STUDIO_RENDER_MAX_SECONDS: int = Field(default=900, ge=10, le=7200)
+    # Draw native scenes and mix their sound here, as far as docs/54-studio.md lists. Off until the
+    # editor's team confirmed the assumptions: what Studio draws must look like the editor.
+    STUDIO_COMPOSITOR_ENABLED: bool = False
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 

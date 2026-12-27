@@ -2429,6 +2429,23 @@
    },
    "StudioPartOut": {
     "properties": {
+     "assumed": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "drawable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "frames": {
       "type": "integer"
      },
@@ -2457,6 +2474,13 @@
         "type": "null"
        }
       ]
+     },
+     "unsupported": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
      }
     },
     "required": [

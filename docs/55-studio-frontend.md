@@ -73,9 +73,11 @@ null. Items are summaries without timelines.
    JSON merge patch. Save when a person pauses, not on every key stroke: each save stores a
    whole revision.
 3. The answer's `changed_parts` names the scenes to draw again.
-4. The editor's compositor makes missing scene parts; see "Exports" in docs/54-studio.md for the
-   exact demands. **Its code is not in this repository. Until it exists, a native project with a
-   changed picture cannot be exported here**, except through a creative job of kind `parts`.
+4. Parts with `drawable: true` are made by Studio when it renders. For the others show
+   `unsupported`; the editor delivers them (docs/54, "What another compositor has to deliver"), or a
+   creative job of kind `parts` makes them.
+5. Before `STUDIO_COMPOSITOR_ENABLED` goes on, compare Studio's frames with the editor's for every
+   entry of `ASSUMED` in `app/studio/drawable.py`, and say which are wrong.
 
 **Undo.** Revisions never change. Load an older one and save its content as a new revision.
 
@@ -160,4 +162,4 @@ undone with `restore` until `delete_at`.
 3. Accounts, schedule, publication status, calendar.
 4. Cuts with a proxy, export.
 5. Insights, reports, media, AI.
-6. Native timeline editor, once its compositor is decided.
+6. Native timeline editor, after comparing its picture with Studio's compositor.

@@ -368,6 +368,12 @@ class StudioPartOut(BaseModel):
     frames: int
     scene_id: str | None
     ready: bool
+    # Native scenes and sound. drawable: Studio makes this part itself when it renders; null = not
+    # a native part. unsupported: what stands in the way. assumed: where the document does not say
+    # what a value means and Studio's reading may differ from the editor's (docs/54).
+    drawable: bool | None = None
+    unsupported: list[str] = []
+    assumed: list[str] = []
 
 
 class StudioRenderPlanOut(BaseModel):

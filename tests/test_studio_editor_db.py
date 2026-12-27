@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.core.config import Settings
 from app.models.studio import StudioAsset, StudioJob
+from app.studio import compositor
 from app.studio.settings import set_studio_settings
 from app.workers import studio as ws
 from tests.studio_helpers import (
@@ -262,6 +263,59 @@ async def test_scenes_are_delivered_once_and_joined(
             piece.unlink()
         assert (await deliver(3, plan["parts"][0], "one"))["result"]["reused"] is False
         assert (await _plan(env, 3))["parts"][0]["ready"]
+
+
+async def test_studio_draws_what_it_can_and_asks_for_the_rest(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    drawn: list[int] = []
+
+    def draw(st: Any, t: Any, index: int, out: Path, fps: Any, on_frame: Any) -> None:
+        drawn.append(index)
+        assert not st.stop()
+        on_frame(1)
+        out.write_bytes(facts_file(frames=t["scenes"][index]["duration"], audio=None))
+
+    monkeypatch.setattr(compositor, "draw", draw)
+    on = STUDIO.model_copy(update={"STUDIO_COMPOSITOR_ENABLED": True})
+    shape = {"kind": "rect", "fill": "#ff0000", "strokeWidth": 0, "w": 50, "h": 50}
+    t = _native()
+    t["tracks"] = [{"id": "t1", "type": "shape"}]
+    t["clips"] = [
+        {"id": f"c{i}", "sceneId": f"s{i}", "trackId": "t1", "track": "shape", "start": 0,
+         "duration": 30, "shape": shape}
+        for i in (1, 2)
+    ]  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings, t)
+        ops = [{"op": "clip.set", "id": "c1", "changes": {"shape": {"fill": "#00ff00"}}}]
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": ops})
+        # Switched off, the plan says what could be drawn, and nothing is.
+        part = (await _plan(env, 2))["parts"][0]
+        assert part["drawable"] is False and part["unsupported"] == []
+        assert part["assumed"] == ["layers", "layout", "shape"]
+        await _refused(env, "POST", f"{P}/renders", "parts_missing", **_render(2))
+        set_studio_settings(on)
+        assert [p["drawable"] for p in (await _plan(env, 2))["parts"]] == [True, True]
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        w = worker(settings, env.maker, studio=on)
+        await drain(w)
+        plan = await _plan(env, 2)
+        assert plan["export"]["media"]["frames"] == 90 and drawn == [0, 1]
+        assert [p["ready"] for p in plan["parts"]] == [True, True]
+        # One scene changes: only that one is drawn again.
+        ops = [{"op": "clip.set", "id": "c2", "changes": {"shape": {"w": 60}}}]
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 2, "edits": ops})
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(3, "render-0003"))
+        await drain(w)
+        assert drawn == [0, 1, 1] and (await _plan(env, 3))["export"]
+        # What it cannot draw is named, and nothing is made without it.
+        ops = [{"op": "clip.set", "id": "c2", "changes": {"particles": {"count": 5}}}]
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 3, "edits": ops})
+        two = (await _plan(env, 4))["parts"][1]
+        assert (two["ready"], two["drawable"], two["unsupported"]) == (False, False, ["particles"])
+        await _refused(env, "POST", f"{P}/renders", "parts_missing", **_render(4, "render-0004"))
+        assert len(drawn) == 3
 
 
 async def test_edits_are_all_or_nothing_and_readable_in_parts(

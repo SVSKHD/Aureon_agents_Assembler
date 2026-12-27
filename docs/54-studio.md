@@ -77,12 +77,43 @@ there is one for exactly this picture and sound, else 202 with a job.
 - `original`: nothing changed; the imported file is the export.
 - `cut`: Studio encodes the kept frames in pieces of at most ten seconds, on a fixed grid of the
   source. Moving a cut encodes the pieces at that cut only. The rest is copied.
-- `native`: one picture part per scene and one sound part. **Studio does not draw scenes.** Their
-  effects, fonts and 3D belong to the editor's compositor, whose code is not in this repository,
-  and something similar would not be what a person approved. The compositor delivers each part
-  that is not ready: register the file, then `POST .../parts {revision, part, key, asset_id}`.
+- `native`: one picture part per scene and one sound part. A part comes from the editor's compositor
+  (register the file, then `POST .../parts {revision, part, key, asset_id}`), from a creative job, or
+  from Studio's own compositor.
 
-What a compositor has to deliver:
+### Studio's own compositor
+
+`STUDIO_COMPOSITOR_ENABLED`, off by default. When it is on, a render draws every missing part it can,
+without a model and without cost. The render plan says for each part whether that is possible
+(`drawable`), what prevents it (`unsupported`) and what is assumed (`assumed`). A part is drawn
+completely or not at all. A delivered part always goes first.
+
+| Drawn | Refused by name |
+|---|---|
+| videos, pictures, logos and overlays: `contain`, `cover`, crop, circle mask, speed, loop, hold | rounded mask, reverse, ping-pong, freeze, brightness and other adjustments, HDR |
+| text and subtitles in the exact font and weight | word-by-word captions, a missing font, weight or letter, text wider than the picture |
+| rectangles and circles, filled | other shapes, outlines, charts |
+| position, scale, rotation, opacity, fades, all eight blend modes | anchors, parents, motion paths, camera, depth, particles, 3D, effects, looks, adjustment layers |
+| keyframes: linear, hold, bezier, in, out, inout | spring, bounce, elastic, back, effect and camera keyframes |
+| cut, fade, crossfade, dissolve, slide, push, wipe | zoom, blur, flash, glitch, brand and the other transitions |
+| sound: volume of clip and track, volume keyframes, fades, mute, solo, speed, loop | equaliser, compressor, limiter |
+
+**Before it is switched on**, the editor's team confirms the assumptions (`ASSUMED` in
+`app/studio/drawable.py`): the document says that a title has size 7, not what 7 is a percentage of.
+Compare pictures of the same frames from both. A correction changes `VERSION` there, and every part
+drawn before is made again.
+
+Fonts: put `Geist-400.ttf`, `Geist-700.ttf`, `GeistMono-400.ttf` and so on into `<STUDIO_DIR>/fonts`.
+Geist is under the Open Font License. Georgia needs a licence for a server.
+
+Sound louder than full level is cut off, as in a browser. The export's `sound` says how often that
+happened.
+
+Measured with 2 cores at 1080 x 1920: a video with a title 6 frames per second, a slow zoom over a
+picture 3, a still picture 50; at most 0.6 GB of memory. A 30-second reel takes 2 to 5 minutes, and
+after a change only its changed scenes are drawn.
+
+### What another compositor has to deliver
 
 - a scene part has the timeline's width, height and frame rate, and exactly `frames` frames;
 - a transition is drawn inside the scenes it touches; the video is the scenes one after another;
