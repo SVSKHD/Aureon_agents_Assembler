@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased: Spasta Studio reference backend (preview only)
+## Unreleased: Spasta Studio
 
-- `app/studio/b8` holds the B8 reference; it mounts only with ENV=dev/test,
-  `STUDIO_DEV_PREVIEW_ENABLED=true` and a dedicated `STUDIO_PREVIEW_ROOT`, never on a disk that
-  carries the production marker ([docs](docs/studio-backend-integration.md)).
+- New module [docs/54](docs/54-studio.md), `/api/v1/studio`: MotionDozze, SVSKHD and SevenHills
+  Tirupati as separate brands with permissions per person (view, edit, approve, publish,
+  connect), folder import, immutable revisions with conflict detection, approvals bound to exact
+  media, text and destinations, range streaming without re-hashing, and leased background jobs
+  that survive a crashed worker. Aquakart is refused by a database constraint.
+- Migration **0059**: schema `studio` (8 tables). Nobody has access until an administrator grants
+  it. Downgrade refuses while data exists. `deploy/sql/roles.sql` and the backup list include
+  `studio`: re-run roles.sql after migrating.
+- New opt-in worker `python -m app.workers.studio` (compose profile `studio`).
+- The B8 preview mount is gone; `app/studio/b8` stays only as the reference for the parts not
+  ported yet, with its tests.
 - Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the
   integrity closure of the released plugin `document.spreadsheet.text@1.0.0`.
 - CI installs ffmpeg/ffprobe and fails if they are missing. The market-data tests no longer
