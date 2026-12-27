@@ -240,6 +240,27 @@ Missing segments are filled in one of two ways:
 AI Awaaz is connected to a person's Claude account, not to this server. Until its owner gets a login
 for a server (an MCP address with a token, or an API with documentation), narration is uploaded.
 
+## The library
+
+Files and scenes a brand uses again. `POST /brands/{brand}/library` keeps a file of a project under its
+fingerprint in `library/<brand>/`; the same bytes are kept once, whatever they are called. A project
+uses an item in place (`.../library-assets`): the new asset points at the library file, so nothing is
+copied. Library files never change, and neither retention nor a route deletes them; `retired` only stops
+new use.
+
+- **Rights.** Every item says why it may be used (`own`, `licensed`, `royalty_free`, `public_domain`,
+  `cc_by`, `generated`); CC BY needs an author. After `license_expires` an item cannot be added to a
+  project, and a revision that uses it cannot be approved.
+- **Brands.** An item belongs to one brand. `shared` lets the others see and use it, which takes the
+  `approve` permission. Only the owner changes it; other brands do not see which project it came from.
+- **Animations.** Keep the `.blend` file or script as `blender`, and what was rendered from it as
+  `motion` with `source_id` and the settings as `recipe`. `POST .../library/lookup` finds it by those
+  settings before anyone renders or buys it again. Studio stores such sources and never runs them;
+  Blender is not installed in its containers.
+- **Templates.** `POST .../library/templates` keeps one scene with its motion, effects, text styles, 3D
+  and particles; its files become slots. `.../template-edits` answers ordinary edits with new ids, which
+  the editor changes and sends to `.../edits`. No model and no rendering. Frame rate and schema must match.
+
 ## Calendar, insights and weekly reports
 
 `GET /brands/{brand}/calendar?from&to` (and `GET /calendar` for every brand you may view) returns
@@ -404,7 +425,7 @@ interrupted. It also removes work folders of crashes and rendered files that wer
 
 ## Operating it
 
-1. Migrate (0059 to 0065), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0066), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 

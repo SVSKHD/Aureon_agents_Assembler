@@ -194,3 +194,23 @@ async def test_creative_activity_rolls_back(scratch: str) -> None:
     for args in (("upgrade", "0064"), ("downgrade", "0063"), ("upgrade", "0064")):
         r = await step(*args)
         assert r.returncode == 0, r.stderr[-2000:]
+
+
+async def test_the_library_rolls_back_only_while_empty(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    for args in (("upgrade", "0066"), ("downgrade", "0065"), ("upgrade", "0066")):
+        r = await step(*args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    item = (
+        "INSERT INTO studio.library_items (brand_id, kind, name, rights, attribution, template) "
+        "VALUES ('svskhd', 'template', 'n', '{}', '{}', {})"
+    )
+    with pytest.raises(Exception, match="ck_library_items_attribution"):
+        await _sql(scratch, item.format("cc_by", "", "'{}'"))
+    with pytest.raises(Exception, match="ck_library_items_content"):
+        await _sql(scratch, item.format("own", "", "NULL"))
+    await _sql(scratch, item.format("own", "", "'{}'"))
+    r = await step("downgrade", "0065")
+    assert r.returncode != 0 and "refusing" in r.stderr

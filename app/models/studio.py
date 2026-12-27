@@ -14,6 +14,7 @@
 - posting_slots    the weekly times a brand plans to fill (migration 0062, as the next three).
 - post_insights, account_insights   what the platforms reported, and when.
 - weekly_reports   one report per brand and week, computed from those rows.
+- library_items    media and templates a brand uses again, with their rights (migration 0066).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
 Every child table repeats `brand_id` in its foreign key, so a row can never point at another
@@ -68,6 +69,11 @@ PUBLICATION_STATUSES = (
     "cancelled",
 )  # fmt: skip
 CREATIVE_KINDS = ("project", "parts", "files", "narration", "image")
+LIBRARY_KINDS = (
+    "footage", "image", "logo", "music", "sound_effect", "model", "blender", "motion", "other",
+    "template",
+)  # fmt: skip
+RIGHTS = ("own", "licensed", "royalty_free", "public_domain", "cc_by", "generated")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
 
 
@@ -251,6 +257,65 @@ class StudioAsset(Base):
     def available(self) -> bool:
         """The file is in its place: neither archived nor removed."""
         return self.quarantined_at is None
+
+
+class StudioLibraryItem(Base):
+    """A file or a template to use again. A file is kept once per brand, whatever it is called, and
+    never changes; a project uses it in place, without a copy."""
+
+    __tablename__ = "library_items"
+    __table_args__ = (
+        CheckConstraint(_in("kind", LIBRARY_KINDS), name="kind"),
+        CheckConstraint(_in("rights", RIGHTS), name="rights"),
+        CheckConstraint("rights <> 'cc_by' OR attribution <> ''", name="attribution"),
+        CheckConstraint(
+            "(kind = 'template') = (template IS NOT NULL) AND "
+            "(kind = 'template') = (path IS NULL) AND num_nulls(path, media_type, sha256, bytes, "
+            "mtime_ns, inode) IN (0, 6)",
+            name="content",
+        ),
+        UniqueConstraint("brand_id", "sha256", name="uq_library_items_brand_id_sha256"),
+        Index("ix_library_items_brand_kind", "brand_id", "kind"),
+        Index("ix_library_items_recipe", "brand_id", "recipe_key"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(ForeignKey("studio.brands.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(120))
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(40)), server_default=text("'{}'"))
+    path: Mapped[str | None] = mapped_column(String(700))
+    media_type: Mapped[str | None] = mapped_column(String(80))
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    bytes: Mapped[int | None] = mapped_column(BigInteger)
+    mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    inode: Mapped[int | None] = mapped_column(BigInteger)
+    media: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # One scene with its clips and tracks; files are named slots (app/studio/templates.py).
+    template: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    rights: Mapped[str] = mapped_column(String(16))
+    license: Mapped[str] = mapped_column(String(500), server_default=text("''"))
+    attribution: Mapped[str] = mapped_column(String(500), server_default=text("''"))
+    # The last day it may be used in a new post.
+    license_expires: Mapped[date | None] = mapped_column(Date)
+    # Usable by the other Studio brands too.
+    shared: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Not offered any more. Projects that use it keep it.
+    retired: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # A rendered animation: the .blend or script it was made from, and with which settings.
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studio.library_items.id", ondelete="RESTRICT")
+    )
+    recipe: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    recipe_key: Mapped[str | None] = mapped_column(String(64))
+    # The project and asset, or revision and scene, it came from.
+    origin: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
 
 
 class StudioRevision(Base):

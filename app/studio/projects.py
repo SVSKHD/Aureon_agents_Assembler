@@ -14,12 +14,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import Date, cast, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import (
     StudioApproval,
     StudioAsset,
+    StudioLibraryItem,
     StudioProject,
     StudioRevision,
     StudioSocialAccount,
@@ -29,6 +30,7 @@ from app.studio.errors import StudioError
 from app.studio.platforms import rules
 
 # Timeline fields that do not change a single rendered frame or sample.
+TODAY = cast(func.timezone("Asia/Kolkata", func.now()), Date)
 NOT_VISUAL = frozenset(
     {"caption", "name", "brief", "revision", "versions", "rendered", "updatedAt", "licensing"}
 )
@@ -311,6 +313,19 @@ def _media(a: StudioAsset) -> dict[str, Any]:
     }  # fmt: skip
 
 
+async def require_rights(db: AsyncSession, assets: Sequence[StudioAsset]) -> None:
+    """Library files whose licence has ended cannot go into a new post."""
+    paths = [a.path for a in assets if a.path.startswith("library/")]
+    if not paths:
+        return
+    item = StudioLibraryItem
+    late = await db.scalar(
+        select(item.name).where(item.path.in_(paths), item.license_expires < TODAY).limit(1)
+    )
+    if late is not None:
+        raise StudioError(409, "license_expired", f"The licence of '{late}' has ended.")
+
+
 async def build_artifact(
     db: AsyncSession,
     brand: str,
@@ -389,6 +404,7 @@ async def build_artifact(
             if facts:
                 rules.check_facts(m, facts, account.platform, d["post_type"])
         out.append(dest)
+    await require_rights(db, [assets[i] for i in {*rev.asset_hashes, *used} if i in assets])
     artifact = {
         "version": 1,
         "brand": brand,

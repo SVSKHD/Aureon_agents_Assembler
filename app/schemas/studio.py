@@ -16,7 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.studio.documents import FOLDER, IDENT, MAX_CAPTION, SHA256
+from app.studio.documents import FOLDER, IDENT, MAX_CAPTION, SHA256, check_shape, stable
 from app.studio.edits import Edit
 
 Capability = Literal["view", "edit", "approve", "publish", "connect"]
@@ -887,3 +887,147 @@ class StudioMediaState(BaseModel):
     # What will happen by itself, if nothing changes.
     archive_at: datetime | None
     delete_at: datetime | None
+
+
+# --- library ----------------------------------------------------------------------------------
+
+StudioLibraryKind = Literal[
+    "footage", "image", "logo", "music", "sound_effect", "model", "blender", "motion", "other",
+    "template",
+]  # fmt: skip
+StudioRights = Literal["own", "licensed", "royalty_free", "public_domain", "cc_by", "generated"]
+LibraryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+LibraryTags = Annotated[
+    list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]],
+    Field(max_length=20),
+]
+
+
+class StudioLibraryIn(In):
+    project_id: str = Field(pattern=IDENT)
+    asset_id: AssetId
+    kind: Literal[
+        "footage", "image", "logo", "music", "sound_effect", "model", "blender", "motion", "other"
+    ]
+    name: LibraryName
+    tags: LibraryTags = []
+    # What allows its use. `license` and `attribution` left out: those of the asset.
+    rights: StudioRights
+    license: str = Field(default="", max_length=500)
+    attribution: str = Field(default="", max_length=500)
+    license_expires: date | None = None
+    # A rendered animation: the item with its .blend file or script, and the settings used.
+    source_id: uuid.UUID | None = None
+    recipe: dict[str, Any] | None = Field(default=None, min_length=1, max_length=100)
+
+    _text = field_validator("name", "license", "attribution")(_no_nul)
+
+    @field_validator("recipe")
+    @classmethod
+    def _small(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _recipe(v)
+
+
+def _recipe(v: dict[str, Any] | None) -> dict[str, Any] | None:
+    if v is not None:
+        check_shape(v)
+        if len(stable(v)) > 20_000:
+            raise ValueError("at most 20,000 characters")
+    return v
+
+
+class StudioLibraryPatch(In):
+    name: LibraryName = ""
+    tags: LibraryTags = []
+    rights: StudioRights = "own"
+    license: str = Field(default="", max_length=500)
+    attribution: str = Field(default="", max_length=500)
+    license_expires: date | None = None
+    shared: bool = False
+    retired: bool = False
+
+    _text = field_validator("name", "license", "attribution")(_no_nul)
+
+
+class StudioLookupIn(In):
+    # One of the two.
+    sha256: str | None = Field(default=None, pattern=SHA256)
+    recipe: dict[str, Any] | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def _one(self) -> StudioLookupIn:
+        if (self.sha256 is None) == (self.recipe is None):
+            raise ValueError("give sha256 or recipe")
+        _recipe(self.recipe)
+        return self
+
+
+class StudioLibraryItemOut(BaseModel):
+    id: uuid.UUID
+    # The brand it belongs to; `own` = this one, which may change it.
+    brand_id: str
+    own: bool
+    kind: StudioLibraryKind
+    name: str
+    tags: list[str]
+    # Null for templates, as the next three.
+    media_type: str | None
+    sha256: str | None
+    bytes: int | None
+    media: dict[str, Any] | None
+    url: str | None
+    # Templates: the files it needs, by slot name.
+    slots: dict[str, Any] | None
+    rights: StudioRights
+    license: str
+    attribution: str
+    license_expires: date | None
+    shared: bool
+    retired: bool
+    source_id: uuid.UUID | None
+    recipe: dict[str, Any] | None
+    origin: dict[str, Any]
+    # This brand's projects that use the file; null in lists.
+    used_in: list[str] | None
+    created_at: datetime
+
+
+class StudioLibraryPage(BaseModel):
+    total: int
+    items: list[StudioLibraryItemOut]
+
+
+class StudioLookupOut(BaseModel):
+    item: StudioLibraryItemOut | None
+
+
+class StudioLibraryUseIn(In):
+    item_id: uuid.UUID
+    asset_id: AssetId | None = None
+
+
+class StudioTemplateIn(In):
+    project_id: str = Field(pattern=IDENT)
+    revision: int = Field(ge=1)
+    scene_id: str = Field(max_length=120)
+    name: LibraryName
+    tags: LibraryTags = []
+
+    _text = field_validator("name")(_no_nul)
+
+
+class StudioTemplateUseIn(In):
+    item_id: uuid.UUID
+    revision: int = Field(ge=1)
+    # Slot name -> asset of this project. A slot left out takes its own library file, if used here.
+    assets: dict[str, AssetId] = Field(default={}, max_length=100)
+    # Position of the new scene; null = the end.
+    index: int | None = Field(default=None, ge=0, le=500)
+
+
+class StudioTemplateEditsOut(BaseModel):
+    base_revision: int
+    scene_id: str
+    edits: list[Edit]
+    # aspect: made for another picture shape, so check where things land.
+    warnings: list[str]

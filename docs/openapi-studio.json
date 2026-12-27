@@ -2150,6 +2150,466 @@
     ],
     "type": "object"
    },
+   "StudioLibraryIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "attribution": {
+      "default": "",
+      "maxLength": 500,
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "footage",
+       "image",
+       "logo",
+       "music",
+       "sound_effect",
+       "model",
+       "blender",
+       "motion",
+       "other"
+      ],
+      "type": "string"
+     },
+     "license": {
+      "default": "",
+      "maxLength": 500,
+      "type": "string"
+     },
+     "license_expires": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "project_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "recipe": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "maxProperties": 100,
+        "minProperties": 1,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "rights": {
+      "enum": [
+       "own",
+       "licensed",
+       "royalty_free",
+       "public_domain",
+       "cc_by",
+       "generated"
+      ],
+      "type": "string"
+     },
+     "source_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tags": {
+      "default": [],
+      "items": {
+       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     }
+    },
+    "required": [
+     "project_id",
+     "asset_id",
+     "kind",
+     "name",
+     "rights"
+    ],
+    "type": "object"
+   },
+   "StudioLibraryItemOut": {
+    "properties": {
+     "attribution": {
+      "type": "string"
+     },
+     "brand_id": {
+      "type": "string"
+     },
+     "bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "footage",
+       "image",
+       "logo",
+       "music",
+       "sound_effect",
+       "model",
+       "blender",
+       "motion",
+       "other",
+       "template"
+      ],
+      "type": "string"
+     },
+     "license": {
+      "type": "string"
+     },
+     "license_expires": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "media": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "media_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "origin": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "own": {
+      "type": "boolean"
+     },
+     "recipe": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "retired": {
+      "type": "boolean"
+     },
+     "rights": {
+      "enum": [
+       "own",
+       "licensed",
+       "royalty_free",
+       "public_domain",
+       "cc_by",
+       "generated"
+      ],
+      "type": "string"
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "shared": {
+      "type": "boolean"
+     },
+     "slots": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "source_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "used_in": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "brand_id",
+     "own",
+     "kind",
+     "name",
+     "tags",
+     "media_type",
+     "sha256",
+     "bytes",
+     "media",
+     "url",
+     "slots",
+     "rights",
+     "license",
+     "attribution",
+     "license_expires",
+     "shared",
+     "retired",
+     "source_id",
+     "recipe",
+     "origin",
+     "used_in",
+     "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioLibraryPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioLibraryItemOut"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "total",
+     "items"
+    ],
+    "type": "object"
+   },
+   "StudioLibraryPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "attribution": {
+      "default": "",
+      "maxLength": 500,
+      "type": "string"
+     },
+     "license": {
+      "default": "",
+      "maxLength": 500,
+      "type": "string"
+     },
+     "license_expires": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "default": "",
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "retired": {
+      "default": false,
+      "type": "boolean"
+     },
+     "rights": {
+      "default": "own",
+      "enum": [
+       "own",
+       "licensed",
+       "royalty_free",
+       "public_domain",
+       "cc_by",
+       "generated"
+      ],
+      "type": "string"
+     },
+     "shared": {
+      "default": false,
+      "type": "boolean"
+     },
+     "tags": {
+      "default": [],
+      "items": {
+       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "StudioLibraryUseIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "item_id": {
+      "format": "uuid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "item_id"
+    ],
+    "type": "object"
+   },
+   "StudioLookupIn": {
+    "additionalProperties": false,
+    "properties": {
+     "recipe": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "maxProperties": 100,
+        "minProperties": 1,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "StudioLookupOut": {
+    "properties": {
+     "item": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioLibraryItemOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "item"
+    ],
+    "type": "object"
+   },
    "StudioMeasure": {
     "properties": {
      "name": {
@@ -4196,6 +4656,162 @@
     ],
     "type": "object"
    },
+   "StudioTemplateEditsOut": {
+    "properties": {
+     "base_revision": {
+      "type": "integer"
+     },
+     "edits": {
+      "items": {
+       "discriminator": {
+        "mapping": {
+         "clip.add": "#/components/schemas/AddClip",
+         "clip.remove": "#/components/schemas/RemoveClip",
+         "clip.set": "#/components/schemas/SetClip",
+         "scene.add": "#/components/schemas/AddScene",
+         "scene.move": "#/components/schemas/MoveScene",
+         "scene.remove": "#/components/schemas/RemoveScene",
+         "scene.set": "#/components/schemas/SetScene",
+         "timeline.set": "#/components/schemas/SetTimeline",
+         "track.add": "#/components/schemas/AddTrack",
+         "track.remove": "#/components/schemas/RemoveTrack",
+         "track.set": "#/components/schemas/SetTrack"
+        },
+        "propertyName": "op"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/SetTimeline"
+        },
+        {
+         "$ref": "#/components/schemas/AddScene"
+        },
+        {
+         "$ref": "#/components/schemas/SetScene"
+        },
+        {
+         "$ref": "#/components/schemas/MoveScene"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveScene"
+        },
+        {
+         "$ref": "#/components/schemas/AddClip"
+        },
+        {
+         "$ref": "#/components/schemas/SetClip"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveClip"
+        },
+        {
+         "$ref": "#/components/schemas/AddTrack"
+        },
+        {
+         "$ref": "#/components/schemas/SetTrack"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveTrack"
+        }
+       ]
+      },
+      "type": "array"
+     },
+     "scene_id": {
+      "type": "string"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "base_revision",
+     "scene_id",
+     "edits",
+     "warnings"
+    ],
+    "type": "object"
+   },
+   "StudioTemplateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "project_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "scene_id": {
+      "maxLength": 120,
+      "type": "string"
+     },
+     "tags": {
+      "default": [],
+      "items": {
+       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     }
+    },
+    "required": [
+     "project_id",
+     "revision",
+     "scene_id",
+     "name"
+    ],
+    "type": "object"
+   },
+   "StudioTemplateUseIn": {
+    "additionalProperties": false,
+    "properties": {
+     "assets": {
+      "additionalProperties": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      },
+      "default": {},
+      "maxProperties": 100,
+      "type": "object"
+     },
+     "index": {
+      "anyOf": [
+       {
+        "maximum": 500.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "item_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "item_id",
+     "revision"
+    ],
+    "type": "object"
+   },
    "StudioTextOut": {
     "properties": {
      "caption": {
@@ -5393,6 +6009,531 @@
     "x-permission": "edit"
    }
   },
+  "/api/v1/studio/brands/{brand}/library": {
+   "get": {
+    "description": "Newest first.",
+    "operationId": "list_library_api_v1_studio_brands__brand__library_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "footage",
+          "image",
+          "logo",
+          "music",
+          "sound_effect",
+          "model",
+          "blender",
+          "motion",
+          "other",
+          "template"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "tag",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "retired",
+      "required": false,
+      "schema": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLibraryPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Library",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Keep a file of a project. The job's result names the item; the same file is kept once.",
+    "operationId": "add_to_library_api_v1_studio_brands__brand__library_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioLibraryIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Add To Library",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/library/lookup": {
+   "post": {
+    "description": "Ask before making or buying something: null means it does not exist yet.",
+    "operationId": "look_up_api_v1_studio_brands__brand__library_lookup_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioLookupIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLookupOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Look Up",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/library/templates": {
+   "post": {
+    "description": "Keep one scene with its motion, effects and styles. Its files become slots.",
+    "operationId": "add_template_api_v1_studio_brands__brand__library_templates_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioTemplateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLibraryItemOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Add Template",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/library/{item_id}": {
+   "get": {
+    "description": "One item, with this brand's projects that use it.",
+    "operationId": "get_library_item_api_v1_studio_brands__brand__library__item_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "item_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLibraryItemOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Library Item",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "patch": {
+    "description": "The file itself never changes. Sharing with the other brands takes the right to approve.",
+    "operationId": "change_library_item_api_v1_studio_brands__brand__library__item_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "item_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioLibraryPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLibraryItemOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Change Library Item",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/library/{item_id}/content": {
+   "get": {
+    "description": "The file itself, with byte ranges for seeking.",
+    "operationId": "library_content_api_v1_studio_brands__brand__library__item_id__content_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "item_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "header",
+      "name": "if-range",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "206": {
+      "description": "Part of the file"
+     },
+     "416": {
+      "description": "Bad range"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Library Content",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/media/recheck": {
    "post": {
     "description": "After a restore from backup: accept files that still have their registered content.",
@@ -6235,6 +7376,78 @@
      }
     },
     "summary": "Make Images",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/library-assets": {
+   "post": {
+    "description": "The project's asset for this item, made on first use. Nothing is copied.",
+    "operationId": "use_library_item_api_v1_studio_brands__brand__projects__project_id__library_assets_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioLibraryUseIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioAssetOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Use Library Item",
     "tags": [
      "studio"
     ],
@@ -7412,6 +8625,78 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/template-edits": {
+   "post": {
+    "description": "The template as edits for this project. Change texts in them, then send them to .../edits.",
+    "operationId": "template_edits_api_v1_studio_brands__brand__projects__project_id__template_edits_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioTemplateUseIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTemplateEditsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Template Edits",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/texts": {

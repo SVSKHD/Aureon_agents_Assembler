@@ -35,6 +35,7 @@ TTL_S = 24 * 3600
 ROLE_TYPES = {
     "cover": ("image/",), "image": ("image/",), "scene": ("video/", "image/"),
     "narration": ("audio/",), "music": ("audio/",), "sound_effect": ("audio/",),
+    "model": ("model/",),
     "caption": ("text/", "application/json"), "source": ("",), "other": ("",),
 }  # fmt: skip
 

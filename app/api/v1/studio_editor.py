@@ -256,7 +256,7 @@ async def start_render(
     return out
 
 
-async def _job(
+async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False,
 ) -> StudioJob:  # fmt: skip
@@ -299,7 +299,7 @@ async def deliver_part(
     part = next((p for p in renders.plan(rev, assets).parts if p.id == body.part), None)
     if part is None or part.key != body.key or rev.timeline is None:
         raise StudioError(409, "part_outdated", "This part changed; read the render plan again.")
-    return await _job(
+    return await queue_work(
         db,
         ctx,
         project_id,
@@ -320,7 +320,7 @@ async def make_proxy(
     source = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]
     if not source.media_type.startswith("video/"):
         raise StudioError(422, "not_a_video", "A proxy is made of a video.")
-    return await _job(
+    return await queue_work(
         db,
         ctx,
         project_id,
@@ -427,7 +427,7 @@ async def complete_upload(
         raise StudioError(409, "upload_offset", f"Continue at byte {at}.")
     payload = {k: rec[k] for k in ("filename", "role", "sha256", "license", "attribution")}
     payload |= {"upload": upload_id, "asset_id": f"up-{upload_id}"}
-    job = await _job(db, ctx, project_id, "asset", payload)
+    job = await queue_work(db, ctx, project_id, "asset", payload)
     await uploads.close(redis, upload_id)
     return job
 
@@ -455,4 +455,4 @@ async def add_asset(project_id: ProjectId, body: StudioAssetIn, ctx: CanEdit, db
     if (await projects.get_assets(db, ctx.brand, project_id)).get(body.asset_id):
         raise StudioError(409, "duplicate_asset", f"Asset {body.asset_id} already exists.")
     payload = body.model_dump(exclude={"path"}) | {"filename": body.path}
-    return await _job(db, ctx, project_id, "asset", payload)
+    return await queue_work(db, ctx, project_id, "asset", payload)

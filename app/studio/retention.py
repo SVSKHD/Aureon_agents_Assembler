@@ -30,6 +30,7 @@ from app.models.studio import (
     StudioAsset,
     StudioBrand,
     StudioJob,
+    StudioLibraryItem,
     StudioProject,
     StudioPublication,
 )
@@ -292,8 +293,30 @@ async def run_recheck(run: JobRun) -> Outcome:
                     .values(mtime_ns=h.identity.mtime_ns, inode=h.identity.inode)
                 )  # fmt: skip
             updated += 1
+    n = StudioLibraryItem
+    async with run.maker() as db:
+        items = list(await db.scalars(select(n).where(n.brand_id == brand, n.path.is_not(None))))
+        db.expunge_all()
+    for item in items:
+        run.check()
+        path, name = str(item.path), f"library/{item.id}"
+        found = await asyncio.to_thread(run.files.identity, path)
+        if found is None:
+            missing.append(name)
+        elif found != Identity(item.bytes or 0, item.mtime_ns or 0, item.inode or 0):
+            h = await asyncio.to_thread(run.files.hash, path)
+            if h.sha256 != item.sha256:
+                changed.append(name)
+                continue
+            async with run.maker() as db, db.begin():
+                await db.execute(
+                    update(n)
+                    .where(n.id == item.id)
+                    .values(mtime_ns=h.identity.mtime_ns, inode=h.identity.inode)
+                )
+            updated += 1
     return Outcome(
-        {"checked": len(rows), "updated": updated, "missing_count": len(missing),
+        {"checked": len(rows) + len(items), "updated": updated, "missing_count": len(missing),
          "changed_count": len(changed), "missing": missing[:SHOWN], "changed": changed[:SHOWN]}
     )  # fmt: skip
 
