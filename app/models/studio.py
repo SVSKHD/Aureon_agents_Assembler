@@ -10,6 +10,7 @@
 - jobs             leased background work (app/studio/jobs.py), claimed with SKIP LOCKED.
 - publications     one approved project going to one account, with its own state machine
                    (app/studio/publications.py, migration 0060); publication_events is its history.
+- creative_runs    one Claude job: why, its limits, and what it cost (migration 0061).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
 Every child table repeats `brand_id` in its foreign key, so a row can never point at another
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -32,6 +34,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -59,6 +62,7 @@ PUBLICATION_STATUSES = (
     "scheduled", "processing", "publishing", "published", "failed", "missed", "needs_review",
     "cancelled",
 )  # fmt: skip
+CREATIVE_KINDS = ("project", "parts", "files")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
 
 
@@ -339,6 +343,60 @@ class StudioJob(Base):
     updated_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioCreativeRun(Base):
+    """One Claude job and its money. `reserved` and `started` runs count with their maximum, and so
+    does an ended one whose cost was not reported; `not_run` costs nothing."""
+
+    __tablename__ = "creative_runs"
+    __table_args__ = (
+        CheckConstraint(_in("kind", CREATIVE_KINDS), name="kind"),
+        CheckConstraint("state IN ('reserved','started','ended')", name="state"),
+        CheckConstraint(
+            "outcome IN ('ok','error','unknown','not_run')", name="outcome"
+        ),
+        CheckConstraint("(state = 'ended') = (outcome IS NOT NULL)", name="ended"),
+        CheckConstraint(
+            "max_turns > 0 AND max_seconds > 0 AND max_cost_usd > 0", name="limits"
+        ),
+        CheckConstraint("cost_usd >= 0", name="cost"),
+        Index("ix_creative_runs_brand_created", "brand_id", "created_at"),
+        Index("ix_creative_runs_created", "created_at"),
+        {"schema": S},
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(ForeignKey("studio.brands.id", ondelete="RESTRICT"))
+    project_id: Mapped[str | None] = mapped_column(String(120))
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio.jobs.id", ondelete="RESTRICT"), unique=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    # Why a model was needed, in the words of the person who asked.
+    reason: Mapped[str] = mapped_column(String(300))
+    # What was asked: instructions, input assets, revision, and the parts with their keys.
+    request: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    model: Mapped[str] = mapped_column(String(64))
+    max_turns: Mapped[int] = mapped_column(Integer)
+    max_seconds: Mapped[int] = mapped_column(Integer)
+    max_cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    state: Mapped[str] = mapped_column(String(16), server_default=text("'reserved'"))
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    # Null = not reported. Never written as 0 for an unknown cost.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 6))
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    cache_read_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    cache_write_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    response_model: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(String(64))
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class StudioPublication(Base):

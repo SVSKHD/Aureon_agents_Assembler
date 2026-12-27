@@ -6,6 +6,8 @@ in the integrity closure of a released built-in plugin, so changing it would sto
 
 from __future__ import annotations
 
+import re
+from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -34,6 +36,20 @@ class StudioSettings(BaseSettings):
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 
+    # Creative Claude jobs, run by the isolated `studio-creative` container. Off by default, and
+    # with a budget of 0 nothing can be started. Budgets are per calendar month (IST), in USD.
+    STUDIO_CREATIVE_ENABLED: bool = False
+    STUDIO_CREATIVE_BRAND_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
+    STUDIO_CREATIVE_TOTAL_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
+    # The most one job may be allowed to use.
+    STUDIO_CREATIVE_MAX_USD: Decimal = Field(default=Decimal(5), gt=0, le=500)
+    STUDIO_CREATIVE_MAX_TURNS: int = Field(default=80, ge=1, le=500)
+    STUDIO_CREATIVE_MAX_MINUTES: int = Field(default=60, ge=1, le=360)
+    # Models a person may choose; the first is the default.
+    STUDIO_CREATIVE_MODELS: list[str] = Field(default=["opus", "sonnet"], min_length=1)
+    # Short texts (titles, captions) through Aureon's Claude gateway, per month. 0 = off.
+    STUDIO_TEXT_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
+
     # Off = nothing can be scheduled and the worker calls no platform.
     STUDIO_PUBLISHING_ENABLED: bool = False
     # Where the browser and the platforms reach this API: OAuth callbacks and media downloads.
@@ -50,6 +66,13 @@ class StudioSettings(BaseSettings):
     STUDIO_THREADS_APP_SECRET: SecretStr = SecretStr("")
     STUDIO_YOUTUBE_CLIENT_ID: str = ""
     STUDIO_YOUTUBE_CLIENT_SECRET: SecretStr = SecretStr("")
+
+    @field_validator("STUDIO_CREATIVE_MODELS")
+    @classmethod
+    def _model_names(cls, v: list[str]) -> list[str]:
+        if not all(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,63}", m) for m in v):
+            raise ValueError("model names or aliases, as `claude --model` takes them")
+        return v
 
     @field_validator("STUDIO_PUBLIC_BASE_URL")
     @classmethod

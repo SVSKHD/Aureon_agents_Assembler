@@ -26,15 +26,14 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import StudioJob
-from app.services import audit
-from app.services.audit import ClientInfo
 from app.services.health import check_data_root
 from app.studio import importer, jobs, rendering
+from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
-from app.studio.media import PROBED, MediaTools
+from app.studio.media import MediaTools
 from app.studio.publisher import run_publish
-from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, Outcome, RetryLater
+from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, RetryLater
 from app.studio.settings import StudioSettings, studio_settings
 from app.studio.uploads import run_asset
 
@@ -55,40 +54,11 @@ class Lane:
     total: int = 1
 
 
-# --- handlers ----------------------------------------------------------------------------------
-
-
-async def run_import(run: JobRun) -> Outcome:
-    folder, brand = str(run.job.payload["folder"]), run.job.brand_id
-    found = await asyncio.to_thread(importer.inspect, run.files, brand, folder)
-    for a in found.assets:
-        if a["media_type"].startswith(PROBED):
-            run.check()
-            try:
-                facts = await run.tools.probe(run.files.path(a["path"]), a["media_type"])
-            except StudioError as exc:
-                if exc.status >= 500 or a["role"] in ("original_video", "cover"):
-                    raise
-                continue  # kept as a file; it is refused where its facts are needed
-            a["meta"] = {"media": facts}
-
-    async def apply(db: AsyncSession) -> dict[str, Any]:
-        pid, created = await importer.register(db, brand, folder, found, run.job.created_by)
-        if created:
-            audit.record(
-                db,
-                "studio.project_imported",
-                ClientInfo(),
-                actor_user_id=run.job.created_by,
-                details={"brand": brand, "project": pid, "job": str(run.job.id)},
-            )
-        return {"project_id": pid, "created": created}
-
-    return Outcome({}, apply)
+# --- lanes -------------------------------------------------------------------------------------
 
 
 LANES: tuple[Lane, ...] = (
-    Lane("library", {"import": run_import, "asset": run_asset}),
+    Lane("library", {"import": importer.run_import, "asset": run_asset}),
     # One encoder at a time for all brands together; they take turns.
     Lane(
         "media",
@@ -98,6 +68,8 @@ LANES: tuple[Lane, ...] = (
             "proxy": rendering.run_proxy,
         },
     ),
+    # One Claude job at a time, waited for here and run by the isolated runner.
+    Lane("creative", {"creative": run_creative}),
     # One slot per brand: MotionDozze, SVSKHD and SevenHills Tirupati never wait for each other.
     Lane("publish", {"publish": run_publish}, per_brand=1, total=3),
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -437,3 +438,90 @@ class StudioAssetIn(_FileIn):
 
     asset_id: AssetId
     path: str = Field(min_length=1, max_length=500)
+
+
+# --- creative work (AI) ----------------------------------------------------------------------
+
+
+class StudioCreativeIn(In):
+    # project: a new project. parts: the scenes and sound an export misses. files: anything else.
+    kind: Literal["project", "parts", "files"]
+    project_id: AssetId | None = None
+    instructions: str = Field(min_length=10, max_length=20_000)
+    # Why this needs a model. Kept with the cost.
+    reason: str = Field(min_length=3, max_length=300)
+    asset_ids: list[AssetId] = Field(default_factory=list, max_length=100)
+    # For "parts": ids from the render plan; empty = every missing one.
+    parts: list[str] = Field(default_factory=list, max_length=200)
+    model: str | None = Field(default=None, max_length=64)
+    max_turns: int | None = Field(default=None, ge=1)
+    max_minutes: int | None = Field(default=None, ge=1)
+    # The most this job may cost. Reserved until its real cost is known.
+    max_usd: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
+    idempotency_key: IdempotencyKey
+
+    _text = field_validator("instructions", "reason")(_no_nul)
+
+
+class StudioCreativeRunOut(Out):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    project_id: str | None
+    kind: Literal["project", "parts", "files"]
+    reason: str
+    model: str
+    max_turns: int
+    max_seconds: int
+    max_cost_usd: Decimal
+    state: Literal["reserved", "started", "ended"]
+    outcome: Literal["ok", "error", "unknown", "not_run"] | None
+    # Null = not reported by the provider; the maximum counts then.
+    cost_usd: Decimal | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    response_model: str | None
+    error: str | None
+    requested_by: uuid.UUID | None
+    created_at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
+class StudioCreativeStartedOut(BaseModel):
+    run: StudioCreativeRunOut
+    job: StudioJobOut
+
+
+class StudioCreativeStatusOut(BaseModel):
+    enabled: bool
+    texts_enabled: bool
+    models: list[str]
+    max_turns: int
+    max_minutes: int
+    max_usd: Decimal
+    brand_budget_usd: Decimal
+    # Used or reserved this month (IST), for this brand.
+    brand_used_usd: Decimal
+    # What one new job can get now, within the brand's and the common budget.
+    available_usd: Decimal
+
+
+class StudioTextsIn(In):
+    revision: int = Field(ge=1)
+    instructions: str = Field(min_length=3, max_length=2000)
+    platform: Literal["instagram", "threads", "youtube"]
+    count: int = Field(default=3, ge=1, le=5)
+
+    _text = field_validator("instructions")(_no_nul)
+
+
+class StudioTextOut(BaseModel):
+    title: str
+    caption: str
+
+
+class StudioTextsOut(BaseModel):
+    items: list[StudioTextOut]
+    model: str

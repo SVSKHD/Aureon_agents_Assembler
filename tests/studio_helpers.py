@@ -133,9 +133,10 @@ class FakeTools(MediaTools):
 
 
 def worker(
-    settings: Settings, maker: async_sessionmaker[AsyncSession], tools: FakeTools | None = None
-) -> StudioWorker:
-    return StudioWorker(settings, STUDIO, maker, tools=tools or FakeTools(settings))
+    settings: Settings, maker: async_sessionmaker[AsyncSession], tools: FakeTools | None = None,
+    studio: StudioSettings = STUDIO,
+) -> StudioWorker:  # fmt: skip
+    return StudioWorker(settings, studio, maker, tools=tools or FakeTools(settings))
 
 
 async def drain(w: StudioWorker) -> int:
