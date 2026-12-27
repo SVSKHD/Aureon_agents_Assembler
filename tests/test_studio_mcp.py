@@ -191,6 +191,16 @@ def test_the_session_is_private_and_never_sent_in_the_clear(tmp_path: Path) -> N
     assert mcp.safe_url("http://127.0.0.1:8000/") == "http://127.0.0.1:8000"
 
 
+async def test_a_refused_logout_is_not_called_a_logout() -> None:
+    for status, fine in ((204, True), (401, True), (403, False)):
+        t = httpx.MockTransport(lambda r, s=status: httpx.Response(s))
+        if fine:
+            await mcp._logout(SESSION, t)
+        else:
+            with pytest.raises(mcp.SetupError, match="not ended"):
+                await mcp._logout(SESSION, t)
+
+
 def test_the_real_program_speaks_one_message_per_line(tmp_path: Path) -> None:
     path = tmp_path / "session.json"
     mcp.store({**SESSION, "url": "http://127.0.0.1:9"}, path)  # nothing listens there

@@ -40,6 +40,7 @@ MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 META = "io.modelcontextprotocol/"
 MAX_ANSWER = 100_000
+TIMEOUT = httpx.Timeout(300, connect=10)  # an answer of the AI can take minutes
 LEVELS = ("edit", "spend", "schedule")
 INSTRUCTIONS = (
     "Spasta Studio manages videos of MotionDozze, SVSKHD and SevenHills Tirupati. Start with "
@@ -255,7 +256,7 @@ def safe_url(url: str) -> str:
 
 def _client(url: str, transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        base_url=url, transport=transport, timeout=60, follow_redirects=False, trust_env=False
+        base_url=url, transport=transport, timeout=TIMEOUT, follow_redirects=False, trust_env=False
     )
 
 
@@ -505,8 +506,10 @@ def main(argv: list[str] | None = None) -> int:
 
 async def _logout(session: dict[str, Any], transport: Any = None) -> None:
     async with _client(session["url"], transport) as http:
-        await http.post("/api/auth/logout", headers={"Cookie": session["cookie"],
-                                                     "X-CSRF-Token": session["csrf"]})  # fmt: skip
+        headers = {"Cookie": session["cookie"], "X-CSRF-Token": session["csrf"]}
+        r = await http.post("/api/auth/logout", headers=headers)
+    if not r.is_success and r.status_code != 401:  # 401: it had ended already
+        raise SetupError(f"The session was not ended ({r.status_code}); try again.")
 
 
 if __name__ == "__main__":
