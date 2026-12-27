@@ -1,5 +1,6 @@
 """/api/v1/observatory: durable traces of runs, plugin executions and AI calls (Phase 2,
-docs/platform/EXECUTION_TRACING.md). Read-only.
+docs/platform/EXECUTION_TRACING.md). Read-only, except the per-workflow AI switch (Phase 5,
+admin only; docs/platform/PHASE_5_OBSERVATORY.md).
 
 Ownership: a signed-in user sees their own runs, executions, traces and the AI calls attributed
 to them; an admin sees all. Anything else answers 404 (existence is not revealed). Executions
@@ -9,21 +10,40 @@ expose only the redacted input preview, never raw inputs.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.api.ui import ui_module
-from app.auth.deps import Current, DbSession
+from app.api.ui import ui_meta, ui_module
+from app.auth.deps import CsrfProtected, Current, DbSession
 from app.models.ai import Usage
-from app.models.orch import OrchEvent, OrchStep, OrchTask
+from app.models.orch import (
+    OrchEvent,
+    OrchStep,
+    OrchTask,
+    OrchWorkflow,
+    OrchWorkflowAiPolicy,
+    OrchWorkflowVersion,
+)
 from app.models.plugins import PluginExecution
+from app.observatory import insights
 from app.plugins import metrics
 from app.plugins.executor import TRUNCATED_MARK
 from app.schemas.common import Page
+from app.schemas.observatory import (
+    AiPolicyIn,
+    AiPolicyOut,
+    AiRecommendationOut,
+    AttentionOut,
+    FailureGroupOut,
+    OperationCountsOut,
+    OperationOut,
+    RunOperationsOut,
+)
 from app.schemas.plugins import (
     AiBreakdownOut,
     AiCallOut,
@@ -43,6 +63,8 @@ from app.schemas.plugins import (
     TraceEventOut,
     TraceOut,
 )
+from app.services import audit
+from app.services.audit import ClientInfo
 
 UI_MODULE = ui_module(
     "observatory", label="Observatory", group="platform", icon="activity", order=62
@@ -542,3 +564,199 @@ async def analytics(
         duration_p95_ms=s.duration_p95_ms,
         runtime=RuntimeStatsOut(**rt.__dict__),
     )
+
+
+# --- Phase 5: operations, attention, failures, recommendations, AI switch ---------------------
+# docs/platform/PHASE_5_OBSERVATORY.md. Controls (pause / resume / cancel / retry) stay in
+# /api/v1/runtime and decisions in /api/v1/approvals: the Observatory links to them and never
+# re-implements them.
+
+
+def _scope(
+    current: Current, since: datetime | None, until: datetime | None, workflow_id: str | None
+) -> metrics.Scope:
+    return metrics.Scope(
+        user_id=None if _admin(current) else current.user.id,
+        since=since,
+        until=until,
+        workflow_id=workflow_id,
+    )
+
+
+@router.get("/runs/{run_id}/operations", response_model=RunOperationsOut)
+async def run_operations(run_id: uuid.UUID, current: Current, db: DbSession) -> RunOperationsOut:
+    """Every step of a run classified as Python or AI, with why, and its AI calls (actual
+    model, tokens and cost; unknown stays None)."""
+    task = await _own_run(db, current, run_id)
+    ops = await insights.operations(db, task)
+    (summary,) = await _run_summaries(db, [task])
+    counts = {"python": 0, "ai": 0, "not_run": 0, "unknown": 0}
+    out = []
+    for op in ops:
+        counts[op.kind] += 1
+        calls = [_ai_out(u) for u in op.ai_calls]
+        s = op.step
+        out.append(
+            OperationOut(
+                step=RunStepOut(
+                    id=s.id,
+                    ordinal=s.ordinal,
+                    name=s.name,
+                    agent_id=s.agent_id,
+                    action=s.action,
+                    plugin_id=s.plugin_id,
+                    plugin_version=s.plugin_version,
+                    status=s.status,
+                    attempt=s.attempt,
+                    max_attempts=s.max_attempts,
+                    error_code=s.error_code,
+                    output=s.output or {},
+                    started_at=s.started_at,
+                    finished_at=s.finished_at,
+                ),
+                kind=op.kind,
+                explanation=op.explanation,
+                plugin_ai_usage=op.plugin_ai_usage,
+                replaces_ai_purpose=op.replaces_ai_purpose,
+                executions=[ExecutionSummaryOut(**_exec_summary(x)) for x in op.executions],
+                ai_calls=calls,
+                ai_totals=_ai_totals(calls),
+            )
+        )
+    return RunOperationsOut(
+        run=summary,
+        python_only=bool(task.python_only),
+        ai_switched_off=(
+            await insights.run_ai_switched_off(db, task) if task.python_only else False
+        ),
+        paused=bool(task.paused),
+        counts=OperationCountsOut(**counts),
+        operations=out,
+    )
+
+
+@router.get("/attention", response_model=list[AttentionOut])
+async def attention(current: Current, db: DbSession) -> list[AttentionOut]:
+    """Runs that wait for a person (an approval, a pause) or failed in the last 24 hours."""
+    items = await insights.attention(
+        db, user_id=None if _admin(current) else current.user.id, now=datetime.now(UTC)
+    )
+    summaries = {s.id: s for s in await _run_summaries(db, [a.task for a in items])}
+    return [
+        AttentionOut(
+            run=summaries[a.task.id], reason=a.reason, approval_request_id=a.approval_request_id
+        )
+        for a in items
+    ]
+
+
+@router.get("/failures", response_model=list[FailureGroupOut])
+async def failures(
+    current: Current,
+    db: DbSession,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    workflow_id: Annotated[str | None, Query(max_length=100)] = None,
+) -> list[FailureGroupOut]:
+    """Failures grouped by workflow, plugin and error, with sample runs to open."""
+    groups = await insights.failure_groups(db, _scope(current, since, until, workflow_id))
+    return [FailureGroupOut(**g.__dict__) for g in groups]
+
+
+@router.get("/recommendations", response_model=list[AiRecommendationOut])
+async def recommendations(
+    current: Current,
+    db: DbSession,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    workflow_id: Annotated[str | None, Query(max_length=100)] = None,
+) -> list[AiRecommendationOut]:
+    """Rule-based ways to depend less on AI, each with the counts it is based on."""
+    recs = await insights.recommendations(db, _scope(current, since, until, workflow_id))
+    return [AiRecommendationOut(**r.__dict__) for r in recs]
+
+
+async def _policy_out(db: DbSession, workflow_id: str) -> AiPolicyOut:
+    if await db.get(OrchWorkflow, workflow_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+    row = await db.get(OrchWorkflowAiPolicy, workflow_id)
+    plan = await db.scalar(
+        select(OrchWorkflowVersion.plan)
+        .where(OrchWorkflowVersion.workflow_id == workflow_id)
+        .order_by(OrchWorkflowVersion.version.desc())
+        .limit(1)
+    )
+    latest = None if plan is None else bool(plan.get("python_only"))
+    enabled = row is None or row.ai_enabled
+    effective = (
+        "python_only" if (not enabled or latest) else "unknown" if latest is None else "ai_allowed"
+    )
+    return AiPolicyOut(
+        workflow_id=workflow_id,
+        ai_enabled=enabled,
+        latest_version_python_only=latest,
+        effective_new_runs=effective,
+        reason=row.reason if row is not None else "",
+        changed_by=row.changed_by if row is not None else None,
+        changed_at=row.changed_at if row is not None else None,
+    )
+
+
+@router.get("/workflows/{workflow_id}/ai-policy", response_model=AiPolicyOut)
+async def get_ai_policy(
+    workflow_id: Annotated[str, Path(max_length=100)], current: Current, db: DbSession
+) -> AiPolicyOut:
+    """The workflow's AI switch and what it means for new runs."""
+    return await _policy_out(db, workflow_id)
+
+
+@router.put(
+    "/workflows/{workflow_id}/ai-policy",
+    response_model=AiPolicyOut,
+    openapi_extra=ui_meta(label="Switch workflow AI", kind="action", danger="confirm"),
+)
+async def set_ai_policy(
+    workflow_id: Annotated[str, Path(max_length=100)],
+    body: AiPolicyIn,
+    request: Request,
+    current: CsrfProtected,
+    db: DbSession,
+) -> AiPolicyOut:
+    """Admin only. Off: new graph runs of the workflow are Python-only (AI plugins refused,
+    model calls blocked). On: back to the version's own setting; a Python-only version stays
+    Python-only. Runs already created keep their setting (pause or cancel them in Runtime)."""
+    if not _admin(current):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "admin_required"})
+    before = await _policy_out(db, workflow_id)
+    stmt = pg_insert(OrchWorkflowAiPolicy).values(
+        workflow_id=workflow_id,
+        ai_enabled=body.ai_enabled,
+        reason=body.reason,
+        changed_by=current.user.id,
+        changed_at=func.now(),
+    )
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[OrchWorkflowAiPolicy.workflow_id],
+            set_={
+                "ai_enabled": stmt.excluded.ai_enabled,
+                "reason": stmt.excluded.reason,
+                "changed_by": stmt.excluded.changed_by,
+                "changed_at": stmt.excluded.changed_at,
+            },
+        )
+    )
+    audit.record(
+        db,
+        "workflow_ai_policy_set",
+        ClientInfo.from_request(request),
+        actor_user_id=current.user.id,
+        details={
+            "workflow_id": workflow_id,
+            "ai_enabled": body.ai_enabled,
+            "was_enabled": before.ai_enabled,
+            "reason": body.reason,
+        },
+    )
+    await db.commit()
+    return await _policy_out(db, workflow_id)
