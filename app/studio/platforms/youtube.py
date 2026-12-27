@@ -8,14 +8,18 @@ upload session is asked how much it has before each part, so a restarted worker 
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from app.studio.credentials import Tokens
+from app.studio.platforms import insights
 from app.studio.platforms.base import (
     AuthExpired,
     Http,
     Identity,
+    Metrics,
     NotPosted,
     Post,
     Posted,
@@ -30,6 +34,9 @@ from app.studio.settings import StudioSettings
 
 API = "https://youtube.googleapis.com/youtube/v3"
 UPLOAD = "https://youtube.googleapis.com/upload/youtube/v3"
+ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
+# YouTube Analytics counts in days of this time zone.
+PACIFIC = ZoneInfo("America/Los_Angeles")
 TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - an address
 G = "https://www.googleapis.com/auth/"
 # A multiple of 256 KiB, as the protocol requires.
@@ -256,6 +263,34 @@ class YouTube:
         if not items or items[0]["snippet"].get("channelId") != account:
             return None
         return Posted(post_id, f"https://www.youtube.com/watch?v={post_id}")
+
+    # --- insights -----------------------------------------------------------------------
+
+    async def _report(self, tokens: Tokens, start: datetime, end: datetime, **kw: str) -> Metrics:
+        doc = await self.http.json(
+            "GET", ANALYTICS, headers=_auth(tokens),
+            params={"ids": "channel==MINE", "metrics": ",".join(insights.YOUTUBE), **kw,
+                    "startDate": start.astimezone(PACIFIC).date().isoformat(),
+                    "endDate": end.astimezone(PACIFIC).date().isoformat()},
+        )  # fmt: skip
+        return insights.read_youtube(doc)
+
+    async def post_insights(
+        self, post_id: str, kind: str, published_at: datetime, tokens: Tokens
+    ) -> Metrics:
+        """Everything since the video was published."""
+        now = datetime.now(UTC)
+        return await self._report(tokens, min(published_at, now), now, filters=f"video=={post_id}")
+
+    async def followers(self, account: str, tokens: Tokens) -> int | None:
+        """YouTube rounds the public count; the weekly report uses gained and lost instead."""
+        return None
+
+    async def account_insights(
+        self, account: str, start: datetime, end: datetime, tokens: Tokens
+    ) -> Metrics:
+        # The Pacific days that begin inside the week: seven, like the IST week.
+        return await self._report(tokens, start + timedelta(days=1), end)
 
 
 def _auth(tokens: Tokens) -> dict[str, str]:

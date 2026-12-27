@@ -22,6 +22,7 @@ from app.core.logging import scrub
 from app.studio.credentials import Tokens
 from app.studio.settings import StudioSettings
 
+Metrics = dict[str, int | float]
 TIMEOUT = httpx.Timeout(60.0, connect=15.0)
 # Meta's documented "try again" codes: unknown, service, and the rate limits.
 META_TRANSIENT = frozenset({1, 2, 4, 17, 32, 341, 613})
@@ -127,6 +128,15 @@ class Platform(Protocol):
         self, post: Post, account: str, tokens: Tokens
     ) -> Posted | NotPosted | None: ...
     async def lookup(self, post_id: str, account: str, tokens: Tokens) -> Posted | None: ...
+
+    # app/studio/platforms/insights.py describes the names. `tokens` are ready to use.
+    async def post_insights(
+        self, post_id: str, kind: str, published_at: datetime, tokens: Tokens
+    ) -> Metrics: ...
+    async def followers(self, account: str, tokens: Tokens) -> int | None: ...
+    async def account_insights(
+        self, account: str, start: datetime, end: datetime, tokens: Tokens
+    ) -> Metrics: ...
 
 
 def callback_url(studio: StudioSettings, platform: str) -> str:

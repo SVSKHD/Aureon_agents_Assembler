@@ -595,7 +595,29 @@ async def studio_accounts_refresh(ctx: TaskContext) -> dict[str, Any]:
     )
 
 
+async def studio_insights_pull(ctx: TaskContext) -> dict[str, Any]:
+    """Hourly: read the numbers of published posts and accounts that are due."""
+    from app.services.app_settings import cipher_for
+    from app.studio import insights
+    from app.studio.platforms.base import Http
+    from app.studio.settings import studio_settings
+
+    return await insights.pull(ctx.maker, studio_settings(), cipher_for(ctx.settings), Http())
+
+
+async def studio_weekly_report(ctx: TaskContext) -> dict[str, Any]:
+    """Daily: last week's report per brand, until it is final (docs/54-studio.md)."""
+    from app.services.app_settings import cipher_for
+    from app.studio import weekly
+    from app.studio.platforms.base import Http
+    from app.studio.settings import studio_settings
+
+    return await weekly.run(ctx.maker, studio_settings(), cipher_for(ctx.settings), Http())
+
+
 TASKS: dict[str, TaskFn] = {
+    "studio_insights_pull": studio_insights_pull,
+    "studio_weekly_report": studio_weekly_report,
     "studio_publications_watch": studio_publications_watch,
     "studio_accounts_refresh": studio_accounts_refresh,
     "purge_agent_history": purge_agent_history,
@@ -724,10 +746,16 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
         jobs.append(("places-cache-cleanup", "places_cache_cleanup", places_cron))
     from app.studio.settings import studio_settings
 
-    if studio_settings().STUDIO_PUBLISHING_ENABLED:
+    studio = studio_settings()
+    if studio.STUDIO_PUBLISHING_ENABLED:
         jobs += [
             ("studio-publications-watch", "studio_publications_watch", "3-59/10 * * * *"),
             ("studio-accounts-refresh", "studio_accounts_refresh", "41 4 * * *"),
+        ]
+    if studio.STUDIO_PUBLISHING_ENABLED and studio.STUDIO_INSIGHTS_ENABLED:
+        jobs += [
+            ("studio-insights-pull", "studio_insights_pull", "23 * * * *"),
+            ("studio-weekly-report", "studio_weekly_report", "52 5 * * *"),
         ]
     if settings.AUREON_WORKERS_ENABLED:
         jobs += [

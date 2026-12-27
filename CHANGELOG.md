@@ -22,6 +22,10 @@
   is reserved before a job starts, model, turns, time and cost are limited, only missing scenes are
   made, and every run is stored with its reason, tokens and cost. Suggested titles and captions
   through the Claude gateway (new `ai.usage` budget `studio`). Migration **0061** (1 table).
+- Calendar per brand and across brands (read from the publications, no second store), weekly posting
+  times per brand, hourly platform insights and weekly reports, off by default
+  (`STUDIO_INSIGHTS_ENABLED`). Unknown numbers stay unknown; failing posts are tried less often.
+  Migration **0062** (4 tables).
 - `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
   accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).

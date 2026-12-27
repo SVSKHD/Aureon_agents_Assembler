@@ -35,6 +35,11 @@ class FakePlatforms:
         # Instagram's two different ids for one account (H1).
         self.ig = {"id": "9001", "user_id": "178400001", "username": "motiondozze.official"}
         self.scope: str | None = None
+        # Insights: metric name as the platform calls it -> value. A missing one is refused.
+        self.numbers: dict[str, Any] = {}
+        self.account_numbers: dict[str, Any] = {}
+        self.followers: int | None = 100
+        self.asked: list[dict[str, str]] = []
         self.transport = httpx.MockTransport(self.handle)
 
     def fault(self, method: str, path: str, *replies: Reply | Callable[[], Reply]) -> None:
@@ -82,10 +87,14 @@ class FakePlatforms:
             )
         path = re.sub(r"^/v[\d.]+/", "/", path)
         if path == "/me":
+            if q.get("fields") == "followers_count":
+                return httpx.Response(200, json={"followers_count": self.followers, "id": "1"})
             return httpx.Response(200, json=self.ig)
         if path == "/555":
             return httpx.Response(200, json={"id": "555", "username": "threads.user"})
         account, _, edge = path.strip("/").partition("/")
+        if edge in ("insights", "threads_insights"):
+            return self.insights(account, q)
         assert r.method == "GET" or body["access_token"]
         if edge in ("media", "threads") and r.method == "POST":
             cid = self._id("c")
@@ -110,6 +119,20 @@ class FakePlatforms:
             if p["id"] == account:
                 return httpx.Response(200, json={"permalink": p["permalink"]})
         return meta_error(100)
+
+    def insights(self, node: str, q: dict[str, str]) -> httpx.Response:
+        self.asked.append({"node": node, **q})
+        own = node in ("555", self.ig["user_id"])
+        have = {**self.account_numbers, "followers_count": self.followers} if own else self.numbers
+        names = q["metric"].split(",")
+        if any(n not in have for n in names):
+            return meta_error(100, message="metric not supported")
+        # Both documented shapes: totals for accounts, a list of values for media.
+        return httpx.Response(200, json={"data": [
+            {"name": n, "total_value": {"value": have[n]}} if own
+            else {"name": n, "period": "lifetime", "values": [{"value": have[n]}]}
+            for n in names if have[n] is not None
+        ]})  # fmt: skip
 
     def publish(self, cid: str) -> httpx.Response:
         c = self.containers[cid]
@@ -152,6 +175,14 @@ class FakePlatforms:
         if path == "/revoke":
             return httpx.Response(200, json={})
         assert r.headers["authorization"] == "Bearer g-access"
+        if path == "/v2/reports":
+            self.asked.append(q)
+            names = q["metrics"].split(",")
+            have = self.numbers if "filters" in q else self.account_numbers
+            doc = {"columnHeaders": [{"name": n} for n in names]}
+            if have:
+                doc["rows"] = [[have.get(n) for n in names]]
+            return httpx.Response(200, json=doc)
         if path.endswith("/channels"):
             item = {"id": "UC1", "snippet": {"title": "Channel", "customUrl": "@channel"}}
             return httpx.Response(200, json={"items": [item]})
