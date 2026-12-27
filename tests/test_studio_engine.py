@@ -1,5 +1,6 @@
 """The editor's compositor on the server (studio-engine/, docs/58-studio-phase2.md) against frames
-that the editor itself drew. Needs the built page and a Chromium; CI has both and may not skip."""
+that the editor itself drew. Needs the built page and a headless shell; CI has both and
+may not skip."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import zlib
 from fractions import Fraction
 from pathlib import Path
@@ -23,13 +25,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "studio_phase2"
 PAGE = Path(os.environ.get("STUDIO_TEST_ENGINE") or ROOT / "studio-engine" / "dist")
 BROWSERS = (
     os.environ.get("STUDIO_TEST_BROWSER"), "/usr/lib/chromium/chromium-headless-shell",
-    shutil.which("google-chrome"), shutil.which("chromium"),
 )  # fmt: skip
 CHROME = next((b for b in BROWSERS if b and Path(b).is_file()), None)
 missing = CHROME is None or not (PAGE / "index.html").is_file()
 needs_engine = pytest.mark.skipif(
     missing and not os.environ.get("STUDIO_REQUIRE_MEDIA_TOOLS"),
-    reason="needs the built studio-engine page and a Chromium",
+    reason="needs the built studio-engine page and a headless shell",
 )
 
 
@@ -72,7 +73,7 @@ def test_frames_are_the_editors(made: engine.Engine, tmp_path: Path) -> None:
             page.frame(n)
         for i, n in enumerate(golden["numbers"]):
             diff = np.abs(pixels(page.frame(n)) - pixels(want[i * size : (i + 1) * size]))
-            # Another version of Chromium smooths edges a little differently, no more.
+            # Another version of the browser smooths edges a little differently, no more.
             assert diff.mean() < 1.0 and (diff.max(-1) > 48).mean() < 0.01, (n, diff.mean())
 
 
@@ -102,8 +103,6 @@ def test_telugu_text_has_its_font_in_the_first_frame(made: engine.Engine, tmp_pa
     reason="needs ffmpeg",
 )
 def test_a_scene_part_has_every_frame(made: engine.Engine, tmp_path: Path) -> None:
-    import subprocess
-
     p = demo()
     out, seen = tmp_path / "part.mp4", list[int]()
     p["scenes"] = [{**p["scenes"][0], "duration": 12}, *p["scenes"][1:]]

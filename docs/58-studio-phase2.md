@@ -202,6 +202,9 @@ ones in the editor too (at most 0.67).
   draw (`engine.json` in the Studio folder), so the render plan is right. Until then it says `engine_offline`.
 - **Chromium's inner sandbox** cannot start in the worker's container, which has no capabilities. The
   container is then the boundary. The page runs only the editor's code; projects bring data, not scripts.
+- **The browser counts too.** These numbers are from the same kind of browser on both sides, a headless shell.
+  A person edits in the full Chrome, which smooths the edges of text a little differently: with the same build
+  0.04 to 1.35 on average in five small frames with much text (108 x 192). Layout, colours and timing are the same.
 - **Not exact:** shapes with text use a font of the machine, in the editor too. 3D is drawn without a video card
   here; a person's own computer may smooth its edges a little differently.
 

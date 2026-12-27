@@ -10,6 +10,9 @@ a headless Chromium without network. Why and how exact: `docs/58-studio-phase2.m
 - `dist/` is built (`npm ci --ignore-scripts && npm run build`) and not committed. The image target
   `studio-engine` builds it.
 
+Use a **headless shell** (`chrome-headless-shell`, Debian's `chromium-headless-shell`), not the full Chrome: it smooths
+text differently and needs a short temporary path.
+
 What is drawn is named by a hash of the built page and the browser, so a new build draws every scene
 once more and never mixes with old ones.
 
