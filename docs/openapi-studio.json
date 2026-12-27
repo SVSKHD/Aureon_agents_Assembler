@@ -3021,6 +3021,273 @@
     ],
     "type": "object"
    },
+   "StudioPattern": {
+    "description": "Posts with this value did better than the account's other posts of the same type.",
+    "properties": {
+     "account_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "facet": {
+      "enum": [
+       "weekday",
+       "time_of_day",
+       "length",
+       "caption_length",
+       "hashtags",
+       "question_in_title",
+       "cover"
+      ],
+      "type": "string"
+     },
+     "median_views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     },
+     "other_median_views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     },
+     "other_posts": {
+      "type": "integer"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "post_type": {
+      "type": "string"
+     },
+     "posts": {
+      "type": "integer"
+     },
+     "ratio": {
+      "type": "number"
+     },
+     "value": {
+      "type": "string"
+     },
+     "wins": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "post_type",
+     "facet",
+     "value",
+     "ratio",
+     "wins",
+     "posts",
+     "other_posts",
+     "median_views",
+     "other_median_views"
+    ],
+    "type": "object"
+   },
+   "StudioPerformanceOut": {
+    "properties": {
+     "best": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPerformancePost"
+      },
+      "type": "array"
+     },
+     "days": {
+      "type": "integer"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "patterns": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPattern"
+      },
+      "type": "array"
+     },
+     "posts_known": {
+      "type": "integer"
+     },
+     "posts_rated": {
+      "type": "integer"
+     },
+     "posts_too_young": {
+      "type": "integer"
+     },
+     "posts_total": {
+      "type": "integer"
+     },
+     "posts_unknown": {
+      "type": "integer"
+     },
+     "reuse": {
+      "items": {
+       "$ref": "#/components/schemas/StudioReuse"
+      },
+      "type": "array"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "weakest": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPerformancePost"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "days",
+     "timezone",
+     "truncated",
+     "posts_total",
+     "posts_too_young",
+     "posts_known",
+     "posts_unknown",
+     "posts_rated",
+     "best",
+     "weakest",
+     "patterns",
+     "reuse",
+     "notes"
+    ],
+    "type": "object"
+   },
+   "StudioPerformancePost": {
+    "properties": {
+     "account_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "engagement": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioEngagement"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "facts": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "index": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "peers": {
+      "type": "integer"
+     },
+     "permalink": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "post_type": {
+      "type": "string"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "publication_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "published_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "views": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "propertyNames": {
+       "enum": [
+        "1",
+        "3",
+        "7",
+        "28"
+       ]
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "publication_id",
+     "project_id",
+     "account_id",
+     "platform",
+     "post_type",
+     "title",
+     "permalink",
+     "published_at",
+     "views",
+     "engagement",
+     "index",
+     "peers",
+     "facts"
+    ],
+    "type": "object"
+   },
    "StudioPlatformSetup": {
     "properties": {
      "callback_url": {
@@ -4509,6 +4776,51 @@
      "days",
      "quarantine_days",
      "enabled"
+    ],
+    "type": "object"
+   },
+   "StudioReuse": {
+    "properties": {
+     "index": {
+      "type": "number"
+     },
+     "missing_platforms": {
+      "items": {
+       "enum": [
+        "instagram",
+        "youtube",
+        "threads"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "publication_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "publication_id",
+     "project_id",
+     "title",
+     "platform",
+     "index",
+     "missing_platforms"
     ],
     "type": "object"
    },
@@ -6919,6 +7231,81 @@
      "studio"
     ],
     "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/performance": {
+   "get": {
+    "description": "Which posts did well against their own peers, and what those have in common. Fixed rules on\nstored numbers; no AI.",
+    "operationId": "content_performance_api_v1_studio_brands__brand__performance_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "default": 90,
+       "maximum": 365,
+       "minimum": 14,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "platform",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "instagram",
+          "threads",
+          "youtube"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioPerformanceOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Content Performance",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
    }
   },
   "/api/v1/studio/brands/{brand}/projects": {

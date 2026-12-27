@@ -6,8 +6,8 @@ Numbers come only from the platforms, through the scheduler: no request can writ
 from __future__ import annotations
 
 import uuid
-from datetime import date, time
-from typing import Annotated, Any
+from datetime import UTC, date, datetime, time
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from sqlalchemy import select
@@ -26,6 +26,7 @@ from app.schemas.studio import (
     StudioAccountInsightsOut,
     StudioCalendarOut,
     StudioFollowerPoint,
+    StudioPerformanceOut,
     StudioPostInsightsOut,
     StudioReportOut,
     StudioReportSummary,
@@ -33,7 +34,7 @@ from app.schemas.studio import (
     StudioSlotsIn,
     StudioSlotsOut,
 )
-from app.studio import calendar
+from app.studio import calendar, performance
 from app.studio import publications as pubs
 from app.studio.access import CanPublish, CanView
 from app.studio.errors import StudioError
@@ -141,6 +142,20 @@ async def account_insights(
         ],
         error=a.insights_error,
     )
+
+
+@router.get(
+    "/brands/{brand}/performance", response_model=StudioPerformanceOut, openapi_extra=HIDDEN
+)
+async def content_performance(
+    ctx: CanView,
+    db: DbSession,
+    days: Annotated[int, Query(ge=14, le=365)] = 90,
+    platform: Literal["instagram", "threads", "youtube"] | None = None,
+) -> Any:
+    """Which posts did well against their own peers, and what those have in common. Fixed rules on
+    stored numbers; no AI."""
+    return await performance.build(db, ctx.brand, datetime.now(UTC), days, platform)
 
 
 @router.get(

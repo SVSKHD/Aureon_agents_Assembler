@@ -132,6 +132,9 @@ Entries are the publications themselves. `free_slots` are planned times without 
 `/reports/{monday}`. **A missing or null number is "not known". Never show 0 for it.** Show
 `posts_unknown` beside a total, `final: false` as provisional, `unit: null` without a unit, and the
 report's `notes`. `measures` and `engagement` are since publication, not for the week.
+`GET .../performance?days=90&platform=`: `best`, `weakest`, `patterns` and `reuse`, each with the numbers
+behind it. Show `posts` and `other_posts` with a pattern, and never word one as a cause. With few posts
+the lists are empty: say "not enough posts yet" (`posts_rated`).
 
 **AI.** `GET .../creative` for limits and the budget left, `POST .../creative` to start (reason and
 `max_usd` are required), `/creative/runs` for costs and, while a run is `started`, its `activity`

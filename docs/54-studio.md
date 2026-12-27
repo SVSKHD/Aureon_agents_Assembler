@@ -289,6 +289,20 @@ growth, and recommendations that name the numbers behind them. The rules are fix
 posts per group and 1.5 times the median); no model is involved. Last week's report is provisional
 from Monday and final on Friday, because platforms deliver up to three days late.
 
+### Content performance
+
+`GET /brands/{brand}/performance?days&platform` (`app/studio/performance.py`) compares posts at the same
+age: the stored reading closest to 1, 3, 7 and 28 days. Without one the number is null. A post's
+`index` is its views at seven days divided by the median of the other posts of the same account and
+type; three of them are needed. `patterns` name what the better posts have in common (weekday, time of
+day, length, caption length, hashtags, a question in the title, a cover): three posts on both sides,
+1.5 times the median, and three of four direct comparisons won. They are coincidences to try again,
+not reasons. `reuse` lists good posts whose project was never used on another connected platform.
+
+Everything is computed when it is asked for, from numbers the platforms gave. No model is involved.
+Retention curves and the moment people leave are not available from these platform permissions as
+Studio uses them, so nothing is shown for them.
+
 ## Checks before approval
 
 Every new export is decoded once by itself; `POST .../projects/{id}/qa` does it for another video. The
