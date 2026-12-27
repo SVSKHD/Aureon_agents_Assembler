@@ -58,6 +58,78 @@ Studio does not use `ApprovalGate` (docs/23). That gate is for administrators an
 once; a Studio approval is given by a brand's approver and used later by a schedule. The rule is
 the same: hashes are compared again before anything is sent.
 
+## Publishing accounts
+
+| | Instagram | Threads | YouTube |
+|---|---|---|---|
+| Login | Instagram API with Instagram Login | Threads API | Google OAuth, offline |
+| Post types | reel, image, carousel (2-20), story | text, image, video, carousel (2-20) | video, short |
+| Login lasts | 60 days, renewed 20 days before | the same | until revoked |
+
+`POST .../accounts/connect {platform}` returns the platform's login page. The state is bound to
+the person, their Spasta session and the brand; the platform's redirect is public and only stores
+the code (encrypted, once), and `POST .../accounts/connect/complete` finishes it with the session
+and CSRF header (`app/studio/oauth.py`). One external account belongs to one brand at a time.
+
+Tokens are encrypted with `SETTINGS_MASTER_KEY`, sealed to their brand and account, never returned
+or logged, and rotated by `python -m app.workers.settings_key rotate` with the runtime settings.
+
+Instagram has two ids for one account. The token exchange returns the app-scoped one; `/me` returns
+it as `id`, and the professional account id as `user_id`. Studio stores and publishes with the
+second.
+
+## Publications
+
+`POST .../projects/{id}/publications {approval_id, slots: [{account_id, publish_at}]}`. The request
+has no text or media: what is sent is the approval's stored artifact.
+
+```
+scheduled -> processing -> publishing -> published
+                                      -> needs_review -> published | failed (a person decides)
+scheduled -> missed        processing -> failed        scheduled, processing -> cancelled
+```
+
+- `failed`, `missed` and `cancelled` always mean that nothing was posted. `needs_review` means that
+  nobody knows; look at the account.
+- `processing` is repeatable: Meta containers, or a private YouTube upload. Network errors, 429 and
+  5xx only delay it.
+- `publishing` starts in one transaction that checks the approval (status and hash), the account,
+  the deadline and the worker's lease. The call that makes the post visible is made once. If its
+  answer is lost, the worker looks for the post for 30 minutes and then asks a person; it never
+  sends again.
+- One post per project and account (a partial unique index), except after `cancelled`.
+- A slot in the past is refused. A post that could not go out within
+  `STUDIO_PUBLISH_MAX_LATE_MINUTES` after its slot is `missed`; reconnecting an account later does
+  not send it. `reschedule` starts a new attempt.
+- An edit or withdrawal cancels posts that are not sent yet. Approving the same content again keeps
+  their slots.
+- Each brand has its own slot in the `publish` lane, so an upload or crash of one brand does not
+  delay the others.
+- `POST .../resolve {outcome: published, post_id}` looks the id up on the account first;
+  `{outcome: not_posted}` states that you looked, and allows a new attempt.
+
+Instagram's quota is read from the API before each post (its pages say both 50 and 100 per day).
+Duration, codec and frame rate are checked by the platforms, not here yet.
+
+Meta downloads media from `GET /api/public/studio-media/{token}`: a random secret stored as a hash,
+valid for at most three hours and only while that post is being prepared. `/api/public/` already
+passes Cloudflare Access and nginx. YouTube is sent the bytes.
+
+A YouTube post that is cancelled or fails after its upload leaves a private video on the channel.
+
+Contracts were read on 2026-12-27 in Meta's `content-publishing`, `ig-user/media`,
+`ig-user/media_publish`, `content_publishing_limit`, Threads `posts`, `troubleshooting` and
+`long-lived-tokens`, and Google's `using_resumable_upload_protocol`, `videos`, `videos/insert`,
+`videos/update` and `thumbnails/set` pages. **Everything is tested against fakes only; no live
+account has been used.**
+
+## Scheduler tasks and alerts
+
+With `STUDIO_PUBLISHING_ENABLED=true` the existing scheduler gets `studio-publications-watch`
+(every 10 minutes: deadlines that passed while no worker ran) and `studio-accounts-refresh`
+(daily). `alerts_dispatch` reports posts that need a person, failed or were missed in the last
+day, and accounts to reconnect.
+
 ## Background jobs
 
 `studio.jobs`, run by `python -m app.workers.studio` in lanes. A claim is a lease:
@@ -81,8 +153,20 @@ A restore from backup gives files new inodes: re-register them (planned with ret
 
 ## Operating it
 
-1. Migrate (0059), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059, 0060), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
+
+To publish, also:
+
+4. Create the platform apps and register the callback
+   `<STUDIO_PUBLIC_BASE_URL>/api/v1/studio/oauth/{instagram|threads|youtube}/callback`.
+5. Set `STUDIO_PUBLIC_BASE_URL`, the app ids and secrets, and `STUDIO_PUBLISHING_ENABLED=true`;
+   restart the API, `studio-worker` and `scheduler`.
+6. Connect a test account first and post to it. Meta and Google may require app review before
+   other accounts can be connected; a Google app in testing mode loses its logins after a few days.
+
+`STUDIO_PUBLISHING_ENABLED=false` stops everything: posts that come due then fail as
+`publishing_disabled`, and nothing is sent.
 
 If the Phase 5 pull requests (0056-0058) merge first, set `down_revision` of 0059 to the new head.

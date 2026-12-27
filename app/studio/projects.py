@@ -26,6 +26,7 @@ from app.models.studio import (
 )
 from app.studio.documents import hash_obj, timeline_assets, validate_timeline
 from app.studio.errors import StudioError
+from app.studio.platforms import rules
 
 # Timeline fields that do not change a single rendered frame or sample.
 NOT_VISUAL = frozenset(
@@ -269,6 +270,7 @@ async def revise(
     p.updated_at = func.now()
     await db.flush()
     ended = await end_approvals(db, brand, project_id, actor, "invalidated", "content_changed")
+    await _release(db, ended, actor)
     await db.refresh(rev)
     return rev, True, ended
 
@@ -290,6 +292,17 @@ async def end_approvals(
         .returning(StudioApproval.id)
     )
     return list(r.scalars())
+
+
+async def _release(
+    db: AsyncSession,
+    ended: list[uuid.UUID],
+    actor: uuid.UUID,
+    replacement: StudioApproval | None = None,
+) -> None:
+    from app.studio import publications  # it builds on this module
+
+    await publications.release(db, ended, actor, replacement)
 
 
 def _media(a: StudioAsset) -> dict[str, Any]:
@@ -315,8 +328,8 @@ async def build_artifact(
         )
     rev = await get_revision(db, brand, project_id, revision)
     assets = await get_assets(db, brand, project_id)
-    needs_video = any(d["post_type"] in VIDEO_TYPES for d in destinations) or any(
-        d["post_type"] == "story" and not d["media_asset_ids"] for d in destinations
+    needs_video = any(
+        d["post_type"] in (*VIDEO_TYPES, "story") and not d["media_asset_ids"] for d in destinations
     )
     video: StudioAsset | None = None
     if needs_video:
@@ -359,19 +372,19 @@ async def build_artifact(
                 raise StudioError(404, "asset_not_found", f"Asset {aid} is not in this project.")
             used[aid] = assets[aid]
             media.append(_media(assets[aid]))
-        out.append(
-            {
-                "accountId": str(account.id),
-                "platform": account.platform,
-                "externalId": account.external_id,
-                "username": account.username,
-                "postType": d["post_type"],
-                "title": rev.title if d["title"] is None else d["title"],
-                "caption": rev.caption if d["caption"] is None else d["caption"],
-                "options": d["options"],
-                "media": media,
-            }
-        )
+        dest: dict[str, Any] = {
+            "accountId": str(account.id),
+            "platform": account.platform,
+            "externalId": account.external_id,
+            "username": account.username,
+            "postType": d["post_type"],
+            "title": rev.title if d["title"] is None else d["title"],
+            "caption": rev.caption if d["caption"] is None else d["caption"],
+            "options": d["options"],
+            "media": media,
+        }
+        rules.check(dest, _media(video) if video else None, _media(cover) if cover else None)
+        out.append(dest)
     artifact = {
         "version": 1,
         "brand": brand,
@@ -408,6 +421,7 @@ async def approve(
     db.add(a)
     await db.flush()
     await db.refresh(a)
+    await _release(db, ended, actor, a)
     return a, ended
 
 
@@ -426,6 +440,8 @@ async def withdraw(
         raise StudioError(404, "approval_not_found", "Approval not found.")
     if a.status != "active":
         raise StudioError(409, "approval_ended", f"The approval is already {a.status}.")
-    await end_approvals(db, brand, project_id, actor, "withdrawn", "withdrawn")
+    await _release(
+        db, await end_approvals(db, brand, project_id, actor, "withdrawn", "withdrawn"), actor
+    )
     await db.refresh(a)
     return a

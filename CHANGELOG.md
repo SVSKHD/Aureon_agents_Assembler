@@ -10,6 +10,12 @@
 - Migration **0059**: schema `studio` (8 tables). Nobody has access until an administrator grants
   it. Downgrade refuses while data exists. `deploy/sql/roles.sql` and the backup list include
   `studio`: re-run roles.sql after migrating.
+- Publishing to Instagram (reel, image, carousel, story), Threads and YouTube, off by default
+  (`STUDIO_PUBLISHING_ENABLED`): logins bound to person, session and brand; posts bound to their
+  approval; one post per project and account; a lost answer is looked up, never sent again; late
+  posts are missed, not sent. Tested against fakes only. Migration **0060** (3 tables).
+- `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
+  accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).
 - The B8 preview mount is gone; `app/studio/b8` stays only as the reference for the parts not
   ported yet, with its tests.

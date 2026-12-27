@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends
-from pydantic import Field
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +26,51 @@ class StudioSettings(BaseSettings):
     STUDIO_MIN_FREE_GB: float = Field(default=50.0, ge=0)
     # One imported project folder, all registered files together.
     STUDIO_IMPORT_MAX_GB: float = Field(default=10.0, gt=0, le=200)
+
+    # Off = nothing can be scheduled and the worker calls no platform.
+    STUDIO_PUBLISHING_ENABLED: bool = False
+    # Where the browser and the platforms reach this API: OAuth callbacks and media downloads.
+    STUDIO_PUBLIC_BASE_URL: str = ""
+    # A post that could not go out within this time after its slot is missed, never sent late.
+    STUDIO_PUBLISH_MAX_LATE_MINUTES: int = Field(default=60, ge=10, le=1440)
+    # The page that finishes an account connection (?studio_connect=ready|<error code>).
+    STUDIO_CONNECT_PAGE: str = Field(default="/dev/studio", pattern=r"^/[A-Za-z0-9/_-]*$")
+
+    STUDIO_INSTAGRAM_APP_ID: str = ""
+    STUDIO_INSTAGRAM_APP_SECRET: SecretStr = SecretStr("")
+    STUDIO_INSTAGRAM_API_VERSION: str = Field(default="v27.0", pattern=r"^v\d{2}\.\d$")
+    STUDIO_THREADS_APP_ID: str = ""
+    STUDIO_THREADS_APP_SECRET: SecretStr = SecretStr("")
+    STUDIO_YOUTUBE_CLIENT_ID: str = ""
+    STUDIO_YOUTUBE_CLIENT_SECRET: SecretStr = SecretStr("")
+
+    @field_validator("STUDIO_PUBLIC_BASE_URL")
+    @classmethod
+    def _https_origin(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        parts = urlsplit(v)
+        if v and (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username is not None
+            or parts.path
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("must be an https origin without a path, e.g. https://example.org")
+        return v
+
+    def app_credentials(self, platform: str) -> tuple[str, str]:
+        """(client id, secret) of the platform app; empty strings when not configured."""
+        cid, secret = {
+            "instagram": (self.STUDIO_INSTAGRAM_APP_ID, self.STUDIO_INSTAGRAM_APP_SECRET),
+            "threads": (self.STUDIO_THREADS_APP_ID, self.STUDIO_THREADS_APP_SECRET),
+            "youtube": (self.STUDIO_YOUTUBE_CLIENT_ID, self.STUDIO_YOUTUBE_CLIENT_SECRET),
+        }[platform]
+        return cid.strip(), secret.get_secret_value().strip()
+
+    def platform_ready(self, platform: str) -> bool:
+        return bool(self.STUDIO_PUBLIC_BASE_URL and all(self.app_credentials(platform)))
 
 
 _override: StudioSettings | None = None

@@ -34,9 +34,11 @@ _DISCORD_WEBHOOK = re.compile(
 # server's own exchange call to Dhan would otherwise put the tokenId in the logs.
 _QUERY_SECRET = re.compile(
     r"(?P<k>[?&](?:tokenId|token_id|dhan_token_id|consentAppId|consent_id|access_token|"
-    r"accessToken|code|state)=)[^&\s\"']+",
+    r"accessToken|code|state|client_secret|refresh_token|upload_id)=)[^&\s\"']+",
     re.IGNORECASE,
 )
+# The secret part of a Studio media URL (app/studio/publisher.py).
+_MEDIA_GRANT = re.compile(r"(?P<p>/studio-media/)[A-Za-z0-9_-]+")
 _MAX_DEPTH = 6
 # Secret VALUES known to this process (core.app_settings and their .env fallbacks), replaced
 # wherever they appear: a token's shape is not always recognisable, its exact value is.
@@ -59,6 +61,7 @@ def _scrub_text(value: str) -> str:
     value = _URL_CREDS.sub(lambda m: f"{m['scheme']}{m['user']}:{REDACTED}@", value)
     value = _BEARER.sub(lambda m: f"{m['p']}{REDACTED}", value)
     value = _QUERY_SECRET.sub(lambda m: f"{m['k']}{REDACTED}", value)
+    value = _MEDIA_GRANT.sub(lambda m: f"{m['p']}{REDACTED}", value)
     value = _GITHUB_TOKEN.sub(REDACTED, value)
     return _API_KEY.sub(REDACTED, value)
 
