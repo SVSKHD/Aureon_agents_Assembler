@@ -59,6 +59,10 @@ class StudioSettings(BaseSettings):
     # The page that finishes an account connection (?studio_connect=ready|<error code>).
     STUDIO_CONNECT_PAGE: str = Field(default="/dev/studio", pattern=r"^/[A-Za-z0-9/_-]*$")
 
+    # Read views, reach, followers... of published posts every hour and write weekly reports.
+    # It needs publishing on: only posts Studio published are read.
+    STUDIO_INSIGHTS_ENABLED: bool = False
+
     STUDIO_INSTAGRAM_APP_ID: str = ""
     STUDIO_INSTAGRAM_APP_SECRET: SecretStr = SecretStr("")
     STUDIO_INSTAGRAM_API_VERSION: str = Field(default="v27.0", pattern=r"^v\d{2}\.\d$")

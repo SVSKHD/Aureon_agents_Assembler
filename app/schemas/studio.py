@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -525,3 +525,168 @@ class StudioTextOut(BaseModel):
 class StudioTextsOut(BaseModel):
     items: list[StudioTextOut]
     model: str
+
+
+# --- calendar, insights, weekly reports ----------------------------------------------------------
+
+PlatformName = Literal["instagram", "threads", "youtube"]
+Number = int | float
+
+
+class StudioSlot(Out):
+    """A weekly posting time in IST."""
+
+    platform: PlatformName
+    weekday: int = Field(ge=0, le=6, description="0 = Monday")
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="HH:MM, Asia/Kolkata")
+
+
+class StudioSlotsIn(In):
+    slots: list[StudioSlot] = Field(max_length=100)
+
+
+class StudioSlotsOut(BaseModel):
+    timezone: str
+    slots: list[StudioSlot]
+
+
+class StudioCalendarPost(BaseModel):
+    id: uuid.UUID
+    brand_id: str
+    project_id: str
+    platform: PlatformName
+    username: str
+    post_type: PostType
+    title: str
+    status: PublicationStatus
+    at: datetime
+    published_at: datetime | None
+    permalink: str | None
+
+
+class StudioFreeSlot(BaseModel):
+    brand_id: str
+    platform: PlatformName
+    at: datetime
+
+
+class StudioCalendarOut(BaseModel):
+    start: date
+    end: date
+    timezone: str
+    posts: list[StudioCalendarPost]
+    free_slots: list[StudioFreeSlot]
+
+
+class StudioPostReading(Out):
+    observed_at: datetime
+    # Only what the platform returned; app/studio/platforms/insights.py lists the names.
+    metrics: dict[str, Number]
+
+
+class StudioPostInsightsOut(BaseModel):
+    publication_id: uuid.UUID
+    readings: list[StudioPostReading]
+    next_read_at: datetime | None
+    failures: int
+    error: str | None
+
+
+class StudioFollowerPoint(BaseModel):
+    day: date
+    followers: int
+
+
+class StudioAccountInsightsOut(BaseModel):
+    account_id: uuid.UUID
+    # Empty for YouTube, which only publishes a rounded count.
+    followers: list[StudioFollowerPoint]
+    error: str | None
+
+
+class StudioTotal(BaseModel):
+    """`known` leaves out `posts_unknown` posts; null when no post is known."""
+
+    known: Number | None
+    posts_known: int
+    posts_unknown: int
+
+
+class StudioPlatformWeek(BaseModel):
+    platform: PlatformName
+    posts: int
+    new_posts: int
+    views: StudioTotal
+    interactions: StudioTotal
+    watch_minutes: StudioTotal
+
+
+class StudioAccountWeek(BaseModel):
+    account_id: uuid.UUID
+    platform: PlatformName
+    username: str
+    status: str
+    error: str | None
+    views: Number | None
+    reach: Number | None
+    interactions: Number | None
+    watch_minutes: Number | None
+    followers_before: int | None
+    followers_after: int | None
+    follower_growth: int | None
+    observed_at: datetime | None
+
+
+class StudioEngagement(BaseModel):
+    percent: float
+    of: Literal["reach", "views"]
+
+
+class StudioMeasure(BaseModel):
+    name: str
+    value: Number
+    # Null: the platform does not state the unit.
+    unit: Literal["seconds", "percent"] | None
+    note: str | None
+
+
+class StudioPostWeek(BaseModel):
+    publication_id: uuid.UUID
+    project_id: str
+    account_id: uuid.UUID
+    platform: PlatformName
+    post_type: PostType
+    title: str
+    permalink: str | None
+    published_at: datetime
+    new: bool
+    observed_at: datetime | None
+    # False: the last reading is too old to cover the whole week.
+    covers_week: bool
+    # The change within the week per metric; null = not known.
+    week: dict[str, Number | None]
+    # Since publication, not for the week.
+    engagement: StudioEngagement | None
+    measures: list[StudioMeasure]
+
+
+class StudioRecommendation(BaseModel):
+    code: Literal["reconnect", "unsent", "free_slots", "post_type", "time_of_day", "follow_up"]
+    text: str
+    evidence: dict[str, Any]
+
+
+class StudioReportSummary(Out):
+    week_start: date
+    final: bool
+    updated_at: datetime
+
+
+class StudioReportOut(StudioReportSummary):
+    week_end: date
+    timezone: str
+    platforms: list[StudioPlatformWeek]
+    accounts: list[StudioAccountWeek]
+    posts: list[StudioPostWeek]
+    recommendations: list[StudioRecommendation]
+    notes: list[str]

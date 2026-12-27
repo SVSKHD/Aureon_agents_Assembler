@@ -144,6 +144,34 @@ set the budgets and `STUDIO_CREATIVE_ENABLED=true`; start with
 There is no voice or picture provider. AI Awaaz is connected to a person's Claude account, not to
 this server. Narration and pictures come from uploads or from what a creative job can make itself.
 
+## Calendar, insights and weekly reports
+
+`GET /brands/{brand}/calendar?from&to` (and `GET /calendar` for every brand you may view) returns
+the posts of those IST days and the posting times that are still free. An entry is the publication
+itself, so there is nothing to synchronise. Aureon has no other calendar service, and Aquakart's
+calendar in Aqua CRM is not touched.
+
+`PUT /brands/{brand}/slots` sets a brand's weekly posting times. They only plan: every post still
+needs its own approval and schedule request.
+
+With `STUDIO_INSIGHTS_ENABLED` the scheduler reads, every hour, the posts and follower counts that
+are due: a post after an hour, then every six hours, daily from the second day (in the evening, so
+that a week's last reading is close to its end), weekly from day 35, until day 90. A run reads at
+most 60 posts and the brands take turns. A post that fails is tried less and less often.
+
+What is stored is what the platform returned. A number it did not give is missing, never 0:
+
+- Instagram documents no unit for a reel's watch times; they are kept and shown as they came.
+- Instagram does not say whether an account's reach over a week counts a person once.
+- YouTube rounds its public subscriber count, so growth is subscribers gained minus lost.
+- A story can be read for 24 hours, and a post without a known id cannot be read.
+
+`GET .../reports/{monday}` is one week of one brand: per post the change between two readings, per
+platform the known total and how many posts it leaves out, per account reach, views and follower
+growth, and recommendations that name the numbers behind them. The rules are fixed (at least three
+posts per group and 1.5 times the median); no model is involved. Last week's report is provisional
+from Monday and final on Friday, because platforms deliver up to three days late.
+
 ## Approvals
 
 An approval stores the exact artifact: SHA-256 of the video, cover and other media, the title and

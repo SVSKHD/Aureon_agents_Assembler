@@ -121,3 +121,27 @@ async def test_creative_runs_roll_back_only_while_empty(scratch: str) -> None:
     )
     r = await step("downgrade", "0060")
     assert r.returncode != 0 and "refusing to drop" in r.stderr
+
+
+async def test_insights_roll_back_only_while_empty(scratch: str) -> None:
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    assert (await step("upgrade", "0062")).returncode == 0
+    slot = (
+        "INSERT INTO studio.posting_slots (brand_id, platform, weekday, local_time) "
+        "VALUES ('svskhd', 'instagram', 0, '19:00')"
+    )
+    await _sql(scratch, slot)
+    r = await step("downgrade", "0061")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert (await step("upgrade", "0062")).returncode == 0
+    report = (
+        "INSERT INTO studio.weekly_reports (brand_id, week_start, report) "
+        "VALUES ('svskhd', '{}', '{{}}')"
+    )
+    with pytest.raises(Exception, match="ck_weekly_reports_monday"):
+        await _sql(scratch, report.format("2026-12-22"))
+    await _sql(scratch, report.format("2026-12-21"))
+    r = await step("downgrade", "0061")
+    assert r.returncode != 0 and "refusing to drop" in r.stderr

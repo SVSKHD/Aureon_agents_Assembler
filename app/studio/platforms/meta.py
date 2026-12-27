@@ -15,10 +15,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 from app.studio.credentials import Tokens
+from app.studio.platforms import insights
 from app.studio.platforms.base import (
     AuthExpired,
     Http,
     Identity,
+    Metrics,
     NotPosted,
     PlatformError,
     Post,
@@ -254,6 +256,18 @@ class _Meta:
                 return Posted(post_id, m.get("permalink"))
         return None
 
+    # --- insights -----------------------------------------------------------------------
+
+    async def _insights(self, path: str, tokens: Tokens, metrics: str, **params: str) -> Metrics:
+        return insights.read_meta(await self._get(path, tokens, metric=metrics, **params))
+
+    async def _optional(self, path: str, tokens: Tokens, metrics: str, **params: str) -> Metrics:
+        """Numbers some posts or accounts do not have; a refusal means "not available"."""
+        try:
+            return await self._insights(path, tokens, metrics, **params)
+        except Rejected:
+            return {}
+
 
 def _time(m: dict[str, Any]) -> datetime:
     try:
@@ -332,6 +346,38 @@ class Instagram(_Meta):
         except (AuthExpired, Rejected):
             return Posted(None)
 
+    async def post_insights(
+        self, post_id: str, kind: str, published_at: datetime, tokens: Tokens
+    ) -> Metrics:
+        path = f"{post_id}/insights"
+        if kind == "story":  # readable for 24 hours only
+            return await self._insights(
+                path, tokens, "views,reach,shares,total_interactions,replies"
+            )
+        out = await self._insights(
+            path, tokens, "views,reach,likes,comments,saved,shares,total_interactions"
+        )
+        more = (
+            ("ig_reels_avg_watch_time,ig_reels_video_view_total_time", "reels_skip_rate")
+            if kind in ("reel", "video")
+            else ("follows,profile_visits",)
+        )
+        for metrics in more:
+            out |= await self._optional(path, tokens, metrics)
+        return out
+
+    async def followers(self, account: str, tokens: Tokens) -> int | None:
+        return insights.count((await self._get("me", tokens, fields="followers_count")).get(
+            "followers_count"))  # fmt: skip
+
+    async def account_insights(
+        self, account: str, start: datetime, end: datetime, tokens: Tokens
+    ) -> Metrics:
+        path, when = f"{account}/insights", insights.unix_range(start, end)
+        common = {"period": "day", "metric_type": "total_value", **when}
+        out = await self._insights(path, tokens, "reach,views,total_interactions", **common)
+        return out | await self._optional(path, tokens, "accounts_engaged", **common)
+
 
 class Threads(_Meta):
     name = "threads"
@@ -382,3 +428,22 @@ class Threads(_Meta):
             return await self.publish(post, post.destination["externalId"], tokens)
         except PlatformError:
             return Posted(None)
+
+    async def post_insights(
+        self, post_id: str, kind: str, published_at: datetime, tokens: Tokens
+    ) -> Metrics:
+        return await self._insights(
+            f"{post_id}/insights", tokens, "views,likes,replies,reposts,quotes,shares"
+        )
+
+    async def followers(self, account: str, tokens: Tokens) -> int | None:
+        doc = await self._insights(f"{account}/threads_insights", tokens, "followers_count")
+        return insights.count(doc.get("followers_count"))
+
+    async def account_insights(
+        self, account: str, start: datetime, end: datetime, tokens: Tokens
+    ) -> Metrics:
+        return await self._insights(
+            f"{account}/threads_insights", tokens, "views,likes,replies,reposts,quotes",
+            **insights.unix_range(start, end),
+        )  # fmt: skip

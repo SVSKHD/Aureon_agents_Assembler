@@ -85,6 +85,7 @@ from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 from app.models.runtime import OrchControlRequest
 from app.models.studio import (
+    StudioAccountInsight,
     StudioApproval,
     StudioAsset,
     StudioBrand,
@@ -92,11 +93,14 @@ from app.models.studio import (
     StudioCreativeRun,
     StudioJob,
     StudioMediaGrant,
+    StudioPostingSlot,
+    StudioPostInsight,
     StudioProject,
     StudioPublication,
     StudioPublicationEvent,
     StudioRevision,
     StudioSocialAccount,
+    StudioWeeklyReport,
 )
 
 __all__ = [
@@ -177,6 +181,7 @@ __all__ = [
     "ScheduledJob",
     "Service",
     "ServiceSnapshot",
+    "StudioAccountInsight",
     "StudioApproval",
     "StudioAsset",
     "StudioBrand",
@@ -184,11 +189,14 @@ __all__ = [
     "StudioCreativeRun",
     "StudioJob",
     "StudioMediaGrant",
+    "StudioPostInsight",
+    "StudioPostingSlot",
     "StudioProject",
     "StudioPublication",
     "StudioPublicationEvent",
     "StudioRevision",
     "StudioSocialAccount",
+    "StudioWeeklyReport",
     "SuggestionRun",
     "Trip",
     "TripStop",

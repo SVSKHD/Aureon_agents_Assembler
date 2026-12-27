@@ -11,6 +11,9 @@
 - publications     one approved project going to one account, with its own state machine
                    (app/studio/publications.py, migration 0060); publication_events is its history.
 - creative_runs    one Claude job: why, its limits, and what it cost (migration 0061).
+- posting_slots    the weekly times a brand plans to fill (migration 0062, as the next three).
+- post_insights, account_insights   what the platforms reported, and when.
+- weekly_reports   one report per brand and week, computed from those rows.
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
 Every child table repeats `brand_id` in its foreign key, so a row can never point at another
@@ -20,7 +23,7 @@ brand's project, revision, approval or account.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -28,6 +31,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -38,6 +42,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
     func,
@@ -146,6 +151,10 @@ class StudioSocialAccount(Base):
     scopes: Mapped[list[str]] = mapped_column(ARRAY(String(80)), server_default=text("'{}'"))
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error_code: Mapped[str | None] = mapped_column(String(64))
+    # The next read of follower numbers; after a failure it is pushed back (app/studio/insights.py).
+    insights_next_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    insights_failures: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    insights_error: Mapped[str | None] = mapped_column(String(64))
     connected_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     connected_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
@@ -477,6 +486,9 @@ class StudioPublication(Base):
     permalink: Mapped[str | None] = mapped_column(String(500))
     error_code: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(String(500))
+    insights_next_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    insights_failures: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    insights_error: Mapped[str | None] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
@@ -523,3 +535,78 @@ class StudioMediaGrant(Base):
     project_id: Mapped[str] = mapped_column(String(120))
     asset_id: Mapped[str] = mapped_column(String(120))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class StudioPostingSlot(Base):
+    """A weekly posting time (IST) a brand plans to fill. It posts nothing by itself."""
+
+    __tablename__ = "posting_slots"
+    __table_args__ = (
+        CheckConstraint(_in("platform", PLATFORMS), name="platform"),
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="RESTRICT"), primary_key=True
+    )
+    platform: Mapped[str] = mapped_column(String(16), primary_key=True)
+    # 0 = Monday.
+    weekday: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    local_time: Mapped[time] = mapped_column(Time, primary_key=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioPostInsight(Base):
+    """What the platform reported for a post at one time. A number it did not give is absent
+    from `metrics`, never 0."""
+
+    __tablename__ = "post_insights"
+    __table_args__ = ({"schema": S},)
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio.publications.id", ondelete="CASCADE"), primary_key=True
+    )
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), primary_key=True, server_default=func.now()
+    )
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class StudioAccountInsight(Base):
+    """An account's numbers for some IST days: one day for the follower count as it was then,
+    seven days for a report week."""
+
+    __tablename__ = "account_insights"
+    __table_args__ = (
+        CheckConstraint("ends_on >= starts_on", name="days"),
+        {"schema": S},
+    )
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio.social_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    starts_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    ends_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    observed_at: Mapped[datetime] = _now()
+
+
+class StudioWeeklyReport(Base):
+    __tablename__ = "weekly_reports"
+    __table_args__ = (
+        CheckConstraint("extract(isodow FROM week_start) = 1", name="monday"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="RESTRICT"), primary_key=True
+    )
+    # Monday, IST.
+    week_start: Mapped[date] = mapped_column(Date, primary_key=True)
+    report: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Platforms publish numbers up to three days late; a final report is not computed again.
+    final: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
