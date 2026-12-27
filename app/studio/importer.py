@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.studio import StudioAsset, StudioProject
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import documents
+from app.studio import creative_delivery, documents
 from app.studio.documents import MAX_CAPTION, MAX_JSON, Manifest, hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles, media_type_for
@@ -197,12 +197,19 @@ async def run_import(run: JobRun) -> Outcome:
     return await import_folder(run, str(run.job.payload["folder"]))
 
 
-async def import_folder(run: JobRun, folder: str, project_id: str | None = None) -> Outcome:
+async def import_folder(
+    run: JobRun, folder: str, project_id: str | None = None, *,
+    delivery_profile: str | None = None,
+) -> Outcome:  # fmt: skip
     """`project_id`: the only project the folder may contain."""
     brand = run.job.brand_id
     found = await asyncio.to_thread(inspect, run.files, brand, folder)
     if project_id is not None and found.manifest.project_id != project_id:
         raise _bad("identity_mismatch", "The manifest names another project.")
+    if delivery_profile == creative_delivery.PROFILE:
+        await asyncio.to_thread(
+            creative_delivery.validate_delivery, found.manifest, found.timeline, found.caption
+        )
     for a in found.assets:
         if a["media_type"].startswith(PROBED):
             run.check()
@@ -213,6 +220,13 @@ async def import_folder(run: JobRun, folder: str, project_id: str | None = None)
                     raise
                 continue  # kept as a file; it is refused where its facts are needed
             a["meta"] = {"media": facts}
+    if delivery_profile == creative_delivery.PROFILE:
+        assert found.timeline is not None  # checked before probing
+        original = next(a for a in found.assets if a["role"] == "original_video")
+        creative_delivery.validate_export_facts(
+            found.timeline, original.get("meta", {}).get("media", {})
+        )
+        creative_delivery.validate_source_facts(found.timeline, found.assets, original)
 
     async def apply(db: AsyncSession) -> dict[str, Any]:
         pid, created = await register(db, brand, folder, found, run.job.created_by)

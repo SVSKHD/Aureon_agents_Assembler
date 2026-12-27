@@ -34,7 +34,7 @@ from app.models.studio import StudioAsset, StudioCreativeRun, StudioJob, StudioR
 from app.plugins.context import AiNecessity, AiPurpose, ai_purpose
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import edits, importer, jobs, projects, renders
+from app.studio import creative_delivery, edits, importer, jobs, projects, renders
 from app.studio.documents import Strict, asset_refs, hash_obj, parse_json
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles, write_new
@@ -135,6 +135,7 @@ async def request(
         "instructions": body["instructions"], "asset_ids": sorted(set(body["asset_ids"])),
     }  # fmt: skip
     if kind == "project":
+        asked["delivery_profile"] = creative_delivery.PROFILE
         if pid is not None:
             raise StudioError(422, "invalid_request", "A new project gets its own id.")
     else:
@@ -213,6 +214,19 @@ scene, image, narration, music, sound_effect, model, source, other. List every f
 scene, narration segment and source file as its own asset, so that one can be changed later
 without making the others again.
 """
+EDITABLE_PROJECT = """The editable-v1 delivery profile is required for this job.
+- Set manifest.native_project to project.json, never null. Provide the finished original_video,
+  a cover and a non-empty caption, plus the real editable schema-4 timeline and source assets.
+- Read project.example.json for the shape and project.schema.json for the exact editor fields.
+  Replace example IDs, assets, scene durations and content with the actual edit. The example
+  is not a storyboard. Scene and clip times are frames; scene clips start within that scene.
+- Each scene needs a separate visible editable visual layer; never use the final video as a
+  source clip. Keep titles, narration segments and sound separate from scene footage whenever
+  possible. Use asset IDs that are listed in the manifest. Preserve source and licensing data.
+- The MP4 dimensions, frame rate and exact total frame count must match the timeline.
+- Write project.json before manifest.json. Do not claim support for effects not in the editor.
+  If the deliverables cannot be made, report the limitation instead of making a flattened fake.
+"""
 SOME_FILES = """List the files you made in out/files.json, written last:
 [{"path": "file.mp4", "role": "scene", "part": null, "license": "", "attribution": ""}]
 Roles: cover, caption, scene, image, narration, music, sound_effect, source, other.
@@ -283,6 +297,10 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
     if row.kind == "project":
         context["project_id"] = project_id_of(row.id)
         task = NEW_PROJECT
+        if row.request.get("delivery_profile") == creative_delivery.PROFILE:
+            context["delivery_profile"] = creative_delivery.PROFILE
+            task = NEW_PROJECT.replace('"native_project": null', '"native_project": "project.json"')
+            task += EDITABLE_PROJECT
     else:
         async with run.maker() as db:
             pid = str(row.project_id)
@@ -312,6 +330,12 @@ async def _prepare(run: JobRun, spool: Spool, row: StudioCreativeRun) -> None:
         new = spool.prepare(row.id.hex)
         _copy_inputs(run.files, inputs, new / "work" / "in")
         write_new(new / "work" / "context.json", json.dumps(context, ensure_ascii=False).encode())
+        if context.get("delivery_profile") == creative_delivery.PROFILE:
+            example = creative_delivery.example_timeline(row.brand_id, project_id_of(row.id))
+            write_new(new / "work" / "project.example.json", json.dumps(example).encode())
+            write_new(
+                new / "work" / "project.schema.json", creative_delivery.SCHEMA_FILE.read_bytes()
+            )
         request = {
             "model": row.model, "max_turns": row.max_turns, "max_seconds": row.max_seconds,
             "max_usd": str(row.max_cost_usd), "max_bytes": run.files.import_max,
@@ -509,7 +533,9 @@ async def _import_project(run: JobRun, spool: Spool, row: StudioCreativeRun) -> 
 
     await asyncio.to_thread(move)
     # A wrong manifest fails the job, but the paid-for folder stays: correct it and import it.
-    return await importer.import_folder(run, folder, project_id=folder)
+    return await importer.import_folder(
+        run, folder, project_id=folder, delivery_profile=row.request.get("delivery_profile")
+    )
 
 
 async def _import_files(run: JobRun, spool: Spool, row: StudioCreativeRun) -> Outcome:
