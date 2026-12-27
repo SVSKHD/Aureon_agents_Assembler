@@ -209,6 +209,7 @@ def test_backup_writes_dumps_manifest_and_checksums(ops: Ops) -> None:
         "places",
         "learning",
         "builder",
+        "studio",
     ]
     tables = _inner(dumps[1])
     assert [tables[i + 1] for i, a in enumerate(tables) if a == "-t"] == [

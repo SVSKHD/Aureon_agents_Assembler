@@ -35,6 +35,8 @@ DB_CLEAN_TRUNCATE = (
     "places.ai_preferences, builder.ai_calls, builder.requirement_mappings, "
     "builder.write_requests, builder.plugin_proposals, builder.workflow_proposals, "
     "builder.requirements, profile.images, profile.profiles, "
+    "studio.jobs, studio.approvals, studio.revisions, studio.assets, studio.projects, "
+    "studio.social_accounts, studio.brand_grants, "
     "audit.audit_events, core.app_settings, core.sessions, core.users "
     "RESTART IDENTITY CASCADE"
 )

@@ -84,6 +84,16 @@ from app.models.profile import Profile, ProfileImage
 from app.models.repairs import Incident, RepairTask
 from app.models.reviews import Review
 from app.models.runtime import OrchControlRequest
+from app.models.studio import (
+    StudioApproval,
+    StudioAsset,
+    StudioBrand,
+    StudioBrandGrant,
+    StudioJob,
+    StudioProject,
+    StudioRevision,
+    StudioSocialAccount,
+)
 
 __all__ = [
     "Agent",
@@ -163,6 +173,14 @@ __all__ = [
     "ScheduledJob",
     "Service",
     "ServiceSnapshot",
+    "StudioApproval",
+    "StudioAsset",
+    "StudioBrand",
+    "StudioBrandGrant",
+    "StudioJob",
+    "StudioProject",
+    "StudioRevision",
+    "StudioSocialAccount",
     "SuggestionRun",
     "Trip",
     "TripStop",
