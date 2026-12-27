@@ -137,6 +137,15 @@ report's `notes`. `measures` and `engagement` are since publication, not for the
 say so. `cost_usd: null` is unknown, not free.
 `POST .../texts` answers suggestions and saves nothing.
 
+**Edits from a wish.** `POST .../edit-proposals` with `revision`, `scene_id` (null: clips without a
+scene), optional `clip_ids` and `instructions`. It costs one answer of Claude and saves nothing. Show
+`summary`, the edits, `changed_parts` (rendered again), `kept_parts` and the old and new length. "Apply"
+sends `edits` unchanged to `POST .../edits` with `base_revision`; "Discard" sends nothing. `new_media`
+says what has to be made or uploaded first. After `proposal_refused` (502) nothing changed, but the
+answer was paid: do not repeat it by itself. Moving, trimming, text, volume and timing always go
+straight to `.../edits`, without AI. An edit the v4 editor could not open is refused as
+`invalid_timeline`, naming the field.
+
 **Pictures.** Show them only when `images.enabled` in `GET .../creative`. `POST .../images` answers
 with a job; its result has `assets`. An unchanged request answers with the earlier job: show those
 pictures, and offer "another one" with `again: true` and its price limit (`images.max_usd_each`).

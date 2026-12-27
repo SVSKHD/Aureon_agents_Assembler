@@ -647,6 +647,33 @@ class StudioTextsIn(In):
     _text = field_validator("instructions")(_no_nul)
 
 
+class StudioProposalIn(In):
+    revision: int = Field(ge=1)
+    # The scene to change; null = the clips that belong to no scene (music, logo).
+    scene_id: str | None = Field(max_length=120)
+    # Only these clips of it, and no new ones.
+    clip_ids: list[Annotated[str, Field(max_length=120)]] = Field(default=[], max_length=200)
+    instructions: str = Field(min_length=3, max_length=2000)
+
+    _text = field_validator("instructions")(_no_nul)
+
+
+class StudioProposalOut(BaseModel):
+    # Nothing is saved. To accept, send these edits to .../edits with this base revision.
+    base_revision: int
+    summary: str
+    edits: list[Edit]
+    # What the wish needs that the project does not have; make or upload it first.
+    new_media: str | None
+    # Parts that change, and parts that stay as they are. The render plan says which exist.
+    changed_parts: list[str]
+    kept_parts: list[str]
+    frames_before: int
+    frames_after: int
+    model: str
+    cost_usd: Decimal
+
+
 class StudioTextOut(BaseModel):
     title: str
     caption: str
