@@ -18,6 +18,7 @@ from pydantic import (
 
 from app.studio.documents import FOLDER, IDENT, MAX_CAPTION, SHA256, check_shape, stable
 from app.studio.edits import Edit
+from app.studio.patches import Patch, Scope
 
 Capability = Literal["view", "edit", "approve", "publish", "connect"]
 AssetId = Annotated[str, StringConstraints(pattern=IDENT)]
@@ -345,6 +346,20 @@ class StudioEditsIn(In):
     _text = field_validator("note")(_no_nul)
 
 
+class StudioPatchesIn(In):
+    """The editor's own operations: split, trim, insert or remove frames, and the rest. They keep
+    time together where `edits` only sets fields."""
+
+    base_revision: int = Field(ge=1)
+    # Applied in this order, all or none.
+    patches: list[Patch] = Field(min_length=1, max_length=200)
+    # What they may touch; anything else is refused. Empty: the whole project.
+    scope: Scope = Scope()
+    note: str = Field(default="", max_length=300)
+
+    _text = field_validator("note")(_no_nul)
+
+
 class StudioCutIn(In):
     base_revision: int = Field(ge=1)
     # Source frames that stay, in playing order; the end is not included. The whole video
@@ -363,6 +378,55 @@ class StudioEditOut(BaseModel):
     changed_parts: list[str]
 
 
+class StudioPatchOut(StudioEditOut):
+    # IDs that the patches made, in timeline order.
+    new_scenes: list[str]
+    new_clips: list[str]
+
+
+class StudioPatchPreviewOut(BaseModel):
+    """What the patches would change. Nothing was saved."""
+
+    ok: bool
+    problem: str | None
+    problem_code: str | None
+    changed_parts: list[str]
+    kept_parts: list[str]
+    frames: int | None
+
+
+class StudioProjectNewIn(In):
+    """Either a title and a format, or the whole timeline of a project made in the browser."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    fps: int = Field(default=30, ge=1, le=120)
+    aspect: Literal["9:16", "4:5", "1:1", "16:9"] = "9:16"
+    brief: str = Field(default="", max_length=10_000)
+    timeline: dict[str, Any] | None = None
+
+    _text = field_validator("title", "brief")(_no_nul)
+
+    @model_validator(mode="after")
+    def _one(self) -> StudioProjectNewIn:
+        if (self.title is None) == (self.timeline is None):
+            raise ValueError("give a title or a timeline")
+        return self
+
+
+class StudioProjectNewOut(BaseModel):
+    project_id: str
+    revision: StudioRevisionSummary
+    # False when this very project was created before.
+    created: bool
+
+
+class StudioOutlineComposition(BaseModel):
+    id: str
+    name: str
+    duration: int
+    clips: int
+
+
 class StudioOutlineScene(BaseModel):
     id: str
     name: str
@@ -370,6 +434,8 @@ class StudioOutlineScene(BaseModel):
     duration: int
     transition: dict[str, Any] | None
     clips: int
+    # Schema 5: role in the story, script, sources, notes, lock.
+    meta: dict[str, Any] | None = None
 
 
 class StudioOutlineOut(BaseModel):
@@ -384,6 +450,7 @@ class StudioOutlineOut(BaseModel):
     scenes: list[StudioOutlineScene]
     tracks: list[dict[str, Any]]
     clips_without_scene: int
+    compositions: list[StudioOutlineComposition] = []
 
 
 class StudioClipsOut(BaseModel):
@@ -400,11 +467,9 @@ class StudioPartOut(BaseModel):
     scene_id: str | None
     ready: bool
     # Native scenes and sound. drawable: Studio makes this part itself when it renders; null = not
-    # a native part. unsupported: what stands in the way. assumed: where the document does not say
-    # what a value means and Studio's reading may differ from the editor's (docs/54).
+    # a native part. unsupported: what stands in the way (docs/54).
     drawable: bool | None = None
     unsupported: list[str] = []
-    assumed: list[str] = []
 
 
 class StudioRenderPlanOut(BaseModel):

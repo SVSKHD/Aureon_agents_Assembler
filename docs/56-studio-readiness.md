@@ -1,7 +1,7 @@
 # 56. Spasta Studio backend: readiness report
 
-2026-12-27, for the stack #111 to #130. Rules and operation: docs/54. Frontend: docs/55. Contract:
-`docs/openapi-studio.json`.
+2026-12-27, for the stack #111 to #130 and B19 on top of it. Rules and operation: docs/54. Frontend:
+docs/55. The Phase 2 editor: docs/58. Contract: `docs/openapi-studio.json`.
 
 PASS: a test shows it. PASS (simulated): the test ran against a stand-in for the outside service.
 NOT RUN: possible, not done. BLOCKED: needs something from outside this repository.
@@ -9,8 +9,8 @@ NOT RUN: possible, not done. BLOCKED: needs something from outside this reposito
 ## Verdict
 
 - **Code: ready for review**, pull request by pull request, in order. All are drafts; none is merged.
-- **Production: not ready.** No post was ever sent, no paid job, picture or voice was ever made, and the
-  drawn picture was never compared with the editor's. A green CI does not change that. Section 6 lists
+- **Production: not ready.** No post was ever sent and no paid job, picture or voice was ever made. The
+  engine that draws like the editor was measured on this server's CPU, not used in production. A green CI does not change that. Section 6 lists
   the tests that are missing, section 8 what has to be there first.
 - Everything that costs money, posts or deletes is off by default.
 - The frontend can start on the contract now (section 5).
@@ -38,7 +38,8 @@ NOT RUN: possible, not done. BLOCKED: needs something from outside this reposito
 | #127 | B15: content performance | 3fd84859 | |
 | #128 | B16: content plan and posting queue | 9538d64f | 0067 |
 | #129 | B17: media backup with restore tests | c1eee14d | 0068 |
-| #130 | B18: MCP bridge, whole-way test, this report | this one | |
+| #130 | B18: MCP bridge, whole-way test, this report | bb20abce | |
+| B19 | Phase 2 editor: schema 5, its compositor, patches, Claude package, MCP names | this one | |
 
 ## 2. The stages B9a to B18
 
@@ -49,7 +50,7 @@ Code is in `app/studio/` unless a path is given; tests are in `tests/`, without 
 | B9a | `creative_delivery.py` | PASS: flattened, hidden or misfitting deliveries are refused and kept (`studio_creative_delivery`, `studio_creative_db`) | Delivery by a real job: NOT RUN. Opening it in the real editor: NOT RUN |
 | B9b | `creative.py`, `spool.py`, `app/workers/studio_creative.py` | PASS: image built; the real Claude Code 2.1.355 keeps limits, cancelling and tools against a local stand-in for its server (`scripts/studio_creative_selftest.py`). PASS (simulated): budget, progress, recovery | A paid job: NOT RUN, needs login and budget |
 | B9c | `images.py`, `narration.py` | PASS (simulated): bought once, reserved, never repeated; only changed segments are missing (`studio_generate_db`) | Real OpenAI picture: NOT RUN. AI Awaaz from the server: BLOCKED, no public API or server login. Uploading its audio works |
-| B10 | `drawable.py`, `compositor.py`, `rendering.py` | PASS with real FFmpeg: media, text, shapes, keyframes, the listed effects and transitions, sound (`studio_compositor`). The rest is refused by name | Same picture as the editor: NOT RUN. Geist and Georgia: BLOCKED, no font files |
+| B10 | `drawable.py`, `compositor.py`, `rendering.py` | PASS with real FFmpeg: media, text, shapes, keyframes, the listed effects and transitions, sound (`studio_compositor`). The rest is refused by name | Answered by B19: measured against the editor. Georgia: BLOCKED, no font file |
 | B11 | `proposals.py`, `edits.py` | PASS: edits by hand use no AI; one changed scene is made again. PASS (simulated): proposals stay in their scene (`studio_proposals_db`) | Quality of real answers: NOT RUN |
 | B12 | `library.py` | PASS: one copy per file, rights, expiry, sharing, templates (`studio_library_db`) | Blender on the server: NOT RUN, it is not in the containers; results are uploaded or imported |
 | B13 | `qa.py` | PASS with real FFmpeg on made files (`studio_qa`); a failed check stops an approval (`studio_qa_db`) | Thresholds on the brands' real videos: NOT RUN |
@@ -58,6 +59,22 @@ Code is in `app/studio/` unless a path is given; tests are in `tests/`, without 
 | B16 | `planner.py`, `calendar.py` | PASS: rules make drafts only, inside budgets; queue (`studio_planner_db`) | "Spasta Calendar": BLOCKED, Aureon has no such service; `GET /calendar` is the source for one. A rule with a paid job: NOT RUN |
 | B17 | `copies.py`, `backup.py`, `retention.py` | PASS on temporary folders: verified copies, restore, no deleting without a tested copy (`studio_backup_db`, `studio_retention_db`) | A real second disk: BLOCKED, the owner chooses it. Rebuild after a lost disk: NOT RUN |
 | B18 | `scripts/studio_mcp.py` | PASS: protocol, levels, limits (`studio_mcp`); Claude Code 2.1.355 connects to it. PASS (simulated): brief to archive (`studio_end_to_end_db`) | A conversation with Claude that uses the tools: NOT RUN |
+
+### B19, the eleven requirements
+
+| # | Requirement | State | Shown by |
+|---|---|---|---|
+| 1 | Schema 5 beside 3 and 4 | PASS | `studio_phase2`: `schema_5_documents_are_judged_alike`, `the_editors_own_projects_are_accepted`; the older schemas keep their tests |
+| 2 | Delivery contract for Phase 2 | PASS (simulated) | `studio_creative_delivery`, `studio_creative_db`: `editable-v2`, and v1 still. A real job: NOT RUN, needs login and budget |
+| 3 | Compositions, scene notes, sources, covers, hashtags | PASS | `compositions_unfold_as_in_the_editor`; `a_claude_package_is_imported_once` |
+| 4 | The Claude project manifest | PASS | `a_claude_package_becomes_the_editors_project`: equal to what the real importer made |
+| 5 | Comparison of the compositors | PASS | docs/58, section 6; `frames_are_the_editors` |
+| 6 | The supplied compositor reused | PASS | 24 files unmodified: `the_editors_source_is_unmodified` |
+| 7 | Operations, generation, services mapped | PASS | docs/58, sections 2 to 4; `studio_map`; `every_patch_gives_the_editors_document` |
+| 8 | The 36 MCP tools | PASS: 26 offered, 10 refused with a reason | `the_editors_tools_do_what_their_contract_says` |
+| 9 | Selective rendering, reuse, the server decides | PASS | `only_changed_scenes_are_made_again`; the whole-way test draws one of two scenes again |
+| 10 | Tests with real Phase 2 projects | PASS | `tests/fixtures/studio_phase2/` |
+| 11 | OpenAPI and the frontend guide | PASS | `studio_contract`; docs/55, docs/58 |
 
 The whole-way test uses the real API, PostgreSQL, worker, runner and bridge. The `claude` program, FFmpeg,
 the drawing and the platforms are stand-ins in it; the first three have tests of their own with the real
@@ -118,7 +135,6 @@ The B8 code was removed because everything it did well was ported. It stays in t
 
 | Request | Why | What it needs |
 |---|---|---|
-| An edited native timeline exactly as the editor shows it | The editor's source is not in this repository; Studio draws a stated subset on stated assumptions (`ASSUMED` in `drawable.py`) | The editor's team compares and confirms; for the rest the editor delivers the parts |
 | AI Awaaz from the server | It is connected to a person's Claude account | A server login and a budget |
 | Synchronising with a "Spasta Calendar" | Aureon has no calendar service | Nothing, if the Studio calendar is enough |
 | Preparing a post and stopping before it is public, as a rehearsal | Not built; the login check sends nothing | A test account is the safer rehearsal |
@@ -130,10 +146,9 @@ The B8 code was removed because everything it did well was ported. It stays in t
 docs/55 has every screen with its calls. Before it can go live:
 
 1. Generate types from `docs/openapi-studio.json`, and send the session cookie and `X-CSRF-Token`.
-2. Compare Studio's frames with the editor's for each entry of `ASSUMED`, and report which are wrong.
-   Until then `STUDIO_COMPOSITOR_ENABLED` stays off, and edited native timelines need delivered parts.
-3. Own the export of the timeline schema (`creative_delivery.SCHEMA_FILE` is a copy from Phase 1.12) and
-   say when it changes.
+2. Look at the findings in docs/58, section 8. The first one can show an old picture.
+3. Say when the timeline schema, the effects or the compositor change: Studio holds copies of them
+   (`app/studio/*.json`, `studio-engine/frontend/`).
 4. Show unknown numbers as unknown, `needs_review` without "try again", and `drawable: false` with its reason.
 5. Name the page for `STUDIO_CONNECT_PAGE`.
 
@@ -160,7 +175,7 @@ Also not measured: large 4K files, and a history of thousands of posts.
 |---|---|
 | `studio-worker` | at most 2 CPUs with a low weight, 2 GB; one encoder at `nice 19` |
 | `studio-creative` | off by default, one job at a time |
-| Drawing 1080x1920 on 2 cores | still picture 54 frames a second, video with title 6, slow zoom 3.3, turning zoom 2.3; at most 521 MB. A 30 s reel of moving video takes several minutes |
+| Drawing 1080x1920 on 2 cores | still picture 54 frames a second, video with title 6, slow zoom 3.3, turning zoom 2.3; at most 521 MB. With the editor's engine 0.2 to 0.7 s a frame, 3D more, at most 1.1 GB: about 9 minutes for a 30 s reel, later only its changed scenes |
 | Checks | 1.4 s for a 17 s video |
 | Backup | one copy at a time, 20 MB/s, 20 GB per brand and night; as much space as the media without proxies |
 | Scheduler | tasks in the existing scheduler, no new service |
@@ -179,7 +194,7 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 
 | Switch on | Setting | First |
 |---|---|---|
-| Drawing | `STUDIO_COMPOSITOR_ENABLED` | Compared with the editor; font files with their licences |
+| Drawing | `STUDIO_COMPOSITOR_ENABLED` | The image `studio-engine` (`deploy/compose.studio-engine.yaml`), then one real export looked at by a person |
 | Publishing | `STUDIO_PUBLIC_BASE_URL`, app ids and secrets, `STUDIO_PUBLISHING_ENABLED` | `GET /publishing/setup` names nothing missing; Meta can download media through Cloudflare (60 requests a minute per address) |
 | Insights | `STUDIO_INSIGHTS_ENABLED` | Connected accounts |
 | Creative jobs | `STUDIO_CREATIVE_ENABLED` and two budgets | A separate Claude login: a job can reach the internet and read it |

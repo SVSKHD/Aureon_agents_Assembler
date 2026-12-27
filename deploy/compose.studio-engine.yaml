@@ -1,0 +1,14 @@
+# Lets the Studio worker draw every scene with the editor's own compositor. Optional:
+#   COMPOSE_FILE=compose.yaml:deploy/compose.studio-engine.yaml
+#   STUDIO_COMPOSITOR_ENABLED=true
+#   STUDIO_ENGINE_DIR=/opt/studio-engine        (in .env: the API has to know it too)
+#   STUDIO_ENGINE_SANDBOX=false
+# The image is the worker's own with a headless Chromium (about 0.4 GB more) and the built page.
+# Chromium's inner sandbox cannot start in a container without capabilities; the container is the
+# boundary, and the page has no network (docs/58-studio-phase2.md).
+services:
+  studio-worker:
+    build:
+      context: .
+      target: studio-engine
+    image: aureon-studio-engine:${IMAGE_TAG:-dev}

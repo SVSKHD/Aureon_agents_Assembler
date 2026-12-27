@@ -23,8 +23,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import StudioAsset, StudioRevision
-from app.studio import media, projects, renders
-from app.studio.compositor import LINE
+from app.studio import compose, media, projects, renders
 from app.studio.errors import StudioError
 from app.studio.rendering import FILE_TIMEOUT_S, work_dir
 from app.studio.run import JobRun, Outcome
@@ -232,9 +231,12 @@ def _outside(t: dict[str, Any], c: dict[str, Any]) -> bool:
     letters are taken as 0.55 of their size wide."""
     pose = {"x": 50.0, "y": 50.0, "scale": 1.0, **(c.get("transform") or {})}
     size = float((c.get("style") or {}).get("size") or 0) * pose["scale"]
-    lines = str(c.get("text") or "").strip().split("\n")
-    wide = max(len(x) for x in lines) * 0.55 * size / 2 if c["track"] != "logo" else 0.0
-    high = len(lines) * LINE * size * t["width"] / t["height"] / 2 if c["track"] != "logo" else 0.0
+    wide = high = 0.0
+    if c["track"] != "logo":  # the editor breaks lines at 86 % of the width, 1.18 sizes apart
+        lengths = [len(x) * 0.55 * size for x in str(c.get("text") or "").strip().split("\n")]
+        lines = sum(max(1, math.ceil(x / 86)) for x in lengths)
+        wide = min(max(lengths), 86) / 2
+        high = lines * 1.18 * size * t["width"] / t["height"] / 2
     ends = {"x": [pose["x"]], "y": [pose["y"]]}
     for axis in ends:
         moves = [k for k in c.get("keyframes") or [] if k["prop"] == axis]
@@ -254,6 +256,7 @@ def timeline_checks(
     if t is None:
         why = "Part of the flattened picture: a person has to look."
         return [_check(n, "unknown", why) for n in ("length", "captions", "safe_area", "logo")]
+    t = compose.expand(t)
     fps = float(t["fps"])
     total = sum(s["duration"] for s in t["scenes"])
     placed = _placed(t)

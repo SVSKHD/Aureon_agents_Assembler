@@ -79,6 +79,135 @@
     ],
     "type": "object"
    },
+   "Delete": {
+    "additionalProperties": false,
+    "properties": {
+     "clipId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "op": {
+      "const": "delete",
+      "type": "string"
+     }
+    },
+    "required": [
+     "op",
+     "clipId"
+    ],
+    "type": "object"
+   },
+   "Insert": {
+    "additionalProperties": false,
+    "properties": {
+     "clip": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "op": {
+      "const": "insert",
+      "type": "string"
+     }
+    },
+    "required": [
+     "op",
+     "clip"
+    ],
+    "type": "object"
+   },
+   "InsertFrames": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "type": "integer"
+     },
+     "frames": {
+      "maximum": 1000000.0,
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "op": {
+      "const": "insertFrames",
+      "type": "string"
+     },
+     "spec": {
+      "$ref": "#/components/schemas/InsertSpec"
+     }
+    },
+    "required": [
+     "op",
+     "at",
+     "frames",
+     "spec"
+    ],
+    "type": "object"
+   },
+   "InsertSpec": {
+    "additionalProperties": false,
+    "properties": {
+     "assetId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mode": {
+      "enum": [
+       "gap",
+       "footage",
+       "image",
+       "freeze",
+       "scene"
+      ],
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sourceFps": {
+      "anyOf": [
+       {
+        "maximum": 240.0,
+        "minimum": 1.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sourceIn": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "type": "object"
+   },
    "MoveScene": {
     "additionalProperties": false,
     "properties": {
@@ -121,6 +250,32 @@
     ],
     "type": "object"
    },
+   "RemoveRange": {
+    "additionalProperties": false,
+    "description": "The frames [from, to) of the whole video; what follows moves up.",
+    "properties": {
+     "from": {
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "type": "integer"
+     },
+     "op": {
+      "const": "removeRange",
+      "type": "string"
+     },
+     "to": {
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "op",
+     "from",
+     "to"
+    ],
+    "type": "object"
+   },
    "RemoveScene": {
     "additionalProperties": false,
     "description": "Removes the scene and its clips.",
@@ -157,6 +312,128 @@
      "op",
      "id"
     ],
+    "type": "object"
+   },
+   "Reorder": {
+    "additionalProperties": false,
+    "properties": {
+     "op": {
+      "const": "reorder",
+      "type": "string"
+     },
+     "sceneId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "to": {
+      "maximum": 500.0,
+      "minimum": 0.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "op",
+     "sceneId",
+     "to"
+    ],
+    "type": "object"
+   },
+   "Replace": {
+    "additionalProperties": false,
+    "properties": {
+     "assetId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "clipId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "op": {
+      "const": "replace",
+      "type": "string"
+     }
+    },
+    "required": [
+     "op",
+     "clipId",
+     "assetId"
+    ],
+    "type": "object"
+   },
+   "Scope": {
+    "additionalProperties": false,
+    "description": "What the patches may touch; every field narrows it. Empty = the whole project.",
+    "properties": {
+     "assetId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "clipId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "range": {
+      "anyOf": [
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "maximum": 1000000.0,
+          "minimum": 0.0,
+          "type": "integer"
+         },
+         {
+          "maximum": 1000000.0,
+          "minimum": 0.0,
+          "type": "integer"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sceneId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "trackId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
     "type": "object"
    },
    "SetClip": {
@@ -212,7 +489,7 @@
    },
    "SetTimeline": {
     "additionalProperties": false,
-    "description": "Change document fields such as fps, width, height or aspect.",
+    "description": "Change document fields such as fps, size, caption, hashtags, cover or compositions.",
     "properties": {
      "changes": {
       "additionalProperties": true,
@@ -253,6 +530,31 @@
      "op",
      "id",
      "changes"
+    ],
+    "type": "object"
+   },
+   "Split": {
+    "additionalProperties": false,
+    "description": "At a frame of the whole video.",
+    "properties": {
+     "clipId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "frame": {
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "type": "integer"
+     },
+     "op": {
+      "const": "split",
+      "type": "string"
+     }
+    },
+    "required": [
+     "op",
+     "clipId",
+     "frame"
     ],
     "type": "object"
    },
@@ -2979,10 +3281,40 @@
     ],
     "type": "object"
    },
+   "StudioOutlineComposition": {
+    "properties": {
+     "clips": {
+      "type": "integer"
+     },
+     "duration": {
+      "type": "integer"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "duration",
+     "clips"
+    ],
+    "type": "object"
+   },
    "StudioOutlineOut": {
     "properties": {
      "clips_without_scene": {
       "type": "integer"
+     },
+     "compositions": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioOutlineComposition"
+      },
+      "type": "array"
      },
      "fps": {
       "type": "number"
@@ -3039,6 +3371,17 @@
      },
      "id": {
       "type": "string"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "name": {
       "type": "string"
@@ -3099,13 +3442,6 @@
    },
    "StudioPartOut": {
     "properties": {
-     "assumed": {
-      "default": [],
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
      "drawable": {
       "anyOf": [
        {
@@ -3160,6 +3496,179 @@
      "frames",
      "scene_id",
      "ready"
+    ],
+    "type": "object"
+   },
+   "StudioPatchOut": {
+    "properties": {
+     "changed_parts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "created": {
+      "type": "boolean"
+     },
+     "new_clips": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "new_scenes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "revision": {
+      "$ref": "#/components/schemas/StudioRevisionSummary"
+     }
+    },
+    "required": [
+     "revision",
+     "created",
+     "changed_parts",
+     "new_scenes",
+     "new_clips"
+    ],
+    "type": "object"
+   },
+   "StudioPatchPreviewOut": {
+    "description": "What the patches would change. Nothing was saved.",
+    "properties": {
+     "changed_parts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "frames": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kept_parts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "ok": {
+      "type": "boolean"
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problem_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "ok",
+     "problem",
+     "problem_code",
+     "changed_parts",
+     "kept_parts",
+     "frames"
+    ],
+    "type": "object"
+   },
+   "StudioPatchesIn": {
+    "additionalProperties": false,
+    "description": "The editor's own operations: split, trim, insert or remove frames, and the rest. They keep\ntime together where `edits` only sets fields.",
+    "properties": {
+     "base_revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 300,
+      "type": "string"
+     },
+     "patches": {
+      "items": {
+       "discriminator": {
+        "mapping": {
+         "delete": "#/components/schemas/Delete",
+         "insert": "#/components/schemas/Insert",
+         "insertFrames": "#/components/schemas/InsertFrames",
+         "removeRange": "#/components/schemas/RemoveRange",
+         "reorder": "#/components/schemas/Reorder",
+         "replace": "#/components/schemas/Replace",
+         "split": "#/components/schemas/Split",
+         "transform": "#/components/schemas/Transform",
+         "trim": "#/components/schemas/Trim",
+         "update": "#/components/schemas/Update"
+        },
+        "propertyName": "op"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Insert"
+        },
+        {
+         "$ref": "#/components/schemas/Update"
+        },
+        {
+         "$ref": "#/components/schemas/Delete"
+        },
+        {
+         "$ref": "#/components/schemas/Replace"
+        },
+        {
+         "$ref": "#/components/schemas/Split"
+        },
+        {
+         "$ref": "#/components/schemas/Trim"
+        },
+        {
+         "$ref": "#/components/schemas/Reorder"
+        },
+        {
+         "$ref": "#/components/schemas/Transform"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveRange"
+        },
+        {
+         "$ref": "#/components/schemas/InsertFrames"
+        }
+       ]
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+     },
+     "scope": {
+      "$ref": "#/components/schemas/Scope",
+      "default": {}
+     }
+    },
+    "required": [
+     "base_revision",
+     "patches"
     ],
     "type": "object"
    },
@@ -3724,6 +4233,76 @@
      "week",
      "engagement",
      "measures"
+    ],
+    "type": "object"
+   },
+   "StudioProjectNewIn": {
+    "additionalProperties": false,
+    "description": "Either a title and a format, or the whole timeline of a project made in the browser.",
+    "properties": {
+     "aspect": {
+      "default": "9:16",
+      "enum": [
+       "9:16",
+       "4:5",
+       "1:1",
+       "16:9"
+      ],
+      "type": "string"
+     },
+     "brief": {
+      "default": "",
+      "maxLength": 10000,
+      "type": "string"
+     },
+     "fps": {
+      "default": 30,
+      "maximum": 120.0,
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "timeline": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "StudioProjectNewOut": {
+    "properties": {
+     "created": {
+      "type": "boolean"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "revision": {
+      "$ref": "#/components/schemas/StudioRevisionSummary"
+     }
+    },
+    "required": [
+     "project_id",
+     "revision",
+     "created"
     ],
     "type": "object"
    },
@@ -6016,6 +6595,108 @@
      "voice"
     ],
     "type": "object"
+   },
+   "Transform": {
+    "additionalProperties": false,
+    "properties": {
+     "clipId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "op": {
+      "const": "transform",
+      "type": "string"
+     },
+     "value": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "maxProperties": 9,
+      "minProperties": 1,
+      "type": "object"
+     }
+    },
+    "required": [
+     "op",
+     "clipId",
+     "value"
+    ],
+    "type": "object"
+   },
+   "Trim": {
+    "additionalProperties": false,
+    "properties": {
+     "clipId": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "delta": {
+      "maximum": 1000000.0,
+      "minimum": -1000000.0,
+      "type": "integer"
+     },
+     "edge": {
+      "enum": [
+       "start",
+       "end"
+      ],
+      "type": "string"
+     },
+     "op": {
+      "const": "trim",
+      "type": "string"
+     }
+    },
+    "required": [
+     "op",
+     "clipId",
+     "edge",
+     "delta"
+    ],
+    "type": "object"
+   },
+   "Update": {
+    "additionalProperties": false,
+    "description": "Of one clip, or of one scene: name, background, transition, duration.",
+    "properties": {
+     "clipId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "op": {
+      "const": "update",
+      "type": "string"
+     },
+     "sceneId": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "value": {
+      "additionalProperties": true,
+      "maxProperties": 100,
+      "minProperties": 1,
+      "type": "object"
+     }
+    },
+    "required": [
+     "op",
+     "value"
+    ],
+    "type": "object"
    }
   },
   "securitySchemes": {
@@ -8115,6 +8796,77 @@
      "studio"
     ],
     "x-permission": "view"
+   },
+   "post": {
+    "description": "Start a native project. Its files are uploaded to it afterwards.",
+    "operationId": "create_project_api_v1_studio_brands__brand__projects_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioProjectNewIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProjectNewOut"
+        }
+       }
+      },
+      "description": "Created before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProjectNewOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Create Project",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}": {
@@ -9369,6 +10121,150 @@
      "studio"
     ],
     "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/patches": {
+   "post": {
+    "description": "Apply the editor's patches, all or none, within their scope. Uses no AI; ends the active\napproval.",
+    "operationId": "patch_timeline_api_v1_studio_brands__brand__projects__project_id__patches_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioPatchesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioPatchOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Patch Timeline",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/patches/preview": {
+   "post": {
+    "description": "Try patches without saving anything: the problem, or what would be made again.",
+    "operationId": "preview_patches_api_v1_studio_brands__brand__projects__project_id__patches_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioPatchesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioPatchPreviewOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Preview Patches",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/proxies": {

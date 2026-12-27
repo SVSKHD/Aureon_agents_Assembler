@@ -20,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.studio import StudioAsset, StudioRevision
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import compositor, drawable, jobs, media, projects, renders
-from app.studio.documents import hash_obj
+from app.studio import compose, compositor, engine, jobs, media, projects, renders
+from app.studio.browser import Stopped
+from app.studio.documents import asset_refs, hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import Hashed
 from app.studio.media import frame_rate
@@ -125,20 +126,20 @@ async def run_render(run: JobRun) -> Outcome:
     total = plan.frames
     pictures = [p for p in plan.parts if p.kind == "picture"]
     made = drawn = 0
-    own, mixed = run.studio.STUDIO_COMPOSITOR_ENABLED, None
+    by, mixed = await asyncio.to_thread(renders.maker, run.files, run.studio), None
     async with work_dir(run) as work:
         pieces: list[Path] = []
         finished = 0
         for i, part in enumerate(pictures):
             run.check()
-            piece = await asyncio.to_thread(renders.ready, run.files, brand, part.key, own)
+            piece = await asyncio.to_thread(renders.ready, run.files, brand, part.key, by)
             if piece is None:
                 out = work / f"piece-{i}.mp4"
                 share = _share(run, finished, part.frames, total)
                 key = part.key
                 if source is None:
-                    await _draw(run, rev, assets, part, out, work, share)
-                    key = renders.own_key(key)
+                    await _draw(run, rev, assets, part, by, out, work, share)
+                    key = by.key(key)
                     drawn += 1
                 else:
                     await tools.run(
@@ -163,9 +164,9 @@ async def run_render(run: JobRun) -> Outcome:
                 sound = run.files.path(source.path)
                 cut = media.cut_sound(plan.segments, plan.fps)
         elif mix := [p for p in plan.parts if p.kind == "sound"]:
-            sound = await asyncio.to_thread(renders.ready, run.files, brand, mix[0].key, own)
+            sound = await asyncio.to_thread(renders.ready, run.files, brand, mix[0].key, by)
             if sound is None:
-                sound, mixed = await _mix(run, rev, assets, plan, mix[0], work)
+                sound, mixed = await _mix(run, rev, assets, plan, mix[0], by, work)
         listing = work / "pieces.txt"
         listing.write_text(media.list_file(pieces))
         out = work / "export.mp4"
@@ -182,7 +183,7 @@ async def run_render(run: JobRun) -> Outcome:
         meta = {
             "renderer": renders.CUT_RENDERER if source is not None else renders.JOIN_RENDERER,
             "revision": rev.number, "parts": len(pictures), "partsMade": made,
-            **({"compositor": drawable.VERSION, "partsDrawn": drawn} if drawn or mixed else {}),
+            **({"compositor": by.version, "partsDrawn": drawn} if drawn or mixed else {}),
             **({"sound": mixed} if mixed else {}),
         }  # fmt: skip
         outcome = await store(
@@ -190,64 +191,77 @@ async def run_render(run: JobRun) -> Outcome:
             facts=facts, meta=meta, visual_hash=plan.visual_hash,
         )  # fmt: skip
     await asyncio.to_thread(
-        run.files.trim_cache, {k for p in plan.parts for k in (p.key, renders.own_key(p.key))}
+        run.files.trim_cache, {k for p in plan.parts for k in (p.key, by.key(p.key))}
     )
     return outcome
 
 
 async def _drawing(
-    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, work: Path,
-) -> compositor.Studio:  # fmt: skip
-    """Everything the compositor needs for this part, checked."""
+    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, by: renders.Maker,
+    work: Path,
+) -> tuple[compositor.Studio, dict[str, Any], Fraction]:  # fmt: skip
+    """Everything that is needed to make this part, checked."""
     problems: tuple[str, ...] = ("compositor_off",)
-    if run.studio.STUDIO_COMPOSITOR_ENABLED:
-        problems = (await asyncio.to_thread(renders.drawing, run.files, rev, assets, part)).problems
+    if by.on:
+        problems = await asyncio.to_thread(renders.drawing, rev, assets, part, by)
     if problems:
         why = ", ".join(problems[:5])
         raise StudioError(409, "parts_missing", f"Part {part.id} must be delivered: {why}.")
     assert rev.timeline is not None
-    used = {str(c["assetId"]) for c in rev.timeline["clips"] if c.get("assetId")}
+    t = compose.expand(rev.timeline)
+    used = {r for c in t["clips"] for r in asset_refs(c)}
     sources = {}
     for aid in sorted(used & assets.keys()):
-        a = assets[aid]
-        if a.available and (a.meta or {}).get("media"):
+        if (a := assets[aid]).available:
             await asyncio.to_thread(run.files.verify, a)
-            sources[aid] = compositor.Source(run.files.path(a.path), a.meta["media"])
-    return compositor.Studio(
-        ffmpeg=run.settings.MUSIC_FFMPEG_PATH, sources=sources, fonts=run.files.root / "fonts",
-        work=work, stop=run.stop.is_set, threads=run.tools.threads,
+            facts = (a.meta or {}).get("media") or {}
+            sources[aid] = compositor.Source(run.files.path(a.path), facts)
+    fps = frame_rate(t["fps"])
+    assert fps is not None  # validated with the timeline
+    st = compositor.Studio(
+        ffmpeg=run.settings.MUSIC_FFMPEG_PATH, sources=sources, work=work, stop=run.stop.is_set,
+        threads=run.tools.threads,
     )  # fmt: skip
+    return st, t, fps
 
 
 async def _draw(
-    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, out: Path,
-    work: Path, share: Any,
+    run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, by: renders.Maker,
+    out: Path, work: Path, share: Any,
 ) -> None:  # fmt: skip
-    st = await _drawing(run, rev, assets, part, work)
-    t = rev.timeline
-    assert t is not None
+    st, t, fps = await _drawing(run, rev, assets, part, by, work)
     i = next(n for n, s in enumerate(t["scenes"]) if s["id"] == part.scene_id)
-    fps = frame_rate(t["fps"])
-    assert fps is not None  # validated with the timeline
+
+    def draw() -> None:
+        def on_frame(n: int) -> None:
+            share(n / part.frames)
+
+        if by.engine is not None:
+            engine.draw(by.engine, st, t, i, out, fps, on_frame)
+        else:
+            compositor.draw(st, t, i, out, fps, on_frame)
+
     try:
-        await asyncio.to_thread(
-            compositor.draw, st, t, i, out, fps, lambda n: share(n / part.frames)
-        )
-    except compositor.Stopped:
+        await asyncio.to_thread(draw)
+    except Stopped:
         raise Cancelled from None
 
 
 async def _mix(
     run: JobRun, rev: StudioRevision, assets: dict[str, StudioAsset], plan: Plan, part: Part,
-    work: Path,
+    by: renders.Maker, work: Path,
 ) -> tuple[Path, dict[str, Any]]:  # fmt: skip
-    st = await _drawing(run, rev, assets, part, work)
-    assert rev.timeline is not None
+    st, t, fps = await _drawing(run, rev, assets, part, by, work)
     facts = {k: (a.meta or {}).get("media") or {} for k, a in assets.items()}
-    heard = renders.heard(rev.timeline, facts)
+
+    def mix() -> dict[str, Any]:
+        if by.engine is not None:
+            return engine.mix(by.engine, st, t, fps, work / "mix.wav")
+        return compositor.mix(st, t, renders.heard(t, facts), work / "mix.wav")
+
     try:
-        report = await asyncio.to_thread(compositor.mix, st, rev.timeline, heard, work / "mix.wav")
-    except compositor.Stopped:
+        report = await asyncio.to_thread(mix)
+    except Stopped:
         raise Cancelled from None
     out = work / "mix.mp4"
     await run.tools.run(
@@ -256,7 +270,7 @@ async def _mix(
         ),
         cwd=work, timeout_s=PIECE_TIMEOUT_S, stop=run.stop,
     )  # fmt: skip
-    key = renders.own_key(part.key)
+    key = by.key(part.key)
     return await asyncio.to_thread(run.files.cache, out, run.job.brand_id, key), report
 
 

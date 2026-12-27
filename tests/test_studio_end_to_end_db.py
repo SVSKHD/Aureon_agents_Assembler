@@ -112,11 +112,11 @@ async def test_from_the_brief_to_the_archive(
         assert edit["changed_parts"] == ["scene:hook", "scene:explanation"]
         await claude("apply_edits", "revision_conflict", project_id=pid, base_revision=1, edits=ops)
         export = {"project_id": pid, "revision": 2, "idempotency_key": "render-0001"}
-        # Without the project's font nothing is drawn: another font would look different.
+        # Text needs the editor's engine; without it nothing is drawn, instead of something else.
         await claude("export_video", "parts_missing", **export)
         plan = await claude("get_render_plan", project_id=pid, number=2)
-        assert plan["parts"][0]["unsupported"] == ["font:Geist-700"]
-        monkeypatch.setattr(renders, "text_problem", lambda fonts, clip: None)
+        assert "text" in plan["parts"][0]["unsupported"]
+        monkeypatch.setattr(renders, "drawing", lambda rev, assets, part, by: ())
         await claude("export_video", **export)
         await drain(w)
         plan = await claude("get_render_plan", project_id=pid, number=2)

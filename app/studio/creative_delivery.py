@@ -1,5 +1,7 @@
 """Editable delivery contract for *new* creative project jobs.
 
+editable-v2 (new jobs) is the editor's timeline schema 5, with the story of every scene, hashtags,
+cover and compositions. editable-v1 (schema 4) stays for jobs that were asked for before it.
 The v4 shape is exported from Studio frontend Phase 1.12's projectSchema.
 The existing manual/legacy import rules remain unchanged.
 This validates structure and media facts, not visual parity with the finished video.
@@ -7,6 +9,8 @@ This validates structure and media facts, not visual parity with the finished vi
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Mapping
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
@@ -14,11 +18,14 @@ from typing import Any
 
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
-from app.studio.documents import Manifest, parse_json, validate_timeline
+from app.studio import compose
+from app.studio.documents import SCHEMA_5_FILE, Manifest, layers, parse_json, validate_timeline
 from app.studio.errors import StudioError
 
-PROFILE = "editable-v1"
+V1, PROFILE = "editable-v1", "editable-v2"
+PROFILES = (V1, PROFILE)
 SCHEMA_FILE = Path(__file__).with_name("creative-project-v4.schema.json")
+SCHEMA_FILES = {V1: SCHEMA_FILE, PROFILE: SCHEMA_5_FILE}
 VISUAL = frozenset({"video", "image", "text", "shape", "animation", "overlay", "model3d"})
 
 
@@ -66,6 +73,31 @@ def example_timeline(brand: str, project: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def example_of(profile: str, brand: str, project: str) -> dict[str, Any]:
+    """The example of one profile. Phase 2 adds the story, hashtags, cover and a composition."""
+    out = example_timeline(brand, project)
+    if profile == V1:
+        return out
+    out |= {"schema": 5, "hashtags": "#Example", "coverAssetId": "cover"}
+    for scene, role in zip(out["scenes"], ("Hook", "Explanation"), strict=True):
+        scene["meta"] = {
+            "role": role, "script": "Replace with the words spoken in this scene",
+            "sources": [{"claim": "Replace or leave out", "url": "https://example.com"}],
+            "visualAssetId": f"{scene['id']}-asset",
+        }  # fmt: skip
+    # A label used in both scenes is kept once; each use is a clip that names it.
+    label = copy.deepcopy(out["clips"][1])
+    label |= {"id": "words", "sceneId": None, "name": "Words", "text": "Replace with a label"}
+    label["transform"] |= {"y": 85}
+    out["compositions"] = [{"id": "label", "name": "Label", "duration": 450, "clips": [label]}]
+    for scene in out["scenes"]:
+        use = copy.deepcopy(out["clips"][1])
+        del use["text"], use["style"]
+        use |= {"id": f"{scene['id']}-label", "sceneId": scene["id"], "name": "Label"}
+        out["clips"].append({**use, "comp": "label"})
+    return out
+
+
 def _misfit(timeline: dict[str, Any]) -> str | None:
     """Where the timeline differs from the editor's format, if it does."""
     err = next(_schema().iter_errors(timeline), None)
@@ -88,8 +120,12 @@ def _refuse(message: str) -> StudioError:
     return StudioError(422, "creative_delivery_invalid", message)
 
 
-def _shown(clip: dict[str, Any]) -> bool:
-    """False when a layer can never be seen: no size or no opacity, and nothing animates it."""
+def _shown(clip: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
+    """False when a layer can never be seen: it, or a layer it is attached to, has no size or no
+    opacity, and nothing animates that."""
+    up = by_id.get(clip.get("parentId") or "")
+    if up is not None and not _shown(up, by_id):
+        return False
     t = clip["transform"]
     moving = {k["prop"] for k in clip["keyframes"]}
     return (t["opacity"] > 0 or "opacity" in moving) and (
@@ -98,7 +134,17 @@ def _shown(clip: dict[str, Any]) -> bool:
     )
 
 
-def validate_delivery(manifest: Manifest, timeline: dict[str, Any] | None, caption: str) -> None:
+def _check_story(timeline: dict[str, Any], roles: Mapping[str, str]) -> None:
+    if roles.get(timeline.get("coverAssetId", "")) != "cover":
+        raise _refuse("coverAssetId must name the delivered cover.")
+    for s in timeline["scenes"]:
+        if not (s.get("meta") or {}).get("role"):
+            raise _refuse(f"Scene {s['id']} does not say which role it has in the story.")
+
+
+def validate_delivery(
+    manifest: Manifest, timeline: dict[str, Any] | None, caption: str, profile: str = PROFILE
+) -> None:
     """Require a real source timeline plus finished deliverables for the editable profile."""
     roles = {a.id: a.role for a in manifest.assets}
     if (
@@ -109,28 +155,35 @@ def validate_delivery(manifest: Manifest, timeline: dict[str, Any] | None, capti
     ):
         raise _refuse("Deliver a native timeline, original video, cover and non-empty caption.")
     validate_timeline(timeline, manifest.brand_id, manifest.project_id, set(roles))
-    if (where := _misfit(timeline)) is not None:
-        raise _refuse(f"The timeline does not match the Studio v4 editor at '{where}'.")
+    if profile == V1:
+        if (where := _misfit(timeline)) is not None:
+            raise _refuse(f"The timeline does not match the Studio v4 editor at '{where}'.")
+    elif timeline["schema"] != 5:
+        raise _refuse("Deliver timeline schema 5.")
+    else:
+        _check_story(timeline, roles)
     if timeline["kind"] != "video":
         raise _refuse("A creative reel must have a video timeline.")
     scenes = {s["id"]: s for s in timeline["scenes"]}
     tracks = {t["id"]: t for t in timeline["tracks"]}
     frames = sum(s["duration"] for s in scenes.values())
     covered: set[str] = set()
-    for clip in timeline["clips"]:
+    if any(roles.get(c.get("assetId") or "") == "original_video" for c in layers(timeline)):
+        raise _refuse("Use separate source assets, not the finished video as a timeline layer.")
+    clips = compose.expand(timeline)["clips"]
+    by_id = {c["id"]: c for c in clips}
+    for clip in clips:
         scene = clip["sceneId"]
         duration = frames if scene is None else scenes[scene]["duration"]
         if clip["start"] + clip["duration"] > duration:
             raise _refuse(f"Clip {clip['id']} extends past its scene or the project.")
         asset = clip.get("assetId")
-        if roles.get(asset) == "original_video":
-            raise _refuse("Use separate source assets, not the finished video as a timeline layer.")
         if (
             scene is not None
             and clip["track"] in VISUAL
             and not clip["hidden"]
             and not tracks[clip["trackId"]]["hidden"]
-            and _shown(clip)
+            and _shown(clip, by_id)
             and (
                 roles.get(asset) in ("scene", "image", "model")
                 or (clip.get("text") or "").strip()
@@ -176,7 +229,7 @@ def validate_source_facts(
 ) -> None:
     """Reject unreadable media, disguised final exports and out-of-range source clips."""
     by_id = {a["id"]: a for a in assets}
-    for clip in timeline["clips"]:
+    for clip in compose.expand(timeline)["clips"]:
         asset_id = clip.get("assetId")
         if not asset_id:
             continue

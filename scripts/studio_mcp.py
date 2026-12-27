@@ -3,6 +3,7 @@
 
     python scripts/studio_mcp.py login --url http://127.0.0.1:8000     # asks for e-mail, password
     python scripts/studio_mcp.py serve [--allow edit spend schedule]   # started by the client
+    python scripts/studio_mcp.py serve --editor ...                    # and the editor's tools
     python scripts/studio_mcp.py logout
 
 It is a client of the Studio API and nothing more: it signs in like a browser, as one person, and
@@ -31,6 +32,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+import studio_mcp_editor as editor
 
 CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "openapi-studio.json"
 API = "/api/v1/studio"
@@ -40,6 +42,7 @@ MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 META = "io.modelcontextprotocol/"
 MAX_ANSWER = 100_000
+TOO_LONG = "The answer is too long; ask for less (limit, scene_id, track_id)."
 TIMEOUT = httpx.Timeout(300, connect=10)  # an answer of the AI can take minutes
 LEVELS = ("edit", "spend", "schedule")
 INSTRUCTIONS = (
@@ -80,6 +83,10 @@ TOOLS: dict[str, Tool] = {
         "view", "get", f"{P}/revisions/{{number}}/render-plan",
         "What an export would make again, what is ready and what is missing.",
     ),
+    "preview_patches": _t(
+        "view", "post", f"{P}/patches/preview",
+        "Try patches without saving: the problem, or the parts an export would make again.",
+    ),
     "get_checks": _t(
         "view", "get", f"{P}/revisions/{{number}}/qa",
         "Technical checks of the finished video, and what a person still has to look at.",
@@ -109,6 +116,15 @@ TOOLS: dict[str, Tool] = {
     ),
     "get_backup": _t("view", "get", f"{B}/backup", "Whether the media has a tested copy."),
     # --- edit: free of cost, reversible (every change is a new revision)
+    "create_project": _t(
+        "edit", "post", f"{B}/projects",
+        "A new project: empty with a title and format, or a whole timeline. No AI.",
+    ),
+    "apply_patches": _t(
+        "edit", "post", f"{P}/patches",
+        "The editor's operations: split, trim, insert or remove frames, replace a file and so on. "
+        "All or none, within `scope`. Makes a new revision and uses no AI; ends an approval.",
+    ),
     "import_folder": _t(
         "edit", "post", f"{B}/imports", "Import a project folder that is on the server already."
     ),
@@ -303,6 +319,10 @@ def load(path: Path) -> dict[str, Any]:
 # --- MCP ----------------------------------------------------------------------------------------
 
 
+class Failed(Exception):
+    """A call that did not work, in words for the model."""
+
+
 class RpcError(Exception):
     def __init__(self, code: int, message: str, data: Any = None) -> None:
         super().__init__(message)
@@ -313,7 +333,7 @@ class Server:
     def __init__(
         self, session: dict[str, Any], allow: Collection[str] = (), *,
         contract: dict[str, Any] | None = None,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None, with_editor: bool = False,
     ) -> None:  # fmt: skip
         if unknown := set(allow) - set(LEVELS):
             raise SetupError(f"Unknown permission: {', '.join(sorted(unknown))}.")
@@ -321,6 +341,11 @@ class Server:
         doc = contract or json.loads(CONTRACT.read_text())
         self.tools = {n: t for n, t in TOOLS.items() if t.level == "view" or t.level in allow}
         self.specs = {n: spec_of(t, doc) for n, t in self.tools.items()}
+        names = editor.contracts() if with_editor else {}
+        self.editor = {
+            n: names[n] for n, (level, _) in editor.TOOLS.items()
+            if names and (level == "view" or level in allow)
+        }  # fmt: skip
 
     async def handle(self, message: Any) -> dict[str, Any] | None:
         """The answer to one message; None for a notification."""
@@ -361,10 +386,25 @@ class Server:
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": [self._describe(n) for n in self.tools], **cache, **extra}
+            return {"tools": self._list(), **cache, **extra}
         if method == "tools/call":
             return {**await self._call(params), **extra}
         raise RpcError(-32601, f"Unknown method: {method[:80]}")
+
+    def _list(self) -> list[dict[str, Any]]:
+        return [self._describe(n) for n in self.tools] + [
+            {
+                "name": n,
+                "description": f"{t['summary']}. {editor.NOTES.get(n, '')}".strip(),
+                "inputSchema": t["input"],
+                "annotations": {
+                    "readOnlyHint": editor.TOOLS[n][0] == "view",
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                },
+            }
+            for n, t in self.editor.items()
+        ]
 
     def _describe(self, name: str) -> dict[str, Any]:
         t = self.tools[name]
@@ -381,8 +421,19 @@ class Server:
 
     async def _call(self, params: dict[str, Any]) -> dict[str, Any]:
         name, args = params.get("name"), params.get("arguments") or {}
+        if name in self.editor:
+            if bad := editor.problem(self.editor[name]["input"], args):
+                return _said(bad, bad=True)
+            try:
+                text = await editor.run(name, self._editor_call, args)
+            except (Failed, editor.Refused) as exc:
+                return _said(str(exc), bad=True)
+            return _said(text) if len(text) <= MAX_ANSWER else _said(TOO_LONG, bad=True)
         if name not in self.tools:
-            hint = f"; start it with --allow {TOOLS[name].level}" if name in TOOLS else ""
+            if name in editor.NOT_OFFERED:
+                raise RpcError(-32602, f"Not offered. {editor.NOT_OFFERED[name]}")
+            level = TOOLS[name].level if name in TOOLS else editor.TOOLS.get(str(name), ("",))[0]
+            hint = f"; start it with --allow {level}" if level in LEVELS else ""
             raise RpcError(-32602, f"This tool is not available{hint}.")
         if not isinstance(args, dict):
             raise RpcError(-32602, "arguments must be an object.")
@@ -392,42 +443,56 @@ class Server:
             return _said(f"Unknown argument: {wrong[0]}", bad=True)
         if missing := [k for k in spec.schema["required"] if k not in args]:
             return _said(f"Missing argument: {missing[0]}", bad=True)
-        path = tool.path
-        for part in re.findall(r"{(\w+)}", tool.path):
-            value = str(args[part])
-            if value in ("", ".", ".."):
-                return _said(f"Invalid {part}.", bad=True)
-            path = path.replace(f"{{{part}}}", quote(value, safe=""))
         query = {
             k: json.dumps(args[k]) if isinstance(args[k], bool) else args[k]
             for k in spec.query
             if args.get(k) is not None
         }
-        body = {k: args[k] for k in spec.body if k in args}
+        body = {k: args[k] for k in spec.body if k in args} if spec.body else None
+        try:
+            text = await self._send(
+                tool.method, tool.path, args, query, body, changes=tool.level != "view"
+            )
+        except Failed as exc:
+            return _said(str(exc), bad=True)
+        return _said(text) if len(text) <= MAX_ANSWER else _said(TOO_LONG, bad=True)
+
+    async def _editor_call(
+        self, method: str, path: str, args: dict[str, Any], *,
+        query: dict[str, Any] | None = None, body: dict[str, Any] | None = None,
+    ) -> Any:  # fmt: skip
+        changes = method != "get" and not path.endswith("/preview")
+        return json.loads(await self._send(method, path, args, query or {}, body, changes=changes))
+
+    async def _send(
+        self, method: str, path: str, args: dict[str, Any], query: dict[str, Any],
+        body: dict[str, Any] | None, *, changes: bool,
+    ) -> str:  # fmt: skip
+        """One request to the API as this person: the text of the answer, or Failed."""
+        for part in re.findall(r"{(\w+)}", path):
+            value = str(args[part])
+            if value in ("", ".", ".."):
+                raise Failed(f"Invalid {part}.")
+            path = path.replace(f"{{{part}}}", quote(value, safe=""))
         try:
             async with _client(self.session["url"], self.transport) as http:
                 r = await http.request(
-                    tool.method.upper(), API + path, params=query,
-                    json=body if spec.body else None,
+                    method.upper(), API + path, params=query, json=body,
                     headers={"Cookie": self.session["cookie"],
                              "X-CSRF-Token": self.session["csrf"]},
                 )  # fmt: skip
         except httpx.ConnectError:
-            return _said("Studio cannot be reached; nothing was done.", bad=True)
+            raise Failed("Studio cannot be reached; nothing was done.") from None
         except httpx.HTTPError:
-            unsure = "" if tool.level == "view" else (
+            unsure = "" if not changes else (
                 " The request may have been carried out: look first, and repeat it only with the "
                 "same idempotency_key.")  # fmt: skip
-            return _said(f"No answer from Studio.{unsure}", bad=True)
+            raise Failed(f"No answer from Studio.{unsure}") from None
         if r.status_code == 401:
-            return _said("The login ended; the person has to run `studio_mcp.py login`.", bad=True)
+            raise Failed("The login ended; the person has to run `studio_mcp.py login`.")
         if not r.is_success:
-            return _said(_problem(r), bad=True)
-        text = r.text or "Done."
-        if len(text) > MAX_ANSWER:
-            return _said("The answer is too long; ask for less (limit, scene_id, track_id).",
-                         bad=True)  # fmt: skip
-        return _said(text)
+            raise Failed(_problem(r))
+        return r.text or "Done."
 
 
 def _problem(r: httpx.Response) -> str:
@@ -473,6 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--url", required=True)
     p = commands.add_parser("serve", help="answer an MCP client on standard input and output")
     p.add_argument("--allow", nargs="*", choices=LEVELS, default=[])
+    p.add_argument("--editor", action="store_true", help="also the editor's own tool names")
     commands.add_parser("logout", help="end the session")
     args = parser.parse_args(argv)
     path = session_file()
@@ -495,7 +561,8 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(text)
                 sys.stdout.flush()
 
-            asyncio.run(serve(Server(load(path), args.allow), sys.stdin.readline, write))
+            server = Server(load(path), args.allow, with_editor=args.editor)
+            asyncio.run(serve(server, sys.stdin.readline, write))
     except (SetupError, httpx.HTTPError) as exc:
         print(f"studio-mcp: {exc}", file=sys.stderr)
         return 1

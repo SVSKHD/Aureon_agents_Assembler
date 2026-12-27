@@ -20,7 +20,7 @@ Changes = Annotated[dict[str, Any], Field(min_length=1, max_length=100)]
 
 
 class SetTimeline(Strict):
-    """Change document fields such as fps, width, height or aspect."""
+    """Change document fields such as fps, size, caption, hashtags, cover or compositions."""
 
     op: Literal["timeline.set"]
     changes: Changes
@@ -180,7 +180,7 @@ def outline(timeline: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": s["id"], "name": str(s.get("name", ""))[:200], "start": start,
                 "duration": s["duration"], "transition": s.get("transition"),
-                "clips": n.get(s["id"], 0),
+                "clips": n.get(s["id"], 0), "meta": s.get("meta"),
             }
         )  # fmt: skip
         start += s["duration"]
@@ -188,6 +188,10 @@ def outline(timeline: dict[str, Any]) -> dict[str, Any]:
         "schema": timeline["schema"], "fps": timeline["fps"], "width": timeline["width"],
         "height": timeline["height"], "frames": start, "scenes": scenes,
         "tracks": timeline["tracks"], "clips_without_scene": n.get(None, 0),
+        "compositions": [
+            {"id": c["id"], "name": c["name"], "duration": c["duration"], "clips": len(c["clips"])}
+            for c in timeline.get("compositions") or []
+        ],
     }  # fmt: skip
 
 

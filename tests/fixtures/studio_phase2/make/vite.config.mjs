@@ -1,0 +1,1 @@
+export default { root: import.meta.dirname, base: './', publicDir: '../studio-phase2-build/public', build: { outDir: 'dist', assetsInlineLimit: 100_000_000, modulePreload: false, chunkSizeWarningLimit: 5000, rolldownOptions: { output: { codeSplitting: false } } } }

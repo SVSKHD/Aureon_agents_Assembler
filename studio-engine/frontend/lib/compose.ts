@@ -1,0 +1,67 @@
+/**
+ * Reusable compositions. An instance is an ordinary layer; its children are inlined under it
+ * before drawing, mixing or hashing, so the renderer needs no second code path.
+ */
+import type { Clip, Composition, Project } from './types'
+import { EditError, makeClip, addTrack } from './ops'
+import { uid } from './ids'
+
+const cache = new WeakMap<Project, Project>()
+/** Composition layers live on a shape track; older projects may not have one. */
+const withShapeTrack = (p: Project) => (p.tracks.some((t) => t.type === 'shape') ? p : addTrack(p, 'shape'))
+export function expand(p: Project): Project {
+  if (!p.compositions?.length || !p.clips.some((c) => c.comp)) return p
+  const hit = cache.get(p)
+  if (hit) return hit
+  const clips: Clip[] = []
+  for (const c of p.clips) {
+    clips.push(c)
+    const comp = c.comp ? p.compositions.find((x) => x.id === c.comp) : undefined
+    if (!comp) continue
+    for (const k of comp.clips) {
+      const duration = Math.min(k.duration, c.duration - k.start)
+      if (duration < 1) continue
+      clips.push({ ...k, id: `${c.id}:${k.id}`, sceneId: c.sceneId, start: c.start + k.start, duration, parentId: k.parentId ? `${c.id}:${k.parentId}` : c.id, hidden: k.hidden || c.hidden, volume: k.volume * c.volume })
+    }
+  }
+  const out = { ...p, clips }
+  cache.set(p, out)
+  return out
+}
+/** Turn the chosen layers of one scene into a composition and leave one instance in their place. */
+export function precompose(p: Project, ids: string[], name: string, existingId?: string): Project {
+  const chosen = p.clips.filter((c) => ids.includes(c.id))
+  if (!chosen.length) throw new EditError('Select at least one layer to make a composition.')
+  const sceneId = chosen[0]!.sceneId
+  if (!sceneId || chosen.some((c) => c.sceneId !== sceneId)) throw new EditError('A composition is made from layers of one scene.')
+  if (chosen.some((c) => c.comp)) throw new EditError('A composition cannot contain another composition.')
+  if (chosen.some((c) => c.locked)) throw new EditError('Unlock the selected layers first.')
+  if (chosen.some((c) => c.parentId && !ids.includes(c.parentId)) || p.clips.some((c) => c.parentId && ids.includes(c.parentId) && !ids.includes(c.id))) throw new EditError('Select parented layers together with their parent.')
+  const start = Math.min(...chosen.map((c) => c.start)), end = Math.max(...chosen.map((c) => c.start + c.duration))
+  const comp: Composition = { id: existingId ?? uid('comp'), name, duration: end - start, clips: chosen.map((c) => ({ ...c, sceneId: null, start: c.start - start })) }
+  const base = withShapeTrack(p), track = base.tracks.find((t) => t.type === 'shape')!
+  const instance = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name, start, duration: end - start, shape: { kind: 'rect', fill: 'transparent', stroke: 'transparent', strokeWidth: 0, w: 1, h: 1 } }), comp: comp.id }
+  return { ...base, compositions: [...(p.compositions ?? []).filter((x) => x.id !== comp.id), comp], clips: [...p.clips.filter((c) => !ids.includes(c.id)), instance] }
+}
+export function insertComposition(p: Project, compId: string, sceneId: string): Project {
+  const comp = p.compositions?.find((x) => x.id === compId), scene = p.scenes.find((s) => s.id === sceneId)
+  if (!comp || !scene) throw new EditError('That composition or scene no longer exists.')
+  const base = withShapeTrack(p), track = base.tracks.find((t) => t.type === 'shape')!
+  const c = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name: comp.name, start: 0, duration: Math.min(comp.duration, scene.duration), shape: { kind: 'rect', fill: 'transparent', stroke: 'transparent', strokeWidth: 0, w: 1, h: 1 } }), comp: comp.id }
+  return { ...base, clips: [...p.clips, c] }
+}
+/** Put an instance's layers back on the timeline, keeping the definition for other instances. */
+export function unpack(p: Project, clipId: string): Project {
+  const c = p.clips.find((x) => x.id === clipId), comp = p.compositions?.find((x) => x.id === c?.comp)
+  if (!c || !comp) throw new EditError('Select a composition layer.')
+  const map = new Map(comp.clips.map((k) => [k.id, uid('clip')]))
+  const t = c.transform
+  const own = comp.clips.flatMap((k) => {
+    const duration = Math.min(k.duration, c.duration - k.start)
+    if (duration < 1) return []
+    // top-level children take on the instance's placement
+    const transform = k.parentId ? k.transform : { ...k.transform, x: t.x + (k.transform.x - 50) * t.scale, y: t.y + (k.transform.y - 50) * t.scale, scale: k.transform.scale * t.scale, opacity: k.transform.opacity * t.opacity, rotation: k.transform.rotation + t.rotation }
+    return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, transform, parentId: k.parentId ? map.get(k.parentId) : undefined }]
+  })
+  return { ...p, clips: [...p.clips.filter((x) => x.id !== clipId), ...own] }
+}

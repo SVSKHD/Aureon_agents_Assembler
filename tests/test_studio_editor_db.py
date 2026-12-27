@@ -292,8 +292,7 @@ async def test_studio_draws_what_it_can_and_asks_for_the_rest(
         await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": ops})
         # Switched off, the plan says what could be drawn, and nothing is.
         part = (await _plan(env, 2))["parts"][0]
-        assert part["drawable"] is False and part["unsupported"] == []
-        assert part["assumed"] == ["layers", "layout", "shape"]
+        assert part["drawable"] is False and part["unsupported"] == ["compositor_off"]
         await _refused(env, "POST", f"{P}/renders", "parts_missing", **_render(2))
         set_studio_settings(on)
         assert [p["drawable"] for p in (await _plan(env, 2))["parts"]] == [True, True]

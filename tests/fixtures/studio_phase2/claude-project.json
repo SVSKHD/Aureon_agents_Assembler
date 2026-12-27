@@ -1,0 +1,99 @@
+{
+  "format": "spasta.claude-project",
+  "version": 1,
+  "sample": true,
+  "brandId": "motiondozze",
+  "title": "Sample reel: brace first",
+  "language": "en",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "final": "final.mp4",
+  "cover": "cover.jpg",
+  "caption": "Brace first, then squat.",
+  "hashtags": [
+    "MotionDozze",
+    "squat"
+  ],
+  "scenes": [
+    {
+      "id": "s1",
+      "role": "Hook",
+      "title": "Why your squat stalls",
+      "durationSec": 3,
+      "script": "Your squat is not stuck. Your brace is.",
+      "clip": "clips/s1.mp4",
+      "narration": "audio/s1.wav",
+      "text": [
+        {
+          "text": "Why your squat stalls",
+          "y": 36,
+          "size": 7.5
+        }
+      ],
+      "transition": "cut",
+      "sources": []
+    },
+    {
+      "id": "s2",
+      "role": "Demonstration",
+      "title": "Brace, then descend",
+      "durationSec": 3,
+      "script": "Breathe into your belly and brace before you move.",
+      "clip": "clips/s2.mp4",
+      "narration": "audio/s2.wav",
+      "text": [
+        {
+          "text": "Brace, then descend",
+          "y": 36,
+          "size": 7.5
+        }
+      ],
+      "transition": "fade",
+      "sources": [
+        {
+          "claim": "Sample claim for testing",
+          "url": "https://example.com/source"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "role": "CTA",
+      "title": "Save this for leg day",
+      "durationSec": 3,
+      "script": "Save this and try it on leg day.",
+      "clip": "clips/s3.mp4",
+      "narration": "audio/s3.wav",
+      "text": [
+        {
+          "text": "Save this for leg day",
+          "y": 36,
+          "size": 7.5
+        }
+      ],
+      "transition": "fade",
+      "sources": []
+    }
+  ],
+  "captions": [
+    {
+      "from": 0.1,
+      "to": 2.9,
+      "text": "Your squat is not stuck. Your brace is."
+    },
+    {
+      "from": 3.1,
+      "to": 5.9,
+      "text": "Breathe into your belly and brace before you move."
+    },
+    {
+      "from": 6.1,
+      "to": 8.9,
+      "text": "Save this and try it on leg day."
+    }
+  ],
+  "sources": [
+    "source/scene.py"
+  ]
+}

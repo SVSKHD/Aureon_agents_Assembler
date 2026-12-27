@@ -24,11 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.agents.registry import AgentRegistry, AgentSpec, Heartbeat
 from app.core.config import Settings
 from app.core.logging import configure_logging, get_logger
+from app.core.procsec import make_non_dumpable
 from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import StudioJob
 from app.services import app_settings
 from app.services.health import check_data_root
-from app.studio import backup, importer, jobs, library, qa, rendering, retention
+from app.studio import backup, importer, jobs, library, qa, rendering, renders, retention
+from app.studio import engine as draw
 from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -224,11 +226,16 @@ class StudioWorker:
 async def main() -> int:
     settings = await app_settings.worker_settings()
     configure_logging(settings.LOG_LEVEL)
+    # FFmpeg and Chromium read files from outside as our children: they cannot read our memory.
+    if not make_non_dumpable():
+        log.warning("studio_worker_dumpable")
     check_data_root(settings)  # refuse to run without the HDD
     engine = build_engine(settings)
     maker = build_sessionmaker(engine)
     worker = StudioWorker(settings, studio_settings(), maker)
     worker.files.require_mount()
+    if (by := await asyncio.to_thread(renders.maker, worker.files, worker.studio)).engine:
+        await asyncio.to_thread(draw.announce, worker.files.root, by.engine)
     removed = await asyncio.to_thread(worker.files.clean_temp)
     if removed:
         log.info("studio_temp_cleaned", removed=removed)

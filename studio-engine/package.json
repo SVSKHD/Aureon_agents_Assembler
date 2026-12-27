@@ -1,0 +1,14 @@
+{
+  "name": "studio-engine",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build" },
+  "dependencies": {
+    "@fontsource-variable/geist": "6.0.0",
+    "@fontsource-variable/geist-mono": "6.0.0",
+    "@fontsource-variable/noto-sans-telugu": "6.0.0",
+    "idb-keyval": "6.3.0",
+    "three": "0.188.0",
+    "vite": "8.4.6"
+  }
+}

@@ -62,7 +62,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.fitness" = ["data/*.json", "data/*.md"]
-"app.studio" = ["project.schema.json", "creative-project-v4.schema.json"]
+"app.studio" = ["project.schema.json", "creative-project-v4.schema.json", "creative-project-v5.schema.json", "effects-registry.json"]
 
 [tool.ruff]
 line-length = 100

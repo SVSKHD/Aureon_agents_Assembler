@@ -37,6 +37,17 @@ jobs:
           cache: false
       # ffmpeg/ffprobe: the Studio media tests (tests/test_studio_media.py)
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # The editor's compositor for tests/test_studio_engine.py, and a headless shell as in the
+      # image `studio-engine`: the runner's full Chrome smooths text differently.
+      - name: Build the Studio engine page
+        working-directory: studio-engine
+        run: npm ci --no-audit --no-fund --ignore-scripts && npm run build
+      - name: Headless shell for the Studio engine
+        run: |
+          npx --yes playwright-core@1.66.1 install --with-deps chromium-headless-shell
+          shell=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1)
+          test -x "$shell"
+          echo "STUDIO_TEST_BROWSER=$shell" >> "$GITHUB_ENV"
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .

@@ -5,8 +5,9 @@
   grid of the source. Moving one cut makes only the pieces at that cut again.
 - A native timeline: one picture part per scene and one sound part, each with a key over all it
   depends on. A compositor (the ASTRA editor, or a creative job) delivers the parts whose key is
-  new; Studio checks, keeps and joins them. Parts that use only what app/studio/drawable.py lists
-  can be made by Studio's own compositor when it is switched on; a delivered part goes first.
+  new; Studio checks, keeps and joins them. Switched on, Studio makes them itself: with the
+  editor's own compositor where its engine is installed (engine.py), otherwise those that use only
+  what drawable.py lists. A delivered part goes first.
   An unknown dependency always counts as changed, never as unchanged.
 """
 
@@ -24,15 +25,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import StudioAsset, StudioJob, StudioRevision
-from app.studio import drawable, jobs, projects
-from app.studio.compositor import text_problem
+from app.studio import compose, drawable, engine, jobs, projects
 from app.studio.documents import asset_refs, hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
 from app.studio.media import frame_rate
+from app.studio.settings import StudioSettings
 
 CUT_RENDERER = "cut-1"  # change it when the commands in media.py change the result
-JOIN_RENDERER = "join-1"
+JOIN_RENDERER = "join-2"
 PIECE_SECONDS = 10
 MAX_SEGMENTS = 200
 MAX_OPEN_RENDERS = 5
@@ -46,8 +47,11 @@ SILENT_TRACKS = frozenset(
 LABELS = frozenset({"name", "locked", "groupId"})
 SOUND_FIELDS = frozenset({"volume", "audioFx"})
 LOOK_FIELDS = frozenset(
-    {"transform", "style", "effects", "crop", "mask", "adjust", "blend", "fit", "text", "words"}
-)
+    {
+        "transform", "style", "effects", "effect", "crop", "mask", "adjust", "blend", "fit", "text",
+        "words", "depth", "motionPath", "playback", "parentId",
+    }
+)  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,148 +160,186 @@ def _has_sound(clip: dict[str, Any], media: dict[str, dict[str, Any]]) -> bool:
 
 
 def heard(timeline: dict[str, Any], media: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """The clips that make sound."""
-    return [c for c in timeline["clips"] if _has_sound(c, media)]
+    """The clips that make sound, by the editor's rules. `timeline`: compositions expanded."""
+    tracks = {t["id"]: t for t in timeline["tracks"]}
+    solo = any(t.get("solo") for t in tracks.values())
+
+    def on(c: dict[str, Any]) -> bool:
+        t = tracks[c["trackId"]]
+        silent = t.get("muted") or c.get("hidden") or (solo and not t.get("solo"))
+        # The level without keyframes decides, as in the editor: 0 stays silent.
+        return not silent and float(c.get("volume", 1)) * float(t.get("volume", 1)) > 0
+
+    return [
+        c for c in timeline["clips"]
+        if c.get("assetId") and c.get("extend") != "freeze" and on(c) and _has_sound(c, media)
+    ]  # fmt: skip
+
+
+def _still(clip: dict[str, Any], media: dict[str, dict[str, Any]]) -> bool:
+    """True when every frame of a layer is the same picture. Moving such a layer, a logo over the
+    whole video for example, draws no scene again."""
+    moving = ("keyframes", "fadeIn", "fadeOut", "effects", "words", "motionPath", "particles",
+              "scene3d")  # fmt: skip
+    ref = clip.get("assetId")
+    return not any(clip.get(k) for k in moving) and (
+        ref is None or (media.get(ref) or {}).get("kind") == "image"
+    )
 
 
 def native_parts(
     timeline: dict[str, Any], hashes: dict[str, str], media: dict[str, dict[str, Any]]
 ) -> tuple[Part, ...]:
     """`hashes`: asset id -> sha256. `media`: asset id -> its probed facts."""
+    timeline = compose.shown(timeline)
     scenes, clips = timeline["scenes"], timeline["clips"]
     by_id = {c["id"]: c for c in clips}
-    tracks = timeline["tracks"]
-    solo = sorted(t["id"] for t in tracks if t.get("solo"))
-    top = {
-        k: v
-        for k, v in timeline.items()
-        if k not in projects.NOT_VISUAL and k not in ("scenes", "tracks", "clips")
-    }
-    looks = {
-        "top": top,
-        "solo": solo,
-        "tracks": [
-            _without(t, LABELS, frozenset({"volume", "muted", "solo"}))
-            for t in tracks
-            if t["type"] not in AUDIO_TRACKS
-        ],
-    }
-
-    def with_assets(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        refs = sorted({r for c in rows for r in asset_refs(c)})
-        return {"clips": rows, "assets": {r: hashes.get(r) for r in refs}}
-
+    # Tracks only decide what is hidden and what lies on top; the order of the rows says both.
+    order = {t["id"]: n for n, t in enumerate(timeline["tracks"])}
+    hidden = {t["id"] for t in timeline["tracks"] if t.get("hidden")}
+    top = {k: v for k, v in timeline.items() if k not in ("scenes", "tracks", "clips")}
+    rows = [
+        c for c in clips
+        if c["track"] not in AUDIO_TRACKS and not c.get("hidden") and c["trackId"] not in hidden
+    ]  # fmt: skip
+    place = {k: n for n, k in enumerate(drawable.VISUAL)}
+    rows.sort(key=lambda c: (place.get(c["track"], 99), order[c["trackId"]]))
     drawn: dict[str | None, list[dict[str, Any]]] = {}
-    for c in clips:
-        if c["track"] not in AUDIO_TRACKS:
-            drawn.setdefault(c.get("sceneId"), []).append(c)
+    for c in rows:
+        drawn.setdefault(c.get("sceneId"), []).append(c)
 
-    def family(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """The clips and every layer they are attached to, wherever that is."""
+    def layers(rows: list[dict[str, Any]], start: int, length: int) -> dict[str, Any]:
+        """The clips, every layer they are attached to, wherever that is, and their files."""
         out = {c["id"]: c for c in rows}
         for c in rows:
             up = c.get("parentId")
             while up and up not in out:
                 out[up] = by_id[up]
                 up = by_id[up].get("parentId")
-        return [_without(c, LABELS, SOUND_FIELDS) for c in out.values()]
+        refs = sorted({r for c in out.values() for r in asset_refs(c)})
+        shown = []
+        for c in out.values():
+            c = _without(c, LABELS, SOUND_FIELDS)
+            if c.get("sceneId") is None:  # over several scenes: only its place in this one counts
+                c["start"] -= start
+                if _still(c, media):  # and of a layer that never changes, only where it is seen
+                    until = min(length, c["start"] + c["duration"])
+                    c["start"] = max(0, c["start"])
+                    c["duration"] = max(0, until - c["start"])
+            shown.append(c)
+        return {"clips": shown, "assets": {r: hashes.get(r) for r in refs}}
 
-    everywhere = drawn.get(None, [])
-    own, offset = [], 0
+    parts, start, before = [], 0, None
+    starts: dict[str | None, int] = {None: 0}
     for s in scenes:
-        data: dict[str, Any] = {
-            "scene": _without(s, LABELS),
-            **with_assets(family([*drawn.get(s["id"], []), *everywhere])),
-        }
-        if everywhere:  # clips over several scenes: the scene's place in the video matters
-            data["offset"] = offset
-        own.append(hash_obj(data))
-        offset += s["duration"]
-    parts = []
-    for i, s in enumerate(scenes):
-        # A transition shows two scenes. Which side draws it is the compositor's business.
-        near: dict[str, str] = {}
-        if i > 0 and not (_is_cut(s) and _is_cut(scenes[i - 1])):
-            near["before"] = own[i - 1]
-        if i + 1 < len(scenes) and not (_is_cut(s) and _is_cut(scenes[i + 1])):
-            near["after"] = own[i + 1]
-        key = hash_obj([JOIN_RENDERER, "picture", looks, own[i], near])
-        parts.append(Part(f"scene:{s['id']}", "picture", key, s["duration"], scene_id=s["id"]))
-    audible = heard(timeline, media)
-    if audible:
-        used = {c["trackId"] for c in audible}
+        starts[s["id"]] = start
+        end = start + s["duration"]
+        over = [
+            c
+            for c in drawn.get(None, [])
+            if c["start"] < end and c["start"] + c["duration"] > start
+        ]
+        plain = _without(s, LABELS, frozenset({"transition"}))
+        own = [plain, layers(drawn.get(s["id"], []), start, s["duration"])]
+        # The later scene draws a transition, over the last picture of the one before it.
+        move = None if _is_cut(s) else [s["transition"], before]
         key = hash_obj(
-            [
-                JOIN_RENDERER,
-                "sound",
-                timeline["fps"],
-                [[s["id"], s["duration"], s.get("transition")] for s in scenes],
-                [_without(t, LABELS) for t in tracks if t["id"] in used],
-                solo,
-                with_assets([_without(c, LABELS, LOOK_FIELDS) for c in audible]),
-            ]
+            [JOIN_RENDERER, "picture", top, own, layers(over, start, s["duration"]), move]
         )
-        parts.append(Part("sound", "sound", key, offset))
+        parts.append(Part(f"scene:{s['id']}", "picture", key, s["duration"], scene_id=s["id"]))
+        start, before = end, own
+    if audible := heard(timeline, media):
+        volume = {t["id"]: t.get("volume", 1) for t in timeline["tracks"]}
+        rows = []
+        for c in audible:
+            keys = [k for k in c.get("keyframes") or [] if k["prop"] == "volume"]
+            at = starts[c.get("sceneId")] + c["start"]
+            rows.append(
+                _without(c, LABELS, LOOK_FIELDS, frozenset({"sceneId", "trackId"}))
+                | {"start": at, "keyframes": keys, "level": volume[c["trackId"]]}
+            )
+        refs = sorted({c["assetId"] for c in rows})
+        files = {r: hashes.get(r) for r in refs}
+        key = hash_obj([JOIN_RENDERER, "sound", timeline["fps"], start, rows, files])
+        parts.append(Part("sound", "sound", key, start))
     return tuple(parts)
 
 
 @dataclass(frozen=True, slots=True)
-class Drawing:
-    """Can Studio make this part itself?"""
+class Maker:
+    """What makes native parts here: nothing, the editor's engine, or the simple compositor."""
 
-    problems: tuple[str, ...]  # empty = yes
-    assumed: tuple[str, ...]
+    on: bool = False
+    engine: engine.Engine | None = None
+
+    @property
+    def version(self) -> str:
+        return self.engine.version if self.engine else drawable.VERSION
+
+    def key(self, key: str) -> str:
+        """Where a part made here is kept: apart from delivered ones, and made again when what
+        draws it changes."""
+        return hash_obj([self.version, key])
 
 
-def own_key(key: str) -> str:
-    """Where a part made by Studio's compositor is kept: apart from delivered ones, and made
-    again when the compositor changes."""
-    return hash_obj([drawable.VERSION, key])
+def maker(files: StudioFiles, studio: StudioSettings) -> Maker:
+    """Reads files: call it in a thread."""
+    if not studio.STUDIO_COMPOSITOR_ENABLED:
+        return Maker()
+    if not studio.STUDIO_ENGINE_DIR:
+        return Maker(True)
+    found = engine.find(
+        files.root, studio.STUDIO_ENGINE_DIR, studio.STUDIO_ENGINE_BROWSER,
+        sandbox=studio.STUDIO_ENGINE_SANDBOX,
+    )  # fmt: skip
+    # Until the worker with the engine has started once nothing is promised, and the simple
+    # compositor does not step in: one export must not mix the two.
+    return Maker(found is not None, found)
 
 
 def drawing(
-    files: StudioFiles, rev: StudioRevision, assets: dict[str, StudioAsset], part: Part
-) -> Drawing:
-    t = rev.timeline
-    assert t is not None  # only native plans have such parts
+    rev: StudioRevision, assets: dict[str, StudioAsset], part: Part, by: Maker
+) -> tuple[str, ...]:
+    """What stands in the way of making this part here. Empty = nothing."""
+    assert rev.timeline is not None  # only native plans have such parts
+    t = compose.expand(rev.timeline)
     media = {k: (a.meta or {}).get("media") or {} for k, a in assets.items()}
+    no: list[str] = []
     if part.kind == "sound":
         used = heard(t, media)
-        no, yes = drawable.sound(t, used)
+        if by.engine is None:
+            no += drawable.sound(used)
+        elif sum(media[i].get("seconds") or 0 for i in {c["assetId"] for c in used}) > (
+            engine.MAX_SOUND_S
+        ):
+            no.append("sound_too_long")
     else:
         assert part.scene_id is not None
-        no, yes = drawable.picture(t, part.scene_id)
-        i = next(n for n, s in enumerate(t["scenes"]) if s["id"] == part.scene_id)
-        near = {None, part.scene_id} | ({t["scenes"][i - 1]["id"]} if i else set())
-        used = [c for c in t["clips"] if c.get("sceneId") in near and not c.get("hidden")]
-        used = [c for c in used if c["track"] in drawable.DRAWN]
-        for c in used:
-            if c["track"] in drawable.WORDS and (c.get("text") or "").strip():
-                no += [x for x in (text_problem(files.root / "fonts", c),) if x]
+        used = drawable.shown(t, part.scene_id)
+        no += engine.words(by.engine, used) if by.engine else drawable.picture(t, part.scene_id)
         if t["width"] % 2 or t["height"] % 2 or max(t["width"], t["height"]) > 3840:
             no.append("size")
     for c in used:
-        m, a = media.get(str(c.get("assetId"))), assets.get(str(c.get("assetId")))
-        if not c.get("assetId"):
-            continue
-        if a is None or not a.available:
-            no.append("missing_media")
-        elif part.kind == "sound":
-            no += [] if (m or {}).get("audio") else ["unreadable_media"]
-        elif (m or {}).get("kind") not in ("video", "image"):
-            no.append("unreadable_media")
-        elif (
-            m and m["kind"] == "video" and (not m.get("constantRate") or not m.get("squarePixels"))
-        ):
-            no.append("variable_frame_rate")
-        elif str((m or {}).get("colorTransfer")) in ("smpte2084", "arib-std-b67"):
-            no.append("hdr")
-    return Drawing(tuple(sorted(set(no))), tuple(yes))
+        for ref in asset_refs(c):
+            a, m = assets.get(ref), media.get(ref) or {}
+            if a is None or not a.available:
+                no.append("missing_media")
+            elif part.kind == "sound":
+                no += [] if m.get("audio") else ["unreadable_media"]
+            elif ref != c.get("assetId") or c.get("scene3d"):
+                continue  # models and textures: only the engine draws them, and it reads them
+            elif m.get("kind") not in ("video", "image"):
+                no.append("unreadable_media")
+            elif m["kind"] == "video" and not (m.get("constantRate") and m.get("squarePixels")):
+                no.append("variable_frame_rate")
+            elif str(m.get("colorTransfer")) in ("smpte2084", "arib-std-b67"):
+                no.append("hdr")
+    return tuple(sorted(set(no)))
 
 
-def ready(files: StudioFiles, brand: str, key: str, own: bool) -> Path | None:
+def ready(files: StudioFiles, brand: str, key: str, by: Maker) -> Path | None:
     """The finished file of a part: delivered, or made by Studio itself."""
-    return files.cached(brand, key) or (files.cached(brand, own_key(key)) if own else None)
+    return files.cached(brand, key) or (files.cached(brand, by.key(key)) if by.on else None)
 
 
 # --- the plan of a revision ------------------------------------------------------------------
@@ -337,14 +379,14 @@ def parts_of(
 
 def undrawn(
     files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset], p: Plan,
-    compositor: bool,
+    by: Maker,
 ) -> dict[str, str]:  # fmt: skip
     """{part id: key} of the parts that somebody else has to deliver."""
     return {
         x.id: x.key
         for x in p.parts
-        if ready(files, brand, x.key, compositor) is None
-        and not (compositor and not drawing(files, rev, assets, x).problems)
+        if ready(files, brand, x.key, by) is None
+        and not (by.on and not drawing(rev, assets, x, by))
     }
 
 
@@ -376,7 +418,7 @@ async def submit(
     idempotency_key: str,
     actor: uuid.UUID,
     max_seconds: int,
-    compositor: bool = False,
+    by: Maker | None = None,
 ) -> tuple[StudioAsset | None, StudioJob | None, bool]:
     """(finished video, job, job is new). A finished video means that nothing has to be made."""
     await projects.get_project(db, brand, project_id, active=True)
@@ -392,7 +434,7 @@ async def submit(
     if p.frames / p.fps > max_seconds:
         raise StudioError(422, "render_too_long", f"The limit is {max_seconds} seconds.")
     if p.mode == "native":
-        missing = await asyncio.to_thread(undrawn, files, brand, rev, assets, p, compositor)
+        missing = await asyncio.to_thread(undrawn, files, brand, rev, assets, p, by or Maker())
         if missing:
             names = ", ".join(sorted(missing)[:10]) + (", ..." if len(missing) > 10 else "")
             raise StudioError(
