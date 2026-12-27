@@ -51,7 +51,15 @@ GitHub (merge)                 server (pulls; nothing pushes to it)
 5. Up to 60 s (`DEPLOY_READY_SECONDS`) for `GET /api/health/ready` to pass twice in a row
    (`READY_PASSES`). A pass is HTTP 200 **and** a JSON body with `"status": "ready"` and every
    check `"ok": true`; a 2xx alone (a proxy page, a half-started app) is not a pass (V1.6.1).
-6. On failure: `:rollback` → `:dev`, `git reset --hard <previous SHA>`, `up -d`. Exit 1 when
+6. On failure after `migrate` ran, the database comes first (Phase 5,
+   [PHASE_5_DEPLOYMENT_ROLLBACK](platform/PHASE_5_DEPLOYMENT_ROLLBACK.md)):
+   * unchanged revision: carry on below;
+   * only `keep_data` migrations crossed: they are downgraded with the new image and
+     verified;
+   * otherwise: **exit 4, rollback BLOCKED**. Nothing is downgraded, re-tagged or reset, and
+     the owner decides.
+
+   Then: `:rollback` → `:dev`, `git reset --hard <previous SHA>`, `up -d`. Exit 1 when
    the rollback is healthy again, **exit 2 when the rollback is unhealthy too** (needs a
    human). The last-good marker (`.deployed-backend`) is only written by a promoted release.
    The failed SHA is remembered (`.failed-backend`) and not retried until the next commit;

@@ -15,6 +15,11 @@ compose cannot order on it directly; this waits for it instead.
     python -m app.workers.migrate --check    # read-only: is the database at head? prints a JSON
                                              # report after CHECK_MARKER; exit 0 at head,
                                              # 3 pending, 4 diverged, 1 unreachable
+    python -m app.workers.migrate --rollback-plan 0054   # read-only: may the database go back
+                                                         # to 0054 automatically? JSON after
+                                                         # PLAN_MARKER; exit 0 yes, 5 blocked
+    python -m app.workers.migrate --downgrade-to 0054    # only when the plan allows it
+                                                         # (scripts/deploy.sh, Phase 5)
     python -m app.workers.migrate --rollback-drill aureon_rbk_x --steps 3
         # upgrade head -> downgrade -1 (x3) -> upgrade head on a SCRATCH db, then an app smoke
         # test; prints a JSON report (scripts/ops/rollback-drill.sh, docs/24)
@@ -33,6 +38,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +51,19 @@ from app.core.logging import configure_logging, get_logger
 log = get_logger("migrate")
 REPORT_MARKER = "=== aureon rollback drill report ==="
 CHECK_MARKER = "=== aureon migration check ==="
+PLAN_MARKER = "=== aureon rollback plan ==="
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 VERSION_TABLE = "public.aureon_alembic_version"  # alembic/env.py VERSION_TABLE(_SCHEMA)
 # --check exit codes
 CHECK_AT_HEAD, CHECK_UNREACHABLE, CHECK_PENDING, CHECK_DIVERGED = 0, 1, 3, 4
+# --rollback-plan / --downgrade-to: the plan does not allow an automatic downgrade
+PLAN_BLOCKED = 5
+#: The one rollback class a deploy may undo on its own (Phase 5, handover B-13). A migration
+#: opts in with a module-level `ROLLBACK_SAFETY = "keep_data"` only when its downgrade keeps
+#: every row (moves new data aside instead of dropping it) and a DB test runs that downgrade.
+#: Unmarked (or any other value) means irreversible or uncertain: the deploy stops and the
+#: owner decides. A destructive downgrade is never run automatically.
+KEEP_DATA = "keep_data"
 DB_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
@@ -148,6 +163,85 @@ def classify(applied: list[str] | None, ini: Path = ALEMBIC_INI) -> dict[str, An
     return {**report, "state": "at_head", "reason": None}
 
 
+def rollback_plan(
+    applied: list[str] | None,
+    target: str,
+    ini: Path = ALEMBIC_INI,
+    safety: Callable[[Any], Any] | None = None,
+) -> dict[str, Any]:
+    """May the database go back from `applied` to `target` without a human?
+
+    Read-only. `steps` lists the revisions a downgrade would undo, newest first, each with
+    its declared ROLLBACK_SAFETY. `automatic` is true only when nothing needs undoing, or
+    every step is keep_data. Anything unexpected (several heads, an unknown revision, a
+    target that is not an ancestor) blocks."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(Config(str(ini)))
+    read_safety = safety or (lambda rev: getattr(rev.module, "ROLLBACK_SAFETY", None))
+    plan: dict[str, Any] = {"from": applied or [], "to": target, "steps": []}
+
+    def blocked(reason: str) -> dict[str, Any]:
+        return {**plan, "automatic": False, "reason": reason}
+
+    if not applied or len(applied) != 1:
+        return blocked("the database must record exactly one revision")
+    current = applied[0]
+    if current == target:
+        return {**plan, "automatic": True, "reason": "nothing to undo"}
+    known = {rev.revision for rev in script.walk_revisions()}
+    for rev_id, what in ((current, "the database's revision"), (target, "the target")):
+        if rev_id not in known:
+            return blocked(f"{what} {rev_id} is unknown to this build")
+    ancestors = {r.revision for r in script.iterate_revisions(current, "base")}
+    if target not in ancestors:
+        return blocked(f"{target} is not an ancestor of {current}")
+    steps = list(script.iterate_revisions(current, target))
+    plan["steps"] = [{"revision": r.revision, "safety": read_safety(r)} for r in steps]
+    unsafe = [s["revision"] for s in plan["steps"] if s["safety"] != KEEP_DATA]
+    if unsafe:
+        return blocked("not marked keep_data (irreversible or uncertain): " + ", ".join(unsafe))
+    return {**plan, "automatic": True, "reason": None}
+
+
+def plan_for(url: str, target: str) -> tuple[dict[str, Any], int]:
+    try:
+        report = rollback_plan(asyncio.run(read_applied(url)), target)
+    except Exception as exc:  # type only: messages can carry the DSN
+        return {"automatic": False, "reason": f"unreachable: {type(exc).__name__}"}, PLAN_BLOCKED
+    return report, (0 if report["automatic"] else PLAN_BLOCKED)
+
+
+def print_plan(report: dict[str, Any]) -> None:
+    print(PLAN_MARKER)
+    print(json.dumps(report, sort_keys=True), flush=True)
+
+
+def downgrade_to(url: str, target: str) -> int:
+    """Undo the plan's steps; refuses unless the plan is automatic. Verifies the result."""
+    report, code = plan_for(url, target)
+    print_plan(report)
+    if code != 0:
+        log.error("downgrade_refused", reason=report["reason"])
+        return code
+    if not report["steps"]:
+        return 0
+    rc = alembic(url, "downgrade", target)
+    log.info("downgrade_done", returncode=rc, target=target)
+    if rc != 0:
+        return rc
+    try:
+        now = asyncio.run(read_applied(url))
+    except Exception as exc:
+        log.error("downgrade_verify_failed", error=type(exc).__name__)
+        return 1
+    if now != [target]:
+        log.error("downgrade_not_at_target", applied=now, target=target)
+        return 1
+    return 0
+
+
 def check(url: str) -> int:
     try:
         applied = asyncio.run(read_applied(url))
@@ -175,6 +269,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--check", action="store_true", help="read-only: report whether the database is at head"
     )
+    ap.add_argument("--rollback-plan", metavar="REV",
+                    help="read-only: may the database go back to REV automatically?")  # fmt: skip
+    ap.add_argument("--downgrade-to", metavar="REV",
+                    help="downgrade to REV, only when the rollback plan allows it")  # fmt: skip
     args = ap.parse_args(argv)
     configure_logging(os.environ.get("LOG_LEVEL", "INFO"))
     url = migrations_url()
@@ -183,6 +281,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.check:
         return check(url)
+    if args.rollback_plan:
+        report, code = plan_for(url, args.rollback_plan)
+        print_plan(report)
+        return code
+    if args.downgrade_to:
+        return downgrade_to(url, args.downgrade_to)
     if args.rollback_drill:
         from app.workers.rollback_drill import run_drill
 

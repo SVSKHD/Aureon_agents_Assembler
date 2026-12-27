@@ -95,7 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--status", choices=("succeeded", "failed"), required=True)
     f.add_argument("--error", default=None)
     f.add_argument("--rolled-back", action="store_true")
-    # deploy.sh's exit code: 0 promoted, 1 rolled back healthy, 2 rollback unhealthy.
+    # deploy.sh's exit code: 0 promoted, 1 rolled back healthy, 2 rollback unhealthy,
+    # 3 nothing changed, 4 rollback blocked after a migration (the owner decides).
     f.add_argument("--exit-code", type=int, default=None)
     f.add_argument("--phases-json", dest="phases", type=_phases, default={})
     return p
