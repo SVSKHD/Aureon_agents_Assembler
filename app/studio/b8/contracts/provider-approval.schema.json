@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "confirm_provider_call": {
+      "const": true,
+      "title": "Confirm Provider Call",
+      "type": "boolean"
+    },
+    "max_cost_usd": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Max Cost Usd",
+      "type": "number"
+    },
+    "max_characters": {
+      "anyOf": [
+        {
+          "maximum": 20000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Characters"
+    }
+  },
+  "required": [
+    "confirm_provider_call",
+    "max_cost_usd"
+  ],
+  "title": "ProviderApproval",
+  "type": "object"
+}

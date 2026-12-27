@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "AssetInput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "original_video",
+            "cover",
+            "caption",
+            "scene",
+            "image",
+            "narration",
+            "music",
+            "sound_effect",
+            "model",
+            "source",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "license": {
+          "default": "",
+          "maxLength": 500,
+          "title": "License",
+          "type": "string"
+        },
+        "attribution": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Attribution",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "role"
+      ],
+      "title": "AssetInput",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "brand_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$",
+      "title": "Brand Id",
+      "type": "string"
+    },
+    "project_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/AssetInput"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Assets",
+      "type": "array"
+    },
+    "native_project": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Native Project"
+    },
+    "caption": {
+      "default": "",
+      "maxLength": 10000,
+      "title": "Caption",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "brand_id",
+    "project_id",
+    "title",
+    "assets"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

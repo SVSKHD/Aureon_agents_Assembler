@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "brand_id": "motiondozze",
+  "project_id": "reel-003",
+  "title": "Why your lifts stop progressing",
+  "caption": "Lift smarter. Get stronger.",
+  "native_project": null,
+  "assets": [
+    {"id": "original-video", "path": "output/reel.mp4", "role": "original_video"},
+    {"id": "cover", "path": "output/cover.jpg", "role": "cover"}
+  ]
+}

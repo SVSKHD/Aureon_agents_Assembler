@@ -21,7 +21,7 @@ from app.ai import providers as ai_providers
 from app.ai.gateway import ClaudeGateway
 from app.api import ui
 from app.api.router import api_router
-from app.auth.deps import Current
+from app.auth.deps import Current, require_admin
 from app.core.cf_access import CloudflareAccessMiddleware
 from app.core.config import Settings, get_env_settings
 from app.core.logging import configure_logging, get_logger
@@ -284,6 +284,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(SchemaHeaderMiddleware, state=app.state)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(api_router)
+    # No imports, storage initialization or worker startup for Studio in production.
+    if settings.STUDIO_DEV_PREVIEW_ENABLED and settings.ENV.value in ("dev", "test"):
+        from app.studio.preview import build_preview_router
+
+        preview = build_preview_router(
+            enabled=True,
+            environment=settings.ENV.value,
+            data_root=settings.DATA_ROOT,
+            authorize=require_admin,
+        )
+        if preview is not None:
+            app.include_router(preview)
     if settings.docs_enabled:
 
         @app.get("/api/docs", include_in_schema=False)

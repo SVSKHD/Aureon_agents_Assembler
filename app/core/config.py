@@ -104,6 +104,8 @@ class Settings(BaseSettings):
     DATA_ROOT: Path = Path("/mnt/spasta-data")
     # File that must exist on the HDD; proves the 2 TB disk is mounted, not an empty mountpoint.
     DATA_ROOT_MARKER: str = ".spasta-data-mounted"
+    # Studio B8 reference can be mounted only in dev/test; no external execution.
+    STUDIO_DEV_PREVIEW_ENABLED: bool = False
 
     SECRET_KEY: SecretStr
     # Fernet key(s) for core.app_settings (docs/settings.md). Comma-separated: the FIRST key
