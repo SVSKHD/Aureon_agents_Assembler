@@ -1,4 +1,4 @@
-import asyncio,base64,io,json,tempfile,unittest,wave
+import asyncio,base64,io,json,shutil,tempfile,unittest,wave
 from pathlib import Path
 import httpx
 from PIL import Image
@@ -22,6 +22,8 @@ def silent_wav():
 
 def plain_png(size=(1024,1536)):
     f=io.BytesIO();Image.new("RGB",size,(12,16,22)).save(f,format="PNG");return f.getvalue()
+
+needs_ffprobe=unittest.skipUnless(shutil.which("ffprobe"),"ffprobe required")
 
 class ProviderTests(unittest.TestCase):
     def setUp(self):
@@ -68,6 +70,7 @@ class ProviderTests(unittest.TestCase):
     def test_no_provider_without_approval(self):
         j=self.voice();self.assertEqual(j["status"],"awaiting_approval")
         self.assertFalse(self.worker.run_once());self.assertEqual(self.calls,[])
+    @needs_ffprobe
     def test_voice_and_cache(self):
         j=self.run_voice()
         a=self.client.get(BR+"/generated-assets/"+j["assetId"]);self.assertEqual(a.content,silent_wav())
@@ -79,9 +82,11 @@ class ProviderTests(unittest.TestCase):
         self.voice()
         r=self.client.post(BR+"/providers/voice/requests",json={"text":"Changed","voice_id":"Marcus","language":"en","format":"wav","idempotency_key":"voice-key"})
         self.assertEqual(r.status_code,409)
+    @needs_ffprobe
     def test_cache_setting_change(self):
         j=self.run_voice();j2=self.voice("different-key",pronunciations={"lift":"lifting"},speed=.9)
         self.assertFalse(j2["cacheHit"]);self.assertNotEqual(j2["jobId"],j["jobId"])
+    @needs_ffprobe
     def test_brand_isolation(self):
         j=self.run_voice()
         self.assertEqual(self.client.get(OTHER+"/generated-assets/"+j["assetId"]).status_code,404)
@@ -116,6 +121,7 @@ class ProviderTests(unittest.TestCase):
         self.failure="overbudget";j=self.voice();self.approve(j);self.worker.run_once()
         self.assertEqual(self.status(j)["status"],"needs_review")
         self.assertEqual(self.client.get(BR+"/providers/usage").json()["knownCostUsd"],99)
+    @needs_ffprobe
     def test_unknown_cost_not_reported_as_free(self):
         self.failure="unknownusage";j=self.voice();self.approve(j);self.worker.run_once()
         self.assertEqual(self.status(j)["status"],"done")
@@ -124,6 +130,7 @@ class ProviderTests(unittest.TestCase):
         j=self.voice()
         r=self.client.post(BR+"/providers/jobs/"+j["jobId"]+"/approve",json={"confirm_provider_call":True,"max_cost_usd":0,"max_characters":1})
         self.assertEqual(r.status_code,422);self.assertEqual(self.calls,[])
+    @needs_ffprobe
     def test_disabled_and_cache_available(self):
         self.run_voice()
         disabled=create_app(self.settings,RunnerConfig(),ProviderConfig(voice_version="voice-test-v1",image_model="image-test-v1"))
@@ -132,6 +139,7 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(a["cacheHit"])
         b=c.post(BR+"/providers/voice/requests",json={"text":"New","voice_id":"Marcus","language":"en","format":"wav","idempotency_key":"blocked-key"}).json()
         self.assertEqual(b["status"],"blocked")
+    @needs_ffprobe
     def test_attach_only_active_job(self):
         a=self.run_voice()["assetId"]
         g=self.app.state.gateway

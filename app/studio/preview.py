@@ -58,15 +58,20 @@ def build_preview_router(
     *,
     enabled: bool,
     environment: str,
-    data_root: Path,
+    root: Path | None,
     authorize: Callable[..., Any],
+    production_marker: str = ".spasta-data-mounted",
 ) -> APIRouter | None:
     """Mount a narrow reference surface only in an explicitly enabled dev/test app."""
     if not enabled or environment not in {"dev", "test"}:
         return None
 
-    root = data_root / "studio-preview"
+    if root is None:
+        raise ValueError("Set STUDIO_PREVIEW_ROOT to a dedicated private directory")
     _private_dir(root)
+    # The production HDD carries this marker; the reference never runs on that disk.
+    if any((d / production_marker).exists() for d in (root, *root.parents)):
+        raise ValueError("Studio preview refuses a disk that carries the production marker")
     media = root / "media"
     db_dir = root / "db"
     _private_dir(media)
@@ -112,7 +117,7 @@ def build_preview_router(
     for route in reference.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith(PREFIX + "/"):
             continue
-        keys = {(method, route.path[len(PREFIX) :]) for method in route.methods}
+        keys = {(method, route.path[len(PREFIX) :]) for method in route.methods or ()}
         if keys and keys <= PREVIEW_ROUTES:
             found.update(keys)
             # The generic UI must never generate controls for the imported reference.

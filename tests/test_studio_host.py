@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -13,28 +16,62 @@ from app.auth.security import csrf_token_for
 from app.core.config import Environment, Settings
 from app.main import create_app
 from app.studio.preview import PREFIX, build_preview_router
+from app.studio.settings import StudioSettings, set_studio_settings
 
 
-def test_main_default_and_prod_never_mount_reference(settings: Settings) -> None:
+@pytest.fixture(autouse=True)
+def _reset_studio_settings() -> Iterator[None]:
+    yield
+    set_studio_settings(None)
+
+
+@pytest.fixture
+def preview_root(tmp_path: Path) -> Path:
+    root = tmp_path / "studio-preview"
+    for d in (root, root / "media", root / "db"):
+        d.mkdir(mode=0o700)
+    return root
+
+
+def test_main_default_and_prod_never_mount_reference(
+    settings: Settings, preview_root: Path
+) -> None:
     # No lifespan starts here. The actual app factory still runs UI/OpenAPI checks.
-    for cfg in (
-        settings.model_copy(update={"STUDIO_DEV_PREVIEW_ENABLED": False}),
-        settings.model_copy(update={"ENV": Environment.PROD, "STUDIO_DEV_PREVIEW_ENABLED": True}),
-    ):
-        app = create_app(cfg)
+    on = StudioSettings(STUDIO_DEV_PREVIEW_ENABLED=True, STUDIO_PREVIEW_ROOT=preview_root)
+    off = StudioSettings(STUDIO_DEV_PREVIEW_ENABLED=False, STUDIO_PREVIEW_ROOT=preview_root)
+    for env, studio in ((settings.ENV, off), (Environment.PROD, on)):
+        set_studio_settings(studio)
+        app = create_app(settings.model_copy(update={"ENV": env}))
         paths = app.openapi()["paths"]
         assert PREFIX + "/integration-status" in paths
         assert PREFIX + "/brands" not in paths
-        assert not (cfg.DATA_ROOT / "studio-preview").exists()
+        assert not list((preview_root / "db").iterdir())
 
 
-def test_real_admin_and_csrf_dependency(settings: Settings) -> None:
-    root = settings.DATA_ROOT / "studio-preview"
-    root.mkdir(mode=0o700)
-    (root / "media").mkdir(mode=0o700)
-    (root / "db").mkdir(mode=0o700)
+def test_main_mounts_the_preview_only_with_a_dedicated_root(
+    settings: Settings, preview_root: Path
+) -> None:
+    set_studio_settings(
+        StudioSettings(STUDIO_DEV_PREVIEW_ENABLED=True, STUDIO_PREVIEW_ROOT=preview_root)
+    )
+    assert PREFIX + "/brands" in create_app(settings).openapi()["paths"]
+    set_studio_settings(StudioSettings(STUDIO_DEV_PREVIEW_ENABLED=True, STUDIO_PREVIEW_ROOT=None))
+    with pytest.raises(ValueError, match="STUDIO_PREVIEW_ROOT"):
+        create_app(settings)
+
+
+def test_preview_refuses_a_disk_with_the_production_marker(preview_root: Path) -> None:
+    (preview_root.parent / ".spasta-data-mounted").touch()
+    with pytest.raises(ValueError, match="production marker"):
+        build_preview_router(
+            enabled=True, environment="test", root=preview_root, authorize=require_admin
+        )
+    assert not list((preview_root / "db").iterdir())  # refused before SQLite was created
+
+
+def test_real_admin_and_csrf_dependency(settings: Settings, preview_root: Path) -> None:
     router = build_preview_router(
-        enabled=True, environment="test", data_root=settings.DATA_ROOT, authorize=require_admin
+        enabled=True, environment="test", root=preview_root, authorize=require_admin
     )
     assert router is not None
     app = FastAPI()

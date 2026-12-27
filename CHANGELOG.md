@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: Spasta Studio reference backend (preview only)
+
+- `app/studio/b8` holds the B8 reference; it mounts only with ENV=dev/test,
+  `STUDIO_DEV_PREVIEW_ENABLED=true` and a dedicated `STUDIO_PREVIEW_ROOT`, never on a disk that
+  carries the production marker ([docs](docs/studio-backend-integration.md)).
+- Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the
+  integrity closure of the released plugin `document.spreadsheet.text@1.0.0`.
+- CI installs ffmpeg/ffprobe and fails if they are missing. The market-data tests no longer
+  depend on the day of the week.
+
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 
 - New module [docs/50](docs/50-places.md), `/api/v1/places` and `/api/v1/trips`: saved places

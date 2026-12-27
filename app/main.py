@@ -46,6 +46,7 @@ from app.services import app_settings, app_settings_runtime, incidents, live_hub
 from app.services.claude_review import ReviewRunner
 from app.services.health import HealthService
 from app.services.mt5_ingest import DbIngestStore
+from app.studio.settings import studio_settings
 
 log = get_logger(__name__)
 
@@ -285,13 +286,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestIdMiddleware)
     app.include_router(api_router)
     # No imports, storage initialization or worker startup for Studio in production.
-    if settings.STUDIO_DEV_PREVIEW_ENABLED and settings.ENV.value in ("dev", "test"):
+    studio = studio_settings()
+    if studio.STUDIO_DEV_PREVIEW_ENABLED and settings.ENV.value in ("dev", "test"):
         from app.studio.preview import build_preview_router
 
         preview = build_preview_router(
             enabled=True,
             environment=settings.ENV.value,
-            data_root=settings.DATA_ROOT,
+            root=studio.STUDIO_PREVIEW_ROOT,
+            production_marker=settings.DATA_ROOT_MARKER,
             authorize=require_admin,
         )
         if preview is not None:

@@ -40,7 +40,7 @@ class StudioPreviewTests(unittest.TestCase):
         for enabled, env in ((False, "dev"), (True, "prod"), (True, "unknown")):
             assert (
                 build_preview_router(
-                    enabled=enabled, environment=env, data_root=nonexistent, authorize=host_admin
+                    enabled=enabled, environment=env, root=nonexistent, authorize=host_admin
                 )
                 is None
             )
@@ -51,15 +51,13 @@ class StudioPreviewTests(unittest.TestCase):
             build_preview_router(
                 enabled=True,
                 environment="dev",
-                data_root=self.root / "missing",
+                root=self.root / "missing",
                 authorize=host_admin,
             )
         link = self.root / "alias"
         link.symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(ValueError):
-            build_preview_router(
-                enabled=True, environment="test", data_root=link, authorize=host_admin
-            )
+            build_preview_router(enabled=True, environment="test", root=link, authorize=host_admin)
 
     def test_allowlist_admin_guard_and_import(self) -> None:
         # Even caller-controlled environment toggles cannot enable reference workers.
@@ -73,7 +71,10 @@ class StudioPreviewTests(unittest.TestCase):
         }
         with patch.dict("os.environ", flags):
             router = build_preview_router(
-                enabled=True, environment="test", data_root=self.root, authorize=host_admin
+                enabled=True,
+                environment="test",
+                root=self.root / "studio-preview",
+                authorize=host_admin,
             )
         assert router is not None
         app = FastAPI()

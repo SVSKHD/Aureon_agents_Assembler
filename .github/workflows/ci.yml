@@ -15,6 +15,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # tests/test_studio_media_tools.py: fail instead of skipping the Studio media tests.
+      STUDIO_REQUIRE_MEDIA_TOOLS: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +35,8 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
+      # ffmpeg/ffprobe: Studio imports, renders and provider audio (tests/studio_b8)
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .

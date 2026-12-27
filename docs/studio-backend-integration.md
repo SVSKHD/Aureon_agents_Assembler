@@ -29,16 +29,16 @@ requested Studio brands.
 
 ## Private local preview only
 
-Install the optional `studio-preview` extra in a dev/test checkout. Select a local
-test DATA_ROOT, create dedicated subdirectories with mode 0700 owned by the API
-process, and set `STUDIO_DEV_PREVIEW_ENABLED=true` with ENV=dev/test. Do not use live
-storage or the CRM's media. Example:
+Install the optional `studio-preview` extra in a dev/test checkout. Create a dedicated
+directory with mode 0700 owned by the API process, point `STUDIO_PREVIEW_ROOT` at it and
+set `STUDIO_DEV_PREVIEW_ENABLED=true` with ENV=dev/test (`app/studio/settings.py`). There is
+no default root, and a disk that carries the production marker (`DATA_ROOT_MARKER`) is
+refused. Do not use live storage or the CRM's media. Example:
 
 ```sh
 pip install -e '.[dev,studio-preview]'
-# DATA_ROOT must already be an isolated, absolute local test directory.
-mkdir -m 700 "$DATA_ROOT/studio-preview"
-mkdir -m 700 "$DATA_ROOT/studio-preview/media" "$DATA_ROOT/studio-preview/db"
+export STUDIO_PREVIEW_ROOT="$HOME/studio-preview"  # absolute, isolated, not the data disk
+mkdir -m 700 "$STUDIO_PREVIEW_ROOT" "$STUDIO_PREVIEW_ROOT/media" "$STUDIO_PREVIEW_ROOT/db"
 ```
 
 Use Aureon's own authenticated test session and CSRF token for writes. The reference
