@@ -54,7 +54,13 @@ jobs:
           path: openapi.json
           retention-days: 30
 
-  db-test:
+  db-tests:
+    # Three parts with a database each: in one job the suite reached its 60 minutes. Every test
+    # file is in exactly one part. The required check is `db-test` below.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     # Phase 3: the database suite gates every PR too (it was nightly only). Postgres 17 as
     # in production (private-ai-postgres-1 runs postgres:17). The 17 client for the restore
     # drill comes from the PostgreSQL apt repository (PGDG) for Ubuntu 24.04.
@@ -103,4 +109,23 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
-      - run: pytest -q -m db
+      - name: Database tests, part ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          find tests -name 'test_*.py' | LC_ALL=C sort | awk -v p="$PART" 'NR % 3 == p' > part.txt
+          test -s part.txt
+          xargs -x -n 1000 pytest -q -m db < part.txt
+
+  db-test:
+    # The required check of `main`: green only when every part is. `always()`, because GitHub
+    # counts a skipped required check as passed.
+    needs: db-tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.db-tests.result }}
+        run: test "$RESULT" = success
