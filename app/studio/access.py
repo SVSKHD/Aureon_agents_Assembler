@@ -81,6 +81,8 @@ def brand_access(capability: str) -> Callable[..., Coroutine[Any, Any, BrandCont
             current=current,
         )
 
+    # Named after its permission, so that a route's dependencies say what it needs.
+    studio_brand.__name__ = f"studio_brand_{capability}"
     return studio_brand
 
 

@@ -1,5 +1,7 @@
 # 54. Spasta Studio
 
+For the frontend: docs/55-studio-frontend.md and `docs/openapi-studio.json`.
+
 The backend for MotionDozze, SVSKHD and SevenHills Tirupati: projects, revisions, approvals and
 background work. `/api/v1/studio`, code in `app/studio`, tables in schema `studio`.
 
@@ -278,7 +280,10 @@ least recently used go first. Paths are opened from directory handles without fo
 links are refused. Whole files are read at import, approval and sending only. Playing and seeking
 compare size, mtime and inode with the registered file.
 
-A restore from backup gives files new inodes, and Studio then refuses them as changed. Run
+**The nightly backup holds Studio's tables, not its media.** Videos exist once, on the HDD; adding
+`spasta-studio` to `BACKUP_DATA_DIRS` would put all of it into every backup.
+
+A file restored from a copy has a new inode, and Studio then refuses it as changed. Run
 `POST /brands/{brand}/media/recheck` for each brand: files that look different are hashed and
 accepted when their content is the registered one. The job lists what is missing or changed.
 

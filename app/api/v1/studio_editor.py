@@ -201,7 +201,11 @@ def _ready(files: StudioFiles, brand: str, plan: renders.Plan) -> set[str]:
 
 
 @router.post(
-    PROJECT + "/renders", response_model=StudioRenderOut, status_code=202, openapi_extra=HIDDEN
+    PROJECT + "/renders",
+    response_model=StudioRenderOut,
+    status_code=202,
+    responses={200: {"model": StudioRenderOut, "description": "The video exists already"}},
+    openapi_extra=HIDDEN,
 )
 async def start_render(
     project_id: ProjectId,
