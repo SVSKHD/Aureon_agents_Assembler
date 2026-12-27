@@ -203,6 +203,7 @@ def test_the_narrowed_tables_stay_narrow(replayed: Cluster) -> None:
         ("builder.ai_reservations", "DELETE"): "f",
         ("orch.workflow_ai_policies", "DELETE"): "f",  # Phase 5 (0057): no silent re-enable
         ("orch.workflow_ai_policies", "UPDATE"): "t",
+        ("ai.blob_objects", "DELETE"): "f",  # Phase 5 (0058): tombstones only
     }
     for (table, priv), want in expect.items():
         got = _psql(replayed.admin, f"SELECT has_table_privilege('{app}', '{table}', '{priv}')")

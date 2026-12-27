@@ -8,6 +8,7 @@ from app.api.v1 import (
     ai_artifacts,
     app_settings,
     approvals,
+    artifact_store,
     audit_events,
     aureon_v163,
     auth,
@@ -105,6 +106,8 @@ api_router.include_router(music_admin.router)
 api_router.include_router(plugins.router)  # /api/v1/plugins
 api_router.include_router(workflows.router)  # /api/v1/workflows
 api_router.include_router(observatory.router)  # /api/v1/observatory
+# Phase 5 E: large agent artifacts on the HDD (docs/platform/PHASE_5_ARTIFACT_STORE.md).
+api_router.include_router(artifact_store.router)  # /api/v1/artifact-store
 # Phase 3: graph workflow runs for the Astra runtime workspace (PHASE_3_CONTRACTS.md 8).
 api_router.include_router(runtime.router)  # /api/v1/runtime
 # /api/v1/fitness: workouts, routines, programs, records, body, sync, export (docs/49)
