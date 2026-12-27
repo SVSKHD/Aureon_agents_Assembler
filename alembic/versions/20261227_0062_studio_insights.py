@@ -78,12 +78,12 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('publication_id', 'observed_at', name=op.f('pk_post_insights')),
     schema=S
     )
-    op.add_column('publications', sa.Column('insights_next_at', sa.DateTime(timezone=True), nullable=True))
-    op.add_column('publications', sa.Column('insights_failures', sa.SmallInteger(), server_default=sa.text('0'), nullable=False))
-    op.add_column('publications', sa.Column('insights_error', sa.String(length=64), nullable=True))
-    op.add_column('social_accounts', sa.Column('insights_next_at', sa.DateTime(timezone=True), nullable=True))
-    op.add_column('social_accounts', sa.Column('insights_failures', sa.SmallInteger(), server_default=sa.text('0'), nullable=False))
-    op.add_column('social_accounts', sa.Column('insights_error', sa.String(length=64), nullable=True))
+    op.add_column('publications', sa.Column('insights_next_at', sa.DateTime(timezone=True), nullable=True), schema=S)
+    op.add_column('publications', sa.Column('insights_failures', sa.SmallInteger(), server_default=sa.text('0'), nullable=False), schema=S)
+    op.add_column('publications', sa.Column('insights_error', sa.String(length=64), nullable=True), schema=S)
+    op.add_column('social_accounts', sa.Column('insights_next_at', sa.DateTime(timezone=True), nullable=True), schema=S)
+    op.add_column('social_accounts', sa.Column('insights_failures', sa.SmallInteger(), server_default=sa.text('0'), nullable=False), schema=S)
+    op.add_column('social_accounts', sa.Column('insights_error', sa.String(length=64), nullable=True), schema=S)
 
 
 def downgrade() -> None:
