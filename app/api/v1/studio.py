@@ -47,7 +47,7 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import jobs, projects
+from app.studio import creative_delivery, jobs, projects
 from app.studio.access import BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
@@ -356,6 +356,11 @@ async def create_revision(
     }
     if "cover_asset_id" in sent:
         changes["cover_asset_id"] = body.cover_asset_id
+    if "timeline" in changes:
+        base = await projects.get_revision(db, ctx.brand, project_id, body.base_revision)
+        await anyio.to_thread.run_sync(
+            creative_delivery.keep_editable, base.timeline, changes["timeline"]
+        )
     rev, created, ended = await projects.revise(
         db,
         ctx.brand,

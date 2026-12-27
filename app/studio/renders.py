@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -320,6 +320,19 @@ def plan(rev: StudioRevision, assets: dict[str, StudioAsset]) -> Plan:
         "cut", rev.visual_hash, Fraction(rev.frame_edit["fps"]), cut_parts(rev.frame_edit),
         segments=segments,
     )  # fmt: skip
+
+
+def parts_of(
+    rev: StudioRevision, assets: Mapping[str, StudioAsset], timeline: dict[str, Any] | None = None
+) -> tuple[Part, ...]:
+    """The parts of a revision, or of another timeline in its place, to compare two versions. An
+    imported native project has parts too, although its delivered video needs no rendering."""
+    t = timeline or rev.timeline
+    if t is None:
+        return plan(rev, dict(assets)).parts
+    hashes = {k: a.sha256 for k, a in assets.items()} | rev.asset_hashes
+    media = {k: (a.meta or {}).get("media") or {} for k, a in assets.items()}
+    return native_parts(t, hashes, media)
 
 
 def undrawn(

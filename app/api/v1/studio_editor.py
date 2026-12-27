@@ -37,7 +37,7 @@ from app.schemas.studio import (
     StudioUploadIn,
     StudioUploadOut,
 )
-from app.studio import edits, jobs, projects, renders, uploads
+from app.studio import creative_delivery, edits, jobs, projects, renders, uploads
 from app.studio.access import BrandContext, CanEdit, CanView
 from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
@@ -66,8 +66,8 @@ async def _revised(
     changed: list[str] = []
     if created:
         assets = await projects.get_assets(db, ctx.brand, project_id)
-        before = {p.key for p in renders.plan(old, assets).parts}
-        changed = [p.id for p in renders.plan(rev, assets).parts if p.key not in before]
+        before = {p.key for p in renders.parts_of(old, assets)}
+        changed = [p.id for p in renders.parts_of(rev, assets) if p.key not in before]
         ctx.record(
             db,
             "revision_created",
@@ -99,6 +99,7 @@ async def edit_timeline(
     the active approval."""
     old = await _timeline(db, ctx.brand, project_id, body.base_revision)
     new = await anyio.to_thread.run_sync(edits.apply, old, body.edits)
+    await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
     return await _revised(
         db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
     )

@@ -50,6 +50,9 @@
   integrity closure of the released plugin `document.spreadsheet.text@1.0.0`.
 - CI installs ffmpeg/ffprobe and fails if they are missing. The market-data tests no longer
   depend on the day of the week.
+- Edits for one scene from a wish in words (`.../edit-proposals`), checked, limited to that scene and
+  applied only by a person. Edits can no longer leave a v4 project in a form its editor cannot open.
+  No migration.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

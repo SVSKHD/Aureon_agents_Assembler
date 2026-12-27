@@ -66,6 +66,24 @@ def example_timeline(brand: str, project: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def _misfit(timeline: dict[str, Any]) -> str | None:
+    """Where the timeline differs from the editor's format, if it does."""
+    err = next(_schema().iter_errors(timeline), None)
+    return None if err is None else "/".join(str(p) for p in err.absolute_path)[:200] or "root"
+
+
+def keep_editable(old: dict[str, Any] | None, new: dict[str, Any] | None) -> None:
+    """An edit must not turn a project the v4 editor can open into one it cannot. Older imports that
+    never matched the full format keep the structural check alone."""
+    if not old or not new or new.get("schema") != 4:
+        return
+    where = _misfit(new)
+    if where is not None and _misfit(old) is None:
+        raise StudioError(
+            422, "invalid_timeline", f"The editor could not open this timeline: see '{where}'."
+        )
+
+
 def _refuse(message: str) -> StudioError:
     return StudioError(422, "creative_delivery_invalid", message)
 
@@ -91,9 +109,7 @@ def validate_delivery(manifest: Manifest, timeline: dict[str, Any] | None, capti
     ):
         raise _refuse("Deliver a native timeline, original video, cover and non-empty caption.")
     validate_timeline(timeline, manifest.brand_id, manifest.project_id, set(roles))
-    err = next(_schema().iter_errors(timeline), None)
-    if err is not None:
-        where = "/".join(str(p) for p in err.absolute_path)[:200] or "root"
+    if (where := _misfit(timeline)) is not None:
         raise _refuse(f"The timeline does not match the Studio v4 editor at '{where}'.")
     if timeline["kind"] != "video":
         raise _refuse("A creative reel must have a video timeline.")

@@ -2912,6 +2912,159 @@
     ],
     "type": "object"
    },
+   "StudioProposalIn": {
+    "additionalProperties": false,
+    "properties": {
+     "clip_ids": {
+      "default": [],
+      "items": {
+       "maxLength": 120,
+       "type": "string"
+      },
+      "maxItems": 200,
+      "type": "array"
+     },
+     "instructions": {
+      "maxLength": 2000,
+      "minLength": 3,
+      "type": "string"
+     },
+     "revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "scene_id": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "revision",
+     "scene_id",
+     "instructions"
+    ],
+    "type": "object"
+   },
+   "StudioProposalOut": {
+    "properties": {
+     "base_revision": {
+      "type": "integer"
+     },
+     "changed_parts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "cost_usd": {
+      "type": "string"
+     },
+     "edits": {
+      "items": {
+       "discriminator": {
+        "mapping": {
+         "clip.add": "#/components/schemas/AddClip",
+         "clip.remove": "#/components/schemas/RemoveClip",
+         "clip.set": "#/components/schemas/SetClip",
+         "scene.add": "#/components/schemas/AddScene",
+         "scene.move": "#/components/schemas/MoveScene",
+         "scene.remove": "#/components/schemas/RemoveScene",
+         "scene.set": "#/components/schemas/SetScene",
+         "timeline.set": "#/components/schemas/SetTimeline",
+         "track.add": "#/components/schemas/AddTrack",
+         "track.remove": "#/components/schemas/RemoveTrack",
+         "track.set": "#/components/schemas/SetTrack"
+        },
+        "propertyName": "op"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/SetTimeline"
+        },
+        {
+         "$ref": "#/components/schemas/AddScene"
+        },
+        {
+         "$ref": "#/components/schemas/SetScene"
+        },
+        {
+         "$ref": "#/components/schemas/MoveScene"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveScene"
+        },
+        {
+         "$ref": "#/components/schemas/AddClip"
+        },
+        {
+         "$ref": "#/components/schemas/SetClip"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveClip"
+        },
+        {
+         "$ref": "#/components/schemas/AddTrack"
+        },
+        {
+         "$ref": "#/components/schemas/SetTrack"
+        },
+        {
+         "$ref": "#/components/schemas/RemoveTrack"
+        }
+       ]
+      },
+      "type": "array"
+     },
+     "frames_after": {
+      "type": "integer"
+     },
+     "frames_before": {
+      "type": "integer"
+     },
+     "kept_parts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "model": {
+      "type": "string"
+     },
+     "new_media": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "summary": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "base_revision",
+     "summary",
+     "edits",
+     "new_media",
+     "changed_parts",
+     "kept_parts",
+     "frames_before",
+     "frames_after",
+     "model",
+     "cost_usd"
+    ],
+    "type": "object"
+   },
    "StudioProxyIn": {
     "additionalProperties": false,
     "properties": {
@@ -5866,6 +6019,78 @@
      }
     },
     "summary": "Cut Video",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/edit-proposals": {
+   "post": {
+    "description": "Edits for one scene from a wish in words. Costs one answer of Claude and saves nothing.",
+    "operationId": "propose_edits_api_v1_studio_brands__brand__projects__project_id__edit_proposals_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioProposalIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProposalOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Propose Edits",
     "tags": [
      "studio"
     ],
