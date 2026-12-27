@@ -543,6 +543,36 @@ The decision is stored before a file moves, and the nightly run finishes moves t
 interrupted. It also removes work folders of crashes and rendered files that were never registered
 (older than a week). Unregistered files under `generated/` are only listed: they may have cost money.
 
+## MCP
+
+`scripts/studio_mcp.py` offers Studio to Claude Code and other MCP clients as tools. It is a client of
+this API, not a second way in: it signs in as a person with the normal login, and every call passes that
+person's permissions, the budgets, the approvals and the audit. It adds no service, port or token.
+
+    python scripts/studio_mcp.py login --url http://127.0.0.1:8000
+    claude mcp add spasta-studio -- python /path/to/scripts/studio_mcp.py serve --allow edit
+
+| `serve` | Tools |
+|---|---|
+| (always) | Reading: brands, projects, scenes, clips, checks, jobs, library, calendar, performance, reports, budget, backup |
+| `--allow edit` | Import, edits, cuts, templates, export, checks, cancel a job. No AI |
+| `--allow spend` | Creative jobs, edits from a wish, texts, pictures. **Costs money**, inside the server's budgets |
+| `--allow schedule` | Queue, schedule, move or cancel posts that a person approved |
+
+- Never offered, whatever is allowed: approving, resolving an unknown post, connecting accounts, grants,
+  uploads, content rules, voices, archive, backup, deleting. A test lists every route that is left out,
+  so a new one has to be decided on.
+- The tools' inputs are read from `docs/openapi-studio.json`.
+- The session is kept in `~/.config/spasta-studio/session.json`, readable by its owner only, and ends like
+  a browser's; `logout` ends it at once. The password is not stored. Plain http is accepted for the
+  same computer only.
+- Text from projects reaches the model of the client. The bridge calls it material, not instructions, but
+  that is no protection: give `--allow` only what the task needs.
+- It speaks the 2026-07-28 revision of MCP and the older ones with a handshake, over standard input and
+  output. It needs Python 3.11 with httpx.
+- With `CF_ACCESS_TEAM_DOMAIN` set, the API answers only requests that came through Cloudflare Access; the
+  bridge has no such login and is refused.
+
 ## Operating it
 
 1. Migrate (0059 to 0068), then re-run `deploy/sql/roles.sql` as after every new schema.

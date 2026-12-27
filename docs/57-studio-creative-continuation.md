@@ -1,7 +1,7 @@
 # Studio creative continuation: B9–B18
 
 Base: #118 (studio/p8-contract at 2dc952aa2da6a417e0ae40afbd1651959b592969).
-This PR is **B9a only**: an editable delivery gate, not completion of B9 or of the studio.
+#119 is **B9a only**: an editable delivery gate, not completion of B9 or of the studio.
 No migration, provider calls, new paid plan, production deployment, frontend repository change
 or Aquakart changes. Keep the existing preview/feature flags and zero-budget defaults.
 
@@ -46,6 +46,11 @@ or supply an editor compositor. Real creative outputs and renderer parity remain
   rejection/preservation/cost settlement without duplicate jobs. PostgreSQL and the full
   repository are not available locally: run them in CI and in Claude's isolated review environment.
   Local Ruff and full mypy were not available. No real Claude, GPT, AI Awaaz or social calls.
+
+## Status
+
+B9a to B18 are built, each in its own draft pull request (#119 to #130). What passed, what was only
+simulated and what is blocked: docs/56-studio-readiness.md. The table below is the original plan.
 
 ## Stage gates for Claude Code
 
