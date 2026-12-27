@@ -120,6 +120,7 @@ main() {
   if run_stages "$want"; then
     phase health_ok
     echo "$want" >"$state"
+    write_production_status "$want" "$cur"
     echo "OK ${want:0:12} healthy and verified"
     return 0
   fi
@@ -221,6 +222,45 @@ validate_checkout() { # $1 = want; sets $check_error
     check_error="docker compose config is invalid"
     return 1
   fi
+  # One valid migration chain with a single head (docs/ops/migration-coordination.md): two PRs
+  # merged with the same revision or parent must never reach `alembic upgrade`.
+  if [[ -f scripts/ci/check_migrations.py ]]; then
+    local out
+    if ! out="$(python3 scripts/ci/check_migrations.py --quiet 2>&1)"; then
+      check_error="migrations: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-280)"
+      return 1
+    fi
+  fi
+}
+
+# The last `name=value` this deploy wrote for $1 into the phases file.
+phase_value() {
+  sed -n "s/^$1=//p" "$phases" 2>/dev/null | tail -n 1
+}
+
+# For other sessions (docs/ops/migration-coordination.md): what production runs now. Best
+# effort, never fails a deploy. No secrets: commit, PR, migration head, times.
+write_production_status() { # $1 = want, $2 = previous
+  local dir="${OPS_STATUS_DIR:-/mnt/spasta-data/ops-status}" head="" pr tmp
+  mkdir -p "$dir" 2>/dev/null || return 0
+  if [[ -f scripts/ci/check_migrations.py ]]; then
+    head="$(python3 scripts/ci/check_migrations.py --print-head 2>/dev/null || true)"
+  fi
+  pr="$(phase_value pr)"
+  tmp="$dir/.production-backend.json.$$"
+  python3 -c '
+import json, sys
+from datetime import datetime, timezone
+want, prev, head, pr, out = sys.argv[1:6]
+doc = {"format": 1, "target": "backend", "sha": want, "previous_sha": prev,
+       "pr": int(pr) if pr.isdigit() else None, "migration_head": head or None,
+       "deployed_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+open(out, "w").write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+' "$1" "$2" "$head" "$pr" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  chmod 644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$dir/production-backend.json" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  printf '%s backend %s pr=%s migration_head=%s\n' "$(date -u +%FT%TZ)" "$1" "${pr:-none}" \
+    "${head:-unknown}" >>"$dir/production-changes.log" 2>/dev/null || true
 }
 
 # After the health check: the release that answers is the expected commit. The running API
