@@ -187,7 +187,7 @@ def test_weeks_begin_on_monday_in_india() -> None:
 def test_tasks_run_only_when_switched_on(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.studio.settings import set_studio_settings
 
-    def names_with(**kw: bool) -> set[str]:
+    def names_with(**kw: Any) -> set[str]:
         set_studio_settings(STUDIO.model_copy(update=kw))
         return {t for _, t, _ in default_jobs(settings) if t.startswith("studio_")}
 
@@ -197,6 +197,7 @@ def test_tasks_run_only_when_switched_on(settings: Any, monkeypatch: pytest.Monk
         assert names_with(STUDIO_INSIGHTS_ENABLED=True) == set()
         assert both < names_with(STUDIO_PUBLISHING_ENABLED=True, STUDIO_INSIGHTS_ENABLED=True)
         assert names_with(STUDIO_AUTOMATION_ENABLED=True) == set()
+        assert names_with(STUDIO_BACKUP_DIR="/backup") == {"studio_backup"}
         assert names_with(STUDIO_AUTOMATION_ENABLED=True, STUDIO_CREATIVE_ENABLED=True) == {
             "studio_content_rules"
         }

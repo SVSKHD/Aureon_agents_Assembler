@@ -1050,6 +1050,37 @@ class StudioMediaState(BaseModel):
     # What will happen by itself, if nothing changes.
     archive_at: datetime | None
     delete_at: datetime | None
+    # Why nothing is deleted even then: no_backup, no_copy, no_restore_test.
+    delete_blocked: str | None
+
+
+class StudioBackupOut(BaseModel):
+    """The brand's media on the backup disk, as far as the last jobs know."""
+
+    configured: bool
+    files: int
+    bytes: int
+    copied_files: int
+    copied_bytes: int
+    damaged_copies: int
+    oldest_check_at: datetime | None
+    last_copy_at: datetime | None
+    last_restore_test_at: datetime | None
+    last_job_id: uuid.UUID | None
+    last_error: str | None
+
+
+class StudioBackupIn(In):
+    # restore: bring back missing or damaged files; with a project also those retention deleted.
+    action: Literal["copy", "test", "restore"]
+    project_id: AssetId | None = None
+    idempotency_key: IdempotencyKey
+
+    @model_validator(mode="after")
+    def _project(self) -> StudioBackupIn:
+        if self.project_id is not None and self.action != "restore":
+            raise ValueError("project_id is for 'restore' only")
+        return self
 
 
 # --- library ----------------------------------------------------------------------------------

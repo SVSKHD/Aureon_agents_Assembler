@@ -478,12 +478,49 @@ least recently used go first. Paths are opened from directory handles without fo
 links are refused. Whole files are read at import, approval and sending only. Playing and seeking
 compare size, mtime and inode with the registered file.
 
-**The nightly backup holds Studio's tables, not its media.** Videos exist once, on the HDD; adding
-`spasta-studio` to `BACKUP_DATA_DIRS` would put all of it into every backup.
+**The nightly backup holds Studio's tables, not its media.** Adding `spasta-studio` to
+`BACKUP_DATA_DIRS` would put all of it into every backup. The media has its own copy, below; until
+that is set up, videos exist once, on the HDD.
 
-A file restored from a copy has a new inode, and Studio then refuses it as changed. Run
+A file restored by hand from a copy has a new inode, and Studio then refuses it as changed. Run
 `POST /brands/{brand}/media/recheck` for each brand: files that look different are hashed and
 accepted when their content is the registered one. The job lists what is missing or changed.
+
+## Media backup
+
+`app/studio/backup.py` keeps one copy of every registered file and library item on **another disk**,
+named by its fingerprint, so a file used twice is stored once. Proxies are left out: they can be made
+again. It is off until `STUDIO_BACKUP_DIR` is set.
+
+```
+objects/ab/abcdef...    the files        index/<brand>.json    which file belongs where
+```
+
+- Every night (01:37 IST) each brand copies what is new, at most `STUDIO_BACKUP_GB_PER_RUN` and
+  `STUDIO_BACKUP_MB_PER_S`, sources before exports. A copy counts only after it was read back.
+- Copies older than 30 days are read again. A damaged one is copied again the next night.
+- Once a month up to five copies are **restored as a test** into a work folder, compared and removed.
+- Copies are never deleted. Below `STUDIO_BACKUP_MIN_FREE_GB` the job stops and says `backup_full`.
+- A failed job is an alert. `GET /brands/{brand}/backup` shows what has a copy.
+
+`POST /brands/{brand}/backup {action: "restore"}` brings back what is missing or damaged; the damaged file is
+kept in `damaged/<job>/`. With a `project_id` it also brings back what retention deleted. For a lost
+media disk: mount a new one with its marker file and the Studio directory, restore the database, then
+run it for each brand.
+
+**Retention needs it.** With `STUDIO_DELETE_NEEDS_BACKUP` (on by default) an archived video is deleted
+only when it has a checked copy and a restore was tested within three months. Otherwise it stays
+archived, and `delete_blocked` says why.
+
+### Setting it up
+
+1. Choose a disk that is not the media HDD: an external disk or a mounted network share. This server
+   has one HDD and one SSD, and the SSD is small and holds the system, so it is only good for a small
+   library. Two partitions of one disk pass the check but protect against nothing.
+2. Create the folder there, writable for the container's user, and in it the file
+   `.spasta-studio-backup`. A disk that is not mounted has no such file, so nothing is written.
+3. Add `deploy/compose.studio-backup.yaml` through `COMPOSE_FILE` and set the two paths it names.
+4. Start `copy`, then `test`, for each brand, and look at the results before switching retention on.
 
 ## Freeing disk space
 
@@ -508,7 +545,7 @@ interrupted. It also removes work folders of crashes and rendered files that wer
 
 ## Operating it
 
-1. Migrate (0059 to 0067), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0068), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 

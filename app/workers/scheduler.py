@@ -633,7 +633,16 @@ async def studio_content_rules(ctx: TaskContext) -> dict[str, Any]:
     return dict(await planner.tick(ctx.maker, StudioFiles(ctx.settings, studio), studio))
 
 
+async def studio_backup(ctx: TaskContext) -> dict[str, Any]:
+    """Nightly: queue the copies of Studio's media to another disk (docs/54-studio.md)."""
+    from app.studio import backup
+    from app.studio.settings import studio_settings
+
+    return dict(await backup.plan_night(ctx.maker, studio_settings()))
+
+
 TASKS: dict[str, TaskFn] = {
+    "studio_backup": studio_backup,
     "studio_content_rules": studio_content_rules,
     "studio_retention": studio_retention,
     "studio_insights_pull": studio_insights_pull,
@@ -774,6 +783,8 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
         ]
     if studio.STUDIO_CREATIVE_ENABLED and studio.STUDIO_AUTOMATION_ENABLED:
         jobs.append(("studio-content-rules", "studio_content_rules", "7-59/10 * * * *"))
+    if studio.STUDIO_BACKUP_DIR:  # before the clean-up, which needs the copies
+        jobs.append(("studio-backup", "studio_backup", "37 1 * * *"))
     if studio.STUDIO_RETENTION_ENABLED:
         jobs.append(("studio-retention", "studio_retention", "17 3 * * *"))
     if studio.STUDIO_PUBLISHING_ENABLED and studio.STUDIO_INSIGHTS_ENABLED:

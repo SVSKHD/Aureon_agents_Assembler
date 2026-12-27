@@ -233,3 +233,15 @@ async def test_content_rules_roll_back_only_while_there_are_none(scratch: str) -
     await _sql(scratch, rule.replace("{}", "{0,4}"))
     r = await step("downgrade", "0066")
     assert r.returncode != 0 and "refusing" in r.stderr
+
+
+async def test_the_list_of_copies_can_be_forgotten(scratch: str) -> None:
+    for args in (("upgrade", "0068"), ("downgrade", "0067"), ("upgrade", "0068")):
+        r = await asyncio.to_thread(_alembic, scratch, *args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    row = "INSERT INTO studio.media_copies (sha256, bytes) VALUES ('{}', 1)"
+    with pytest.raises(Exception, match="ck_media_copies_sha256"):
+        await _sql(scratch, row.format("x"))
+    await _sql(scratch, row.format("a" * 64))
+    r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0067")
+    assert r.returncode == 0, r.stderr[-2000:]

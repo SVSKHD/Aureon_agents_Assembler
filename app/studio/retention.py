@@ -34,7 +34,7 @@ from app.models.studio import (
     StudioProject,
     StudioPublication,
 )
-from app.studio import jobs, projects
+from app.studio import copies, jobs, projects
 from app.studio.errors import StudioError
 from app.studio.files import Identity, StudioFiles
 from app.studio.rendering import record
@@ -208,6 +208,9 @@ async def _mark(run: JobRun, action: str) -> tuple[list[StudioAsset], int]:
             at = purge_at(s, run.studio)
             if at is None or at > now or s.reasons:
                 raise StudioError(409, "not_purgeable", "The project changed; nothing deleted.")
+            why = await copies.missing_for(db, run.studio, brand, s.archived)
+            if why is not None:
+                raise StudioError(409, why, "Not deleted: there is no tested copy elsewhere.")
             changed = s.archived
             for a in changed:
                 a.purged_at = now
@@ -329,7 +332,8 @@ async def plan_night(
 ) -> dict[str, int]:
     """Called by the scheduler: queue what is due. The Studio worker, which has the disk, does it
     and checks everything again."""
-    count = {"tidy": 0, "archive": 0, "purge": 0}
+    # "no_copy": due to be deleted, but not copied to another disk and tested yet.
+    count = {"tidy": 0, "archive": 0, "purge": 0, "no_copy": 0}
     p, a = StudioProject, StudioAsset
     async with maker() as db:
         now = await db.scalar(select(func.now()))
@@ -369,7 +373,13 @@ async def plan_night(
                         a.quarantined_at < now - timedelta(days=studio.STUDIO_QUARANTINE_DAYS)))
                 ).order_by(p.id).limit(PER_NIGHT)
             )  # fmt: skip
-            due = [("purge", i) for i in purge]
+            due = []
+            for pid in purge.all():
+                s = await inspect(db, b.id, pid)
+                if await copies.missing_for(db, studio, b.id, s.archived) is None:
+                    due.append(("purge", pid))
+                else:
+                    count["no_copy"] += 1
             if b.retention_days is not None:
                 archive = await db.scalars(
                     select(p.id)
