@@ -34,6 +34,9 @@
 - Spasta Studio: the API contract is `docs/openapi-studio.json`, kept equal to the API by a test;
   handoff to the frontend (docs/55) and readiness report (docs/56).
   Migration **0063** (3 columns).
+- Creative jobs show their progress (turns, tool calls, tokens) and whether the runner lives; a
+  spent turn or money limit and a refused login are named as such. `scripts/studio_creative_selftest.py`
+  checks the built image with the real Claude Code and no cost. Migration **0064** (1 column).
 - The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
   exemptions are gone; everything in use was ported. It stays in the git history.
 - Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the

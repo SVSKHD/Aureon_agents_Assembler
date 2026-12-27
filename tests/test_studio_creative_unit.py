@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import time
 from pathlib import Path
@@ -9,10 +10,11 @@ from typing import Any
 
 import pytest
 
-from app.studio.creative import _parts_context
+from app.studio.creative import _parts_context, activity_of
 from app.studio.settings import StudioSettings
 from app.studio.spool import Spool
-from app.workers.studio_creative import Runner
+from app.workers import studio_creative
+from app.workers.studio_creative import Runner, Stream
 from tests.creative_stub import seen, stub
 from tests.studio_helpers import timeline_v4
 
@@ -36,7 +38,7 @@ def test_every_limit_reaches_claude_and_no_secret_does(tmp_path: Path) -> None:
     s = seen(tmp_path / "bin")
     a = s["argv"]
     want = {"--model": "opus", "--max-turns": "7", "--max-budget-usd": "1.50",
-            "--output-format": "json", "--permission-mode": "dontAsk"}  # fmt: skip
+            "--output-format": "stream-json", "--permission-mode": "dontAsk"}  # fmt: skip
     for flag, value in want.items():
         assert a[a.index(flag) + 1] == value
     assert "--strict-mcp-config" in a and "--mcp-config" not in a
@@ -70,6 +72,70 @@ def test_a_run_ends_at_its_limits(
     assert end is not None and end["reason"] == reason and end["exit"] != 0
     big = spool.job(RUN) / "work" / "out" / "big"
     assert not big.exists() or big.stat().st_size <= 1_000_000
+
+
+def test_a_running_job_reports_counts_and_no_content(tmp_path: Path) -> None:
+    spool = Spool(tmp_path / "creative")
+    submit(spool, max_seconds=5)
+    body = "turn(1, 'Bash'); turn(1, 'Write', out=9); turn(2, 'mcp__x__y'); time.sleep(60)"
+    assert Runner(spool, ENV, stub(tmp_path / "bin", body)).once()
+    end, noted = spool.state(RUN), spool.activity(RUN)
+    assert end is not None and noted is not None
+    # Two events of one message are one turn, and its last count is the right one.
+    want = {"turns": 2, "tools": 3, "last_tool": "other", "input_tokens": 300, "output_tokens": 14}
+    assert activity_of(end["activity"]) == activity_of(noted) == want
+    assert (end["reason"], end["stdout"]) == ("timeout", "")
+    assert "secret" not in json.dumps([end, noted])
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_refused_login_ends_the_job_early(tmp_path: Path, ends: bool) -> None:
+    """With an API key the CLI repeats a refused request for minutes; with a token it gives up."""
+    spool = Spool(tmp_path / "creative")
+    submit(spool)
+    retry = {"type": "system", "subtype": "api_retry", "error": "authentication_failed"}
+    body = f"for _ in range(2): print({json.dumps(json.dumps(retry))}, flush=True)\n"
+    body += "sys.exit(1)" if ends else "time.sleep(60)"
+    began = time.monotonic()
+    assert Runner(spool, ENV, stub(tmp_path / "bin", body)).once()
+    end = spool.state(RUN)
+    assert end is not None and end["reason"] == "login_refused"
+    assert time.monotonic() - began < 15
+
+
+def test_the_event_stream_is_read_in_any_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(studio_creative, "LINE_CAP", 50)
+    f = io.BytesIO()
+    s = Stream(f)
+    line = b'{"type":"assistant","message":{"id":"a","usage":{"output_tokens":3}}}\n'
+    data = b"not json\n[1]\n" + line[:40]
+    for piece in (data, line[40:], b"x" * 80, b"y\n", b'{"type":"result","n":1}'):
+        f.seek(0, 2)
+        f.write(piece)
+        s.poll()
+    s.close()
+    assert s.activity()["output_tokens"] == 3
+    assert json.loads(s.result) == {"type": "result", "n": 1}
+
+
+@pytest.mark.parametrize("raw", [None, [], {"turns": "9", "tools": -1, "last_tool": {}}])
+def test_a_forged_activity_is_harmless(raw: Any) -> None:
+    seen = activity_of(raw)
+    assert seen is None or (seen["turns"], seen["tools"], seen["last_tool"]) == (0, 0, None)
+
+
+def test_the_runner_shows_that_it_lives(tmp_path: Path) -> None:
+    spool = Spool(tmp_path / "creative")
+    spool.root.mkdir()
+    r = Runner(spool, ENV, stub(tmp_path / "bin"))
+    assert spool.runner() is None
+    r.alive()
+    st = spool.runner()
+    assert st is not None and (st["version"], st["busy"]) == ("2.1.355", False)
+    (spool.root / "runner.json").unlink()
+    (spool.root / "runner.json").symlink_to("/etc/hostname")
+    assert spool.runner() is None  # a link is not followed
+    assert Runner(spool, ENV, "/does/not/exist").version == ""
 
 
 def test_a_cancelled_run_is_killed(tmp_path: Path) -> None:

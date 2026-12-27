@@ -1,7 +1,8 @@
 """The folder through which Studio and the isolated Claude runner exchange creative jobs.
 
     creative/new-<run>/     being prepared by the Studio worker; the runner ignores it
-    creative/jobs/<run>/    request.json (limits and prompt), state.json, cancel
+    creative/runner.json    the runner's sign of life
+    creative/jobs/<run>/    request.json (limits and prompt), state.json, activity.json, cancel
                     work/   Claude's working directory: context.json, in/ (copies), out/ (results)
 
 Standard library only: the runner (app/workers/studio_creative.py) has no settings, no database
@@ -27,6 +28,28 @@ def _write(path: Path, data: dict[str, Any], flags: int) -> None:
         json.dump(data, f)
         f.flush()
         os.fsync(f.fileno())
+
+
+def _replace(path: Path, data: dict[str, Any]) -> None:
+    temp = path.with_name(f".{path.name}-{os.getpid()}")
+    temp.unlink(missing_ok=True)
+    _write(temp, data, os.O_EXCL)
+    os.replace(temp, path)
+
+
+def _note(path: Path) -> dict[str, Any] | None:
+    """A small optional file. A job runs as the same user as the runner and could forge it, so
+    it is information for people, never a decision."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        try:
+            data = json.loads(f.read(4096))
+        except (OSError, ValueError, RecursionError):
+            return None
+    return data if isinstance(data, dict) else None
 
 
 class Spool:
@@ -90,6 +113,12 @@ class Spool:
                 return {"state": "running"}
         return data if isinstance(data, dict) else {"state": "running"}
 
+    def activity(self, run: str) -> dict[str, Any] | None:
+        return _note(self.job(run) / "activity.json")
+
+    def runner(self) -> dict[str, Any] | None:
+        return _note(self.root / "runner.json")
+
     def _claim(self, run: str, state: str) -> bool:
         try:
             _write(self.job(run) / "state.json", {"state": state, "at": time.time()}, os.O_EXCL)
@@ -101,6 +130,12 @@ class Spool:
 
     def start(self, run: str) -> bool:
         return self._claim(run, "running")
+
+    def report(self, run: str, activity: dict[str, Any]) -> None:
+        _replace(self.job(run) / "activity.json", activity)
+
+    def alive(self, version: str, busy: bool) -> None:
+        _replace(self.root / "runner.json", {"at": time.time(), "version": version, "busy": busy})
 
     def waiting(self) -> list[str]:
         """Submitted runs without a state, oldest first."""
@@ -114,7 +149,4 @@ class Spool:
         job = self.job(run)
         if not job.is_dir():
             return
-        temp = job / f".state-{os.getpid()}"
-        temp.unlink(missing_ok=True)
-        _write(temp, {"state": "ended", "at": time.time(), **result}, os.O_EXCL)
-        os.replace(temp, job / "state.json")
+        _replace(job / "state.json", {"state": "ended", "at": time.time(), **result})

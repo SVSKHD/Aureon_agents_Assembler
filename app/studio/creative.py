@@ -20,6 +20,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -47,6 +48,8 @@ from app.studio.uploads import check_file
 PICKUP_S = 600  # a runner that is not there by then: nothing was started
 GRACE_S = 300  # after a run's own time limit
 POLL_S = 3.0
+NOTE_S = 10.0
+SILENT_S = 60.0
 MAX_OPEN = 5
 MAX_FILES = 200
 MAX_INPUTS = 100
@@ -362,6 +365,24 @@ async def _set(run: JobRun, row: StudioCreativeRun, was: str, **values: Any) -> 
     return jobs.rowcount(r) == 1
 
 
+def activity_of(raw: Any) -> dict[str, Any] | None:
+    """The runner's counts, checked: a job could have written them."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {
+        k: min(v, 10**12) if isinstance(v := raw.get(k), int) and v >= 0 else 0
+        for k in ("turns", "tools", "input_tokens", "output_tokens")
+    }
+    tool = raw.get("last_tool")
+    return {**out, "last_tool": tool[:32] if isinstance(tool, str) else None}
+
+
+async def _note_activity(run: JobRun, row: StudioCreativeRun, activity: dict[str, Any]) -> None:
+    if activity != row.activity:
+        await _set(run, row, "started", activity=activity)
+        row.activity = activity
+
+
 async def _settle(
     run: JobRun, row: StudioCreativeRun, end: dict[str, Any] | None
 ) -> tuple[str, str | None]:
@@ -375,12 +396,21 @@ async def _settle(
     u = cli_usage(stdout)
     if reason:
         settled.outcome, settled.error = "error", str(reason)[:64]
+    elif (
+        u.is_error and u.subtype and u.subtype != "success"
+    ):  # e.g. error_max_turns, which also ends with exit code 1
+        settled.outcome, settled.error = "error", f"cli_{u.subtype}"[:64]
     outcome = "unknown" if end is None else settled.outcome
+    seen = activity_of((end or {}).get("activity"))
+    cost = u.cost_usd
+    if cost is None and reason == "login_refused" and not (seen or {}).get("turns"):
+        cost = Decimal(0)  # nothing was answered, so nothing was used
     first = await _set(
         run, row, "started", state="ended", outcome=outcome, ended_at=func.now(),
-        cost_usd=u.cost_usd, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
+        cost_usd=cost, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
         cache_read_tokens=u.cache_read_tokens, cache_write_tokens=u.cache_write_tokens,
         response_model=u.model, error=settled.error,
+        **({"activity": seen} if seen else {}),
     )  # fmt: skip
     if first:
         # The same attribution as Aureon's other Claude CLI runs; Studio's own ledger has the cap.
@@ -401,7 +431,7 @@ async def _not_run(run: JobRun, row: StudioCreativeRun, why: str) -> None:
 
 async def _wait(run: JobRun, spool: Spool, row: StudioCreativeRun) -> dict[str, Any]:
     """The runner's report. Raises when the job was never started, or its end is unknown."""
-    rid, began, asked_to_stop = row.id.hex, time.time(), None
+    rid, began, asked_to_stop, noted = row.id.hex, time.time(), None, 0.0
     while True:
         if run.lost.is_set():
             raise Cancelled  # another worker goes on with this run
@@ -432,7 +462,12 @@ async def _wait(run: JobRun, spool: Spool, row: StudioCreativeRun) -> dict[str, 
             gone = time.time() - float(st.get("at") or began)
             if gone > row.max_seconds + GRACE_S:
                 break
-            run.progress = max(run.progress, min(80, int(80 * gone / row.max_seconds)))
+            seen = activity_of(await asyncio.to_thread(spool.activity, rid))
+            done = max(gone / row.max_seconds, (seen or {}).get("turns", 0) / row.max_turns)
+            run.progress = max(run.progress, min(80, int(80 * done)))
+            if seen and time.time() - noted > NOTE_S:
+                noted = time.time()
+                await _note_activity(run, row, seen)
         await asyncio.sleep(POLL_S)
     await _settle(run, row, None)
     raise NeedsReview(
@@ -470,6 +505,7 @@ REFUSED = {
     "cli_error_max_turns": "Claude used all its turns before it was done.",
     "cli_error_max_budget_usd": "Claude used the job's budget before it was done.",
     "timeout": "It reached its time limit.",
+    "login_refused": "Claude refused the runner's login; an administrator has to renew it.",
     "output_too_large": "It wrote more than the import limit.",
     "runner_restarted": "The runner restarted while it ran.",
     "runner_stopped": "The runner was stopped while it ran.",
@@ -628,6 +664,19 @@ def _copy(files: StudioFiles, src: str, path: str) -> None:
     temp.unlink(missing_ok=True)
     shutil.copyfile(files.path(src), temp, follow_symlinks=False)
     os.replace(temp, target)
+
+
+def runner_status(files: StudioFiles) -> dict[str, Any]:
+    raw = Spool(files.root / "creative").runner() or {}
+    at, version = raw.get("at"), raw.get("version")
+    if not isinstance(at, int | float) or not 0 < at < 1e11:
+        return {"state": "offline", "seen_at": None, "claude_version": None}
+    late = time.time() - at > SILENT_S
+    return {
+        "state": "offline" if late else "busy" if raw.get("busy") is True else "idle",
+        "seen_at": datetime.fromtimestamp(at, UTC),
+        "claude_version": version[:32] if isinstance(version, str) else None,
+    }
 
 
 async def list_runs(db: AsyncSession, brand: str, limit: int) -> list[StudioCreativeRun]:

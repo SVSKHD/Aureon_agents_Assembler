@@ -465,6 +465,23 @@ class StudioCreativeIn(In):
     _text = field_validator("instructions", "reason")(_no_nul)
 
 
+class StudioCreativeActivity(BaseModel):
+    """Counted while the job runs. Tokens include what was read from the cache."""
+
+    turns: int
+    tools: int
+    last_tool: str | None
+    input_tokens: int
+    output_tokens: int
+
+
+class StudioCreativeRunner(BaseModel):
+    # offline: it has not been seen for a minute; a job would wait and then end without cost.
+    state: Literal["offline", "idle", "busy"]
+    seen_at: datetime | None
+    claude_version: str | None
+
+
 class StudioCreativeRunOut(Out):
     id: uuid.UUID
     job_id: uuid.UUID
@@ -484,6 +501,7 @@ class StudioCreativeRunOut(Out):
     cache_read_tokens: int | None
     cache_write_tokens: int | None
     response_model: str | None
+    activity: StudioCreativeActivity | None
     error: str | None
     requested_by: uuid.UUID | None
     created_at: datetime
@@ -498,6 +516,7 @@ class StudioCreativeStartedOut(BaseModel):
 
 class StudioCreativeStatusOut(BaseModel):
     enabled: bool
+    runner: StudioCreativeRunner
     texts_enabled: bool
     models: list[str]
     max_turns: int

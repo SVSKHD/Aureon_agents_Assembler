@@ -130,7 +130,9 @@ Entries are the publications themselves. `free_slots` are planned times without 
 report's `notes`. `measures` and `engagement` are since publication, not for the week.
 
 **AI.** `GET .../creative` for limits and the budget left, `POST .../creative` to start (reason and
-`max_usd` are required), `/creative/runs` for costs; `cost_usd: null` is unknown, not free.
+`max_usd` are required), `/creative/runs` for costs and, while a run is `started`, its `activity`
+(turns, tools, tokens; null until the first answer). `runner.state` `offline`: a started job waits;
+say so. `cost_usd: null` is unknown, not free.
 `POST .../texts` answers suggestions and saves nothing.
 
 **Media.** `GET .../media` says what is archived, whether more can be and why not. Archiving is

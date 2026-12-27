@@ -23,6 +23,12 @@ def stub(where: Path, body: str = "", envelope: dict[str, Any] | None = None) ->
     path.write_text(
         f"#!{sys.executable}\n"
         "import json, os, pathlib, sys, time\n"
+        "if sys.argv[1:] == ['--version']:\n    print('2.1.355 (Claude Code)'); sys.exit()\n"
+        "def turn(n, *tools, out=5):\n"
+        "    print(json.dumps(dict(type='assistant', message=dict(id=f'm{n}', usage=dict("
+        "input_tokens=100, cache_read_input_tokens=50, output_tokens=out), content=["
+        "dict(type='tool_use', name=t, input=dict(command='secret')) for t in tools]))), "
+        "flush=True)\n"
         "prompt = sys.stdin.read()\n"
         "out = pathlib.Path('out')\n"
         f"pathlib.Path({str(seen)!r}).write_text(json.dumps(dict(argv=sys.argv[1:], "

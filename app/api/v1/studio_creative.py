@@ -13,12 +13,14 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Any
 
+import anyio
 from fastapi import APIRouter, Query, Request
 
 from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
 from app.auth.deps import DbSession
 from app.schemas.studio import (
     StudioCreativeIn,
+    StudioCreativeRunner,
     StudioCreativeRunOut,
     StudioCreativeStartedOut,
     StudioCreativeStatusOut,
@@ -38,8 +40,11 @@ router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute
 @router.get(
     "/brands/{brand}/creative", response_model=StudioCreativeStatusOut, openapi_extra=HIDDEN
 )
-async def creative_status(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> Any:
+async def creative_status(
+    ctx: CanView, db: DbSession, files: FilesDep, studio: StudioSettingsDep
+) -> Any:
     now = await creative.used(db, ctx.brand)
+    runner = await anyio.to_thread.run_sync(creative.runner_status, files)
     left = min(
         studio.STUDIO_CREATIVE_MAX_USD,
         studio.STUDIO_CREATIVE_BRAND_BUDGET_USD - now.brand,
@@ -47,6 +52,7 @@ async def creative_status(ctx: CanView, db: DbSession, studio: StudioSettingsDep
     )
     return StudioCreativeStatusOut(
         enabled=studio.STUDIO_CREATIVE_ENABLED,
+        runner=StudioCreativeRunner(**runner),
         texts_enabled=studio.STUDIO_TEXT_BUDGET_USD > 0,
         models=studio.STUDIO_CREATIVE_MODELS,
         max_turns=studio.STUDIO_CREATIVE_MAX_TURNS,

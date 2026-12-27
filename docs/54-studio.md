@@ -123,6 +123,15 @@ null and counts with its maximum; it is never written as 0.
 With a subscription login the cost Claude Code reports is what the API would have charged, not a
 bill. The caps count it all the same.
 
+The money limit is checked between two answers of the model, so a job can end above its maximum by
+the price of one answer. The real cost is recorded and counts.
+
+**Progress.** While a job runs, `GET .../creative/runs` shows how many turns, tool calls and tokens it
+has used (`activity`); never what the model wrote or ran. `runner` in `GET .../creative` is `idle`,
+`busy` or `offline` (no sign of life for a minute), with the version of Claude Code. `POST
+.../jobs/{id}/cancel` ends a running job within seconds. A login that Claude refuses twice ends the
+job as `login_refused`, at no cost.
+
 **Isolation.** The model can run commands, so its container has none of Aureon's settings,
 databases, networks or media: only `<STUDIO_DIR>/creative` and one Claude login. Each job gets a new
 home directory and copies of its input files. One job runs at a time and the previous job's folder
@@ -142,6 +151,16 @@ To switch it on: create `<STUDIO_DIR>/creative` (owner 10001); put one of
 `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` into `.env.creative`;
 set the budgets and `STUDIO_CREATIVE_ENABLED=true`; start with
 `docker compose --profile studio-creative up -d --build studio-creative`.
+
+Check the built image before the first paid job. This runs the real Claude Code against a stand-in
+for its server, without a login, network or cost: tools and cost reporting, turn, money and time
+limits, cancelling, a refused login.
+
+```bash
+docker run --rm --network none --memory 3g --read-only --tmpfs /tmp:size=1g,exec \
+  -v $PWD/scripts:/app/scripts:ro --entrypoint python \
+  <image> /app/scripts/studio_creative_selftest.py
+```
 
 There is no voice or picture provider. AI Awaaz is connected to a person's Claude account, not to
 this server. Narration and pictures come from uploads or from what a creative job can make itself.
@@ -310,7 +329,7 @@ interrupted. It also removes work folders of crashes and rendered files that wer
 
 ## Operating it
 
-1. Migrate (0059 to 0063), then re-run `deploy/sql/roles.sql` as after every new schema.
+1. Migrate (0059 to 0064), then re-run `deploy/sql/roles.sql` as after every new schema.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
 
