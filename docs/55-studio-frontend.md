@@ -1,6 +1,6 @@
 # 55. Spasta Studio: handoff to the ASTRA frontend
 
-The contract is `docs/openapi-studio.json` (52 paths). Generate types from it. A test fails when the
+The contract is `docs/openapi-studio.json` (72 paths). Generate types from it. A test fails when the
 API and that file differ; `python scripts/export_studio_openapi.py` writes it again, and the diff
 shows what the frontend has to follow. The rules behind the API are in docs/54-studio.md.
 
@@ -180,6 +180,9 @@ missing ones" (`kind: narration`) only when `narration_enabled`.
 
 **Media.** `GET .../media` says what is archived, whether more can be and why not. Archiving is
 undone with `restore` until `delete_at`.
+
+**Changes from MCP clients.** `scripts/studio_mcp.py` works in a person's name (docs/54), so a project can
+change while it is open here. `revision_conflict` already covers that; nothing else is needed.
 
 ## Not there, so do not build a screen for it
 

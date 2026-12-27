@@ -1,33 +1,69 @@
 # 56. Spasta Studio backend: readiness report
 
-2026-12-27, for the stack #111 to #118. It answers every finding of the review of #111. Rules and
-operation: docs/54. Frontend: docs/55. Contract: `docs/openapi-studio.json`.
+2026-12-27, for the stack #111 to #130. Rules and operation: docs/54. Frontend: docs/55. Contract:
+`docs/openapi-studio.json`.
+
+PASS: a test shows it. PASS (simulated): the test ran against a stand-in for the outside service.
+NOT RUN: possible, not done. BLOCKED: needs something from outside this repository.
 
 ## Verdict
 
 - **Code: ready for review**, pull request by pull request, in order. All are drafts; none is merged.
-- **Production: not yet.** No live platform call and no real Claude job was ever made; the
-  `studio-creative` image was never built. Section 5 lists what is needed first.
-- The frontend can start on the contract now, except for the native timeline editor (section 4).
+- **Production: not ready.** No post was ever sent, no paid job, picture or voice was ever made, and the
+  drawn picture was never compared with the editor's. A green CI does not change that. Section 6 lists
+  the tests that are missing, section 8 what has to be there first.
+- Everything that costs money, posts or deletes is off by default.
+- The frontend can start on the contract now (section 5).
 
 ## 1. The stack
 
-| PR | Content | Migration |
-|---|---|---|
-| #111 | Merge blockers M1-M3; clock-independent market test | |
-| #112 | Brands, permissions, projects, revisions, approvals, jobs | 0059 |
-| #113 | Accounts and publishing: Instagram, Threads, YouTube | 0060 |
-| #114 | Editing, partial rendering, uploads, proxies | |
-| #115 | Creative jobs with Claude, budgets | 0061 |
-| #116 | Calendar, insights, weekly reports | 0062 |
-| #117 | Retention; removal of the B8 reference | 0063 |
-| #118 | Contract, handoff, this report | |
+| PR | Content | Commit | Migration |
+|---|---|---|---|
+| #111 | Merge blockers M1-M3; clock-independent market test | 4db5c33d | |
+| #112 | Brands, permissions, projects, revisions, approvals, jobs | 67304aad | 0059 |
+| #113 | Accounts and publishing: Instagram, Threads, YouTube | 80509829 | 0060 |
+| #114 | Editing, partial rendering, uploads, proxies | 4e9ad044 | |
+| #115 | Creative jobs with Claude, budgets | cd2d8880 | 0061 |
+| #116 | Calendar, insights, weekly reports | 21e60ab5 | 0062 |
+| #117 | Retention; removal of the B8 reference | 0f20f369 | 0063 |
+| #118 | Contract, handoff, first readiness report | 2dc952aa | |
+| #119 | B9a: editable delivery | 18973679 | |
+| #120 | B9b: progress, runner state, named limits | fb3e8f69 | 0064 |
+| #121 | B9c: pictures by OpenAI, narration in segments | 2042ef1b | 0065 |
+| #122 | B10: compositor for native timelines | ea7caa5d | |
+| #123 | B11: edits for one scene from a wish | 7627fe99 | |
+| #124 | B12: library of media and templates | cd89c832 | 0066 |
+| #125 | B13: checks of a finished video | fb850708 | |
+| #126 | B14: login checks, publishing setup | b1864855 | |
+| #127 | B15: content performance | 3fd84859 | |
+| #128 | B16: content plan and posting queue | 9538d64f | 0067 |
+| #129 | B17: media backup with restore tests | c1eee14d | 0068 |
+| #130 | B18: MCP bridge, whole-way test, this report | this one | |
 
-Merge in this order. Merging to `main` deploys by itself, so each merge needs its own decision.
-0056-0058 belong to the open PRs #104-#106: if those merge first, set `down_revision` of 0059 to the
-new head. 0061 rewrites the list of budgets in `ai.usage`; compare it with theirs then.
+## 2. The stages B9a to B18
 
-## 2. Findings
+Code is in `app/studio/` unless a path is given; tests are in `tests/`, without `test_`.
+
+| Stage | Code | Works | Open |
+|---|---|---|---|
+| B9a | `creative_delivery.py` | PASS: flattened, hidden or misfitting deliveries are refused and kept (`studio_creative_delivery`, `studio_creative_db`) | Delivery by a real job: NOT RUN. Opening it in the real editor: NOT RUN |
+| B9b | `creative.py`, `spool.py`, `app/workers/studio_creative.py` | PASS: image built; the real Claude Code 2.1.355 keeps limits, cancelling and tools against a local stand-in for its server (`scripts/studio_creative_selftest.py`). PASS (simulated): budget, progress, recovery | A paid job: NOT RUN, needs login and budget |
+| B9c | `images.py`, `narration.py` | PASS (simulated): bought once, reserved, never repeated; only changed segments are missing (`studio_generate_db`) | Real OpenAI picture: NOT RUN. AI Awaaz from the server: BLOCKED, no public API or server login. Uploading its audio works |
+| B10 | `drawable.py`, `compositor.py`, `rendering.py` | PASS with real FFmpeg: media, text, shapes, keyframes, the listed effects and transitions, sound (`studio_compositor`). The rest is refused by name | Same picture as the editor: NOT RUN. Geist and Georgia: BLOCKED, no font files |
+| B11 | `proposals.py`, `edits.py` | PASS: edits by hand use no AI; one changed scene is made again. PASS (simulated): proposals stay in their scene (`studio_proposals_db`) | Quality of real answers: NOT RUN |
+| B12 | `library.py` | PASS: one copy per file, rights, expiry, sharing, templates (`studio_library_db`) | Blender on the server: NOT RUN, it is not in the containers; results are uploaded or imported |
+| B13 | `qa.py` | PASS with real FFmpeg on made files (`studio_qa`); a failed check stops an approval (`studio_qa_db`) | Thresholds on the brands' real videos: NOT RUN |
+| B14 | `platforms/`, `accounts.py`, `publications.py` | PASS (simulated): login, checks, schedule, lost answers, one post (`studio_publishing_db`) | Real login and post: BLOCKED, needs apps, test accounts and permission |
+| B15 | `insights.py`, `weekly.py`, `performance.py` | PASS (simulated numbers): unknown is not 0, equal ages, own peers (`studio_performance_db`, `studio_insights_db`) | Real numbers: BLOCKED. Audience retention curves are not read |
+| B16 | `planner.py`, `calendar.py` | PASS: rules make drafts only, inside budgets; queue (`studio_planner_db`) | "Spasta Calendar": BLOCKED, Aureon has no such service; `GET /calendar` is the source for one. A rule with a paid job: NOT RUN |
+| B17 | `copies.py`, `backup.py`, `retention.py` | PASS on temporary folders: verified copies, restore, no deleting without a tested copy (`studio_backup_db`, `studio_retention_db`) | A real second disk: BLOCKED, the owner chooses it. Rebuild after a lost disk: NOT RUN |
+| B18 | `scripts/studio_mcp.py` | PASS: protocol, levels, limits (`studio_mcp`); Claude Code 2.1.355 connects to it. PASS (simulated): brief to archive (`studio_end_to_end_db`) | A conversation with Claude that uses the tools: NOT RUN |
+
+The whole-way test uses the real API, PostgreSQL, worker, runner and bridge. The `claude` program, FFmpeg,
+the drawing and the platforms are stand-ins in it; the first three have tests of their own with the real
+program (B9b, B10, B13), the platforms have none.
+
+## 3. Findings of the review of #111
 
 Tests are in `tests/test_studio_*.py`, named without `test_`.
 
@@ -58,7 +94,7 @@ Tests are in `tests/test_studio_*.py`, named without `test_`.
 | D5 | Fixed #112 | `hostile_json_is_refused_with_a_reason` |
 | D6 | Fixed #112 | `a_10000_clip_parent_chain_validates_quickly` |
 | D7 | Fixed #112 | Summaries and paging: `project_list_pages_without_gaps` |
-| D8 | Removed #117 | The Studio MCP server is gone. A creative job gets only the clips it needs: `a_part_gets_only_its_own_clips` |
+| D8 | Removed #117, new in #130 | The old MCP server is gone; the new bridge has no rights of its own: `the_bridge_can_do_no_more_than_its_person`. A creative job gets only the clips it needs: `a_part_gets_only_its_own_clips` |
 | D9 | Removed #112 | The preview app is gone, and nothing opens the disk without its marker: `nothing_is_touched_without_the_mounted_disk` |
 | D10 | Fixed #113 | Checked at approval, with the reason: `a_format_problem_is_named_before_posting` |
 | D11 | Fixed #113 | `a_full_quota_waits` |
@@ -78,45 +114,81 @@ Tests are in `tests/test_studio_*.py`, named without `test_`.
 
 The B8 code was removed because everything it did well was ported. It stays in the history of #111.
 
-## 3. What was tested
-
-- Against fakes: every publishing path, two real PostgreSQL sessions for races, killed workers.
-- With real FFmpeg, in CI only: exports, joins, proxies, sound in step.
-- Migrations 0059-0063: up, down to 0055 and up again on an empty database; each refuses to go
-  down while it holds data that would be lost.
-- **Never run:** a live Instagram, Threads or YouTube call, a real Claude job, the creative
-  container, a restore of Studio media, load with real 4K files.
-
 ## 4. Not possible with what exists
 
 | Request | Why | What it needs |
 |---|---|---|
-| Rendering an edited native timeline exactly as the editor shows it | Studio's own compositor draws a stated subset (docs/54); the editor's source is not in this repository | The editor's team confirms the assumptions; for the rest the editor delivers the parts |
-| GPT Image | Built (docs/54, Pictures), off; never run against OpenAI | The owner's key, price and budget |
-| AI Awaaz from the server | It is connected to a person's Claude account | A server API key and a budget |
+| An edited native timeline exactly as the editor shows it | The editor's source is not in this repository; Studio draws a stated subset on stated assumptions (`ASSUMED` in `drawable.py`) | The editor's team compares and confirms; for the rest the editor delivers the parts |
+| AI Awaaz from the server | It is connected to a person's Claude account | A server login and a budget |
 | Synchronising with a "Spasta Calendar" | Aureon has no calendar service | Nothing, if the Studio calendar is enough |
+| Preparing a post and stopping before it is public, as a rehearsal | Not built; the login check sends nothing | A test account is the safer rehearsal |
+| MCP while the API sits behind Cloudflare Access | The bridge has no Access login | A decision of the owner about an Access login for it |
 | Reach over a week as unique people; units of Reels watch time | Meta's pages do not say | Shown as "not stated" |
 
-## 5. Before production
+## 5. What the frontend has to do
 
-1. Review and merge in order; re-run `deploy/sql/roles.sql` after the migrations.
-2. Platform apps, their secrets, and app review where Meta or Google asks for it.
-3. **One test account per platform, and permission to post to it.** Test one post of every type.
-4. Check that Meta can download media through Cloudflare: the public route allows 60 requests a
-   minute per address, which could be too few for a large carousel.
-5. For creative jobs: a separate Claude login, budgets, and a first small job. A job can reach the
-   internet and read that login.
-6. **A copy of the media.** The nightly backup holds Studio's tables only; videos exist once.
-7. Leave retention off until a restore was tried.
+docs/55 has every screen with its calls. Before it can go live:
 
-## 6. Resources
+1. Generate types from `docs/openapi-studio.json`, and send the session cookie and `X-CSRF-Token`.
+2. Compare Studio's frames with the editor's for each entry of `ASSUMED`, and report which are wrong.
+   Until then `STUDIO_COMPOSITOR_ENABLED` stays off, and edited native timelines need delivered parts.
+3. Own the export of the timeline schema (`creative_delivery.SCHEMA_FILE` is a copy from Phase 1.12) and
+   say when it changes.
+4. Show unknown numbers as unknown, `needs_review` without "try again", and `drawable: false` with its reason.
+5. Name the page for `STUDIO_CONNECT_PAGE`.
 
-| | Limit |
+## 6. Live tests that are missing
+
+In this order; each needs the owner's permission.
+
+| Test | Needs | Cost |
+|---|---|---|
+| Import, edit, export and check one real video per brand | A deployed `studio-worker` | none |
+| Restore drill from another disk | A backup target | none |
+| Login and `check` per platform | Platform apps, one test account each | none |
+| One post of every type to a test account, then its numbers after a day | The above; posts are public | none |
+| One small creative project | Claude login for the container, budget | up to the `max_usd` chosen |
+| One picture | OpenAI key, price list, budget | the price of one |
+| One text and one edit proposal | `STUDIO_TEXT_BUDGET_USD` | cents |
+| MCP with Claude Code, reading only | A login | none beyond the person's Claude plan |
+
+Also not measured: large 4K files, and a history of thousands of posts.
+
+## 7. Resources
+
+| | Limit or measurement |
 |---|---|
 | `studio-worker` | at most 2 CPUs with a low weight, 2 GB; one encoder at `nice 19` |
 | `studio-creative` | off by default, one job at a time |
+| Drawing 1080x1920 on 2 cores | still picture 54 frames a second, video with title 6, slow zoom 3.3, turning zoom 2.3; at most 521 MB. A 30 s reel of moving video takes several minutes |
+| Checks | 1.4 s for a 17 s video |
+| Backup | one copy at a time, 20 MB/s, 20 GB per brand and night; as much space as the media without proxies |
 | Scheduler | tasks in the existing scheduler, no new service |
 | Disk | everything under `STUDIO_DIR` on the HDD; cache up to `STUDIO_CACHE_MAX_GB`, nothing new below `STUDIO_MIN_FREE_GB` |
 
-No hardware is needed. PostgreSQL stays on the HDD, by an earlier decision of the owner; "databases
-on the SSD" in the request for this work contradicts that and was not carried out.
+No GPU, SSD or other hardware is needed to run it. A backup needs a second disk or network share that the
+owner already has: with one disk there is no independent copy. PostgreSQL stays where it is.
+
+## 8. Before production
+
+1. Review and merge in order. **Merging to `main` deploys by itself**, so each merge needs its own decision.
+2. 0056-0058 belong to the open PRs #104-#106: if those merge first, set `down_revision` of 0059 to the
+   new head, and compare the list of budgets in 0061 with theirs.
+3. Back up the database, migrate 0059 to 0068, re-run `deploy/sql/roles.sql`, grant people their brands.
+4. Start `studio-worker`. Everything else stays off until its live test:
+
+| Switch on | Setting | First |
+|---|---|---|
+| Drawing | `STUDIO_COMPOSITOR_ENABLED` | Compared with the editor; font files with their licences |
+| Publishing | `STUDIO_PUBLIC_BASE_URL`, app ids and secrets, `STUDIO_PUBLISHING_ENABLED` | `GET /publishing/setup` names nothing missing; Meta can download media through Cloudflare (60 requests a minute per address) |
+| Insights | `STUDIO_INSIGHTS_ENABLED` | Connected accounts |
+| Creative jobs | `STUDIO_CREATIVE_ENABLED` and two budgets | A separate Claude login: a job can reach the internet and read it |
+| Texts, pictures | `STUDIO_TEXT_BUDGET_USD`; `STUDIO_IMAGE_BUDGET_USD`, `STUDIO_IMAGE_MAX_USD_EACH` | Key and prices |
+| Content rules | `STUDIO_AUTOMATION_ENABLED` | Creative jobs have worked for a while |
+| Media backup | `STUDIO_BACKUP_DIR` | Another disk. **Until then every video exists once**: the nightly backup holds tables only |
+| Deleting | `STUDIO_RETENTION_ENABLED` | A restore was tested |
+
+5. Going back: switch the setting off. Each migration refuses to go down while it holds data that would
+   be lost.
+
+Aquakart is refused by a database constraint, and none of this touches its automation in Aqua CRM.

@@ -74,6 +74,9 @@
   read back, monthly restore tests, restore of missing, damaged or deleted files, limits on space,
   amount and speed. Retention deletes nothing without a checked copy and a tested restore
   (`STUDIO_DELETE_NEEDS_BACKUP`). Migration **0068** (1 table).
+- `scripts/studio_mcp.py`: Studio as MCP tools, as a client of the API with a person's own login.
+  Reading by default; `--allow edit|spend|schedule` adds more; approving is never offered. One test
+  goes the whole way from a brief to the archive through it. No migration.
 
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 

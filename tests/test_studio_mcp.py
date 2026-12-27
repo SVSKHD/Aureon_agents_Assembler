@@ -1,0 +1,211 @@
+"""Studio's MCP bridge without a server: the protocol, the tools and the session file."""
+
+from __future__ import annotations
+
+import json
+import stat
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import studio_mcp as mcp  # noqa: E402
+
+SESSION = {"url": "https://studio.test", "cookie": "s=1", "csrf": "c"}
+CONTRACT = json.loads(mcp.CONTRACT.read_text())
+# Changes that the bridge leaves to a person in Studio. A new route has to be put here or in TOOLS.
+LEFT_OUT = {
+    "POST /brands/{brand}/accounts/connect", "POST /brands/{brand}/accounts/connect/complete",
+    "POST /brands/{brand}/accounts/{account_id}/check",
+    "POST /brands/{brand}/accounts/{account_id}/disconnect", "POST /brands/{brand}/backup",
+    "POST /brands/{brand}/content-rules", "DELETE /brands/{brand}/content-rules/{rule_id}",
+    "PUT /brands/{brand}/content-rules/{rule_id}", "DELETE /brands/{brand}/grants/{user_id}",
+    "PUT /brands/{brand}/grants/{user_id}", "POST /brands/{brand}/library",
+    "POST /brands/{brand}/library/lookup", "POST /brands/{brand}/library/templates",
+    "PATCH /brands/{brand}/library/{item_id}", "POST /brands/{brand}/media/recheck",
+    "POST /brands/{brand}/projects/{project_id}/approvals",
+    "DELETE /brands/{brand}/projects/{project_id}/approvals/{approval_id}",
+    "POST /brands/{brand}/projects/{project_id}/assets",
+    "PUT /brands/{brand}/projects/{project_id}/media",
+    "POST /brands/{brand}/projects/{project_id}/media/archive",
+    "POST /brands/{brand}/projects/{project_id}/media/restore",
+    "POST /brands/{brand}/projects/{project_id}/narration",
+    "PUT /brands/{brand}/projects/{project_id}/narration",
+    "POST /brands/{brand}/projects/{project_id}/parts",
+    "POST /brands/{brand}/projects/{project_id}/proxies",
+    "POST /brands/{brand}/projects/{project_id}/revisions",
+    "POST /brands/{brand}/projects/{project_id}/uploads",
+    "DELETE /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
+    "PUT /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
+    "POST /brands/{brand}/projects/{project_id}/uploads/{upload_id}/complete",
+    "POST /brands/{brand}/publications/{publication_id}/resolve",
+    "PUT /brands/{brand}/retention", "PUT /brands/{brand}/slots", "PUT /brands/{brand}/voice",
+}  # fmt: skip
+
+
+def server(*allow: str, answer: Any = None) -> tuple[mcp.Server, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer or httpx.Response(200, json={"ok": True})
+
+    return mcp.Server(SESSION, allow, transport=httpx.MockTransport(handle)), seen
+
+
+async def ask(s: mcp.Server, method: str, **params: Any) -> Any:
+    out = await s.handle({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+    assert out is not None and out["id"] == 7
+    return out.get("result", out.get("error"))
+
+
+async def call(s: mcp.Server, name: str, **args: Any) -> tuple[bool, str]:
+    r = await ask(s, "tools/call", name=name, arguments=args)
+    return not r["isError"], r["content"][0]["text"]
+
+
+def test_every_changing_route_is_offered_or_left_out_on_purpose() -> None:
+    changing = {
+        f"{method.upper()} {path.removeprefix(mcp.API)}"
+        for path, methods in CONTRACT["paths"].items()
+        for method in methods
+        if method != "get"
+    }
+    offered = {f"{t.method.upper()} {t.path}" for t in mcp.TOOLS.values() if t.method != "get"}
+    assert offered | LEFT_OUT == changing and not offered & LEFT_OUT
+    for name, t in mcp.TOOLS.items():
+        need = CONTRACT["paths"][mcp.API + t.path][t.method]["x-permission"]
+        # Never approving, connecting or administering, whatever is allowed.
+        assert need in {"view": ("view", "signed-in"), "edit": ("edit",), "spend": ("edit",),
+                        "schedule": ("publish",)}[t.level], name  # fmt: skip
+        assert ("COSTS MONEY" in t.about) == (t.level == "spend"), name
+
+
+def test_only_reading_unless_more_is_allowed() -> None:
+    s, _ = server()
+    assert {t.level for t in s.tools.values()} == {"view"}
+    s, _ = server("edit")
+    assert {t.level for t in s.tools.values()} == {"view", "edit"}
+    with pytest.raises(mcp.SetupError):
+        server("approve")
+
+
+async def test_a_tool_that_is_not_allowed_cannot_be_called() -> None:
+    s, seen = server()
+    r = await ask(s, "tools/call", name="start_creative_job", arguments={"brand": "svskhd"})
+    assert r["code"] == -32602 and "--allow spend" in r["message"]
+    assert (await ask(s, "tools/call", name="approve"))["code"] == -32602 and seen == []
+
+
+async def test_both_kinds_of_clients_are_served() -> None:
+    s, _ = server()
+    old = await ask(s, "initialize", protocolVersion="2025-06-18", capabilities={})
+    assert (old["protocolVersion"], old["serverInfo"]["name"]) == ("2025-06-18", "spasta-studio")
+    assert (await ask(s, "initialize", protocolVersion="1999"))["protocolVersion"] == "2025-11-25"
+    assert await s.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}}  # fmt: skip
+    new = await ask(s, "server/discover", _meta=meta)
+    assert new["supportedVersions"] == ["2026-07-28"] and new["resultType"] == "complete"
+    listed = await ask(s, "tools/list", _meta=meta)
+    assert listed["cacheScope"] == "private" and listed["ttlMs"] > 0
+    bad = await ask(
+        s, "tools/list", _meta={"io.modelcontextprotocol/protocolVersion": "2030-01-01"}
+    )
+    assert bad["code"] == -32022 and bad["data"]["supported"] == ["2026-07-28"]
+    assert (await ask(s, "resources/list"))["code"] == -32601
+    assert (await s.handle(["x"]))["error"]["code"] == -32600  # type: ignore[index]
+
+
+async def test_inputs_come_from_the_contract() -> None:
+    s, _ = server("edit", "spend", "schedule")
+    tools = {t["name"]: t for t in (await ask(s, "tools/list"))["tools"]}
+    assert len(tools) == len(mcp.TOOLS)
+    edits = tools["apply_edits"]["inputSchema"]
+    assert {"brand", "project_id", "base_revision", "edits"} == set(edits["required"])
+    assert "SetClip" in edits["$defs"]
+    text = json.dumps(list(tools.values()))
+    assert "#/components" not in text
+    for t in tools.values():
+        defs = t["inputSchema"].get("$defs", {})
+        for ref in mcp.re.findall(r'#/\$defs/([^"]+)"', json.dumps(t)):
+            assert ref in defs, (t["name"], ref)
+    assert tools["get_project"]["annotations"]["readOnlyHint"] is True
+    assert tools["queue_approved_post"]["annotations"]["openWorldHint"] is True
+
+
+async def test_a_call_is_the_api_request_of_this_person() -> None:
+    s, seen = server("edit")
+    ok, text = await call(s, "get_clips", brand="svskhd", project_id="a/../b", number=2,
+                          without_scene=True, limit=5)  # fmt: skip
+    r = seen[-1]
+    assert ok and json.loads(text) == {"ok": True}
+    assert r.url.raw_path.startswith(
+        b"/api/v1/studio/brands/svskhd/projects/a%2F..%2Fb/revisions/2"
+    )
+    assert dict(r.url.params) == {"without_scene": "true", "limit": "5"}
+    assert (r.headers["cookie"], r.headers["x-csrf-token"]) == ("s=1", "c")
+    await call(s, "apply_edits", brand="svskhd", project_id="p", base_revision=1, edits=[])
+    assert json.loads(seen[-1].content) == {"base_revision": 1, "edits": []}
+    n = len(seen)
+    assert await call(s, "get_project", brand="svskhd", project_id="..") == (
+        False, "Invalid project_id.",
+    )  # fmt: skip
+    assert (await call(s, "get_project", brand="svskhd"))[1] == "Missing argument: project_id"
+    assert (await call(s, "list_brands", admin=True))[1] == "Unknown argument: admin"
+    assert len(seen) == n
+
+
+async def test_problems_are_told_without_secrets() -> None:
+    refused = httpx.Response(409, json={"detail": {"code": "budget_exceeded", "message": "No."}})
+    s, _ = server(answer=refused)
+    ok, text = await call(s, "list_brands")
+    assert not ok and "budget_exceeded" in text
+    s, _ = server(answer=httpx.Response(401))
+    assert "login ended" in (await call(s, "list_brands"))[1]
+    s, _ = server("edit", answer=httpx.ReadTimeout("x"))
+    lost = await call(s, "cancel_job", brand="svskhd", job_id="1")
+    assert "may have been carried out" in lost[1]
+    s, _ = server(answer=httpx.Response(200, text="x" * (mcp.MAX_ANSWER + 1)))
+    assert "too long" in (await call(s, "list_brands"))[1]
+
+
+def test_the_session_is_private_and_never_sent_in_the_clear(tmp_path: Path) -> None:
+    path = tmp_path / "d" / "session.json"
+    mcp.store(SESSION, path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and mcp.load(path) == SESSION
+    path.chmod(0o644)
+    with pytest.raises(mcp.SetupError, match="Others can read"):
+        mcp.load(path)
+    for url in ("http://studio.example.com", "ftp://x", "https://a:b@x", "nothing"):
+        with pytest.raises(mcp.SetupError):
+            mcp.safe_url(url)
+    assert mcp.safe_url("http://127.0.0.1:8000/") == "http://127.0.0.1:8000"
+
+
+def test_the_real_program_speaks_one_message_per_line(tmp_path: Path) -> None:
+    path = tmp_path / "session.json"
+    mcp.store({**SESSION, "url": "http://127.0.0.1:9"}, path)  # nothing listens there
+    lines = [
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}',
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}', "not json",
+        '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_brands"}}',
+    ]  # fmt: skip
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "studio_mcp.py"), "serve"],
+        input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=30,
+        env={"STUDIO_MCP_SESSION": str(path)}, check=False,
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    first, broken, last = (json.loads(x) for x in r.stdout.splitlines())
+    assert first["result"]["protocolVersion"] == "2025-11-25"
+    assert broken["error"]["code"] == -32700
+    assert "cannot be reached" in last["result"]["content"][0]["text"]
