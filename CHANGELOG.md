@@ -31,6 +31,8 @@
 - New opt-in worker `python -m app.workers.studio` (compose profile `studio`).
 - Archive, restore and delayed deletion of published videos, nightly clean-up of leftovers, and a
   recheck after a restore from backup. Deleting is off by default (`STUDIO_RETENTION_ENABLED`).
+- Spasta Studio: the API contract is `docs/openapi-studio.json`, kept equal to the API by a test;
+  handoff to the frontend (docs/55) and readiness report (docs/56).
   Migration **0063** (3 columns).
 - The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
   exemptions are gone; everything in use was ported. It stays in the git history.

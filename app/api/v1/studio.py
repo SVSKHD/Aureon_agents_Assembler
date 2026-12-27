@@ -382,6 +382,7 @@ async def create_revision(
 @router.get(
     "/brands/{brand}/projects/{project_id}/assets/{asset_id}/content",
     response_class=Response,
+    responses={206: {"description": "Part of the file"}, 416: {"description": "Bad range"}},
     openapi_extra=HIDDEN,
 )
 async def asset_content(

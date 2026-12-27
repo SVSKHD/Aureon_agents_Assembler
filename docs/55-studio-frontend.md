@@ -1,0 +1,153 @@
+# 55. Spasta Studio: handoff to the ASTRA frontend
+
+The contract is `docs/openapi-studio.json` (52 paths). Generate types from it. A test fails when the
+API and that file differ; `python scripts/export_studio_openapi.py` writes it again, and the diff
+shows what the frontend has to follow. The rules behind the API are in docs/54-studio.md.
+
+No ASTRA code was changed. The API is not deployed yet.
+
+## Every request
+
+- Base path `/api/v1/studio`, same origin, `credentials: "include"`. The session is the Spasta one.
+- Every request that is not a GET sends `X-CSRF-Token`, the value of the CSRF cookie.
+- `x-permission` in the contract names what a route needs: `view`, `edit`, `approve`, `publish`,
+  `connect` (per brand, from `GET /brands`), `admin` or `signed-in`. Hide what a person may not do;
+  the server refuses it anyway.
+- A brand without a permission answers 404, for administrators too. `GET /brands` may be empty: show
+  "ask an administrator for access", and to administrators the page for `GET /grants`.
+- Times are UTC with offset. Send `publish_at` with its offset. Calendar days, weekly slots and
+  report weeks are Asia/Kolkata.
+- A request with an `idempotency_key` can be repeated safely. Make one key (8-120 of
+  `A-Z a-z 0-9 . _ : -`) when a person starts an action, and keep it for retries of that action.
+
+## Errors
+
+`{"detail": {"code", "message"}}`. The message is one English sentence that can be shown. Signing in
+(401), CSRF and the administrator role (403) answer a plain string in `detail`; a malformed request
+(422) answers FastAPI's list. Codes that need more than showing the message:
+
+| Code | Do |
+|---|---|
+| `revision_conflict` | Somebody saved first. Load the project again and let the person apply the change to it |
+| `render_required` | Offer the export (`POST .../renders`), then approve |
+| `parts_missing`, `part_outdated` | Read the render plan again |
+| `upload_offset` | `GET` the upload and go on from `offset` |
+| `duplicate_publication` | Open the existing post; offer reschedule |
+| `account_unavailable`, `reconnect_required`, `insights_not_allowed` | Offer to connect the account again |
+| `asset_archived` | Offer restore |
+| `asset_purged` | Say that the local file is gone; there is no undo |
+| `queue_full` | Wait for the brand's open jobs |
+| `budget_exceeded` | Show `GET .../creative`: budget, used, available |
+| `publishing_disabled`, `creative_disabled`, `texts_disabled`, `platform_not_configured` | Switched off on the server; hide or disable the action |
+| `storage_unavailable`, `storage_low` | The media disk needs an administrator |
+
+## Background jobs
+
+A 202 answers a job. Poll `GET /brands/{brand}/jobs/{id}` every 2 seconds, after a minute every
+10, and stop while the page is hidden. There is no event stream, on purpose: the worker saves
+progress every 15 seconds, so a stream would say nothing more.
+
+`queued -> running -> succeeded | failed | cancelled | needs_review`. `needs_review` means that
+paid or external work ended without a known result. It is never repeated by itself; say so.
+`error_code` and `error` are set on `failed` and `needs_review`.
+
+## Screens and their calls
+
+**Project list.** `GET /brands/{brand}/projects?state&cursor&limit`: pass `next_cursor` on until it is
+null. Items are summaries without timelines.
+
+**Import.** `POST .../imports {folder, idempotency_key}`, poll the job, open the project.
+
+**Project.** `GET .../projects/{id}`: assets, current title and caption, active approval. Play
+`asset.url` in a `<video>`; it supports ranges. `url` is null while a file is archived or deleted.
+
+**Editor, imported video** (`native: false`).
+1. `POST .../proxies {asset_id}` once and seek in the proxy; its frame numbers are the original's.
+2. `POST .../cuts {base_revision, segments: [[from, to), ...]}` in source frames. The whole range
+   `[[0, frames]]` restores the original.
+3. A preview of a cut needs no render: play the kept ranges of the proxy one after another.
+
+**Editor, native timeline** (`native: true`).
+1. `GET .../revisions/{n}/outline`, then `/clips?scene_id=` for what is on the screen.
+2. `POST .../edits {base_revision, edits}`: up to 200 edits make one revision, or none. `set` is a
+   JSON merge patch. Save when a person pauses, not on every key stroke: each save stores a
+   whole revision.
+3. The answer's `changed_parts` names the scenes to draw again.
+4. The editor's compositor makes missing scene parts; see "Exports" in docs/54-studio.md for the
+   exact demands. **Its code is not in this repository. Until it exists, a native project with a
+   changed picture cannot be exported here**, except through a creative job of kind `parts`.
+
+**Undo.** Revisions never change. Load an older one and save its content as a new revision.
+
+**Upload.** `POST .../uploads {filename, bytes, role}`, then `PUT .../uploads/{id}?offset=` with raw
+bytes, one piece after another, each at most `max_piece_bytes`; the answer has the next `offset`.
+Then `POST .../complete` and poll the job.
+
+**Export.** `GET .../revisions/{n}/render-plan`, then `POST .../renders`. 200 has `export`: nothing
+had to be rendered. 202 has `job`.
+
+**Approve.** `POST .../approvals {revision, video_asset_id?, destinations}`. Show exactly what the
+answer's `artifact` holds: for every destination the account, post type, title, caption, media and
+options. This is what will be posted. A new revision ends the approval and cancels unsent posts;
+warn before saving when there are any.
+
+| Platform | Post types | Options |
+|---|---|---|
+| instagram | reel, image, carousel, story | `share_to_feed` (reel) |
+| threads | text, image, video, carousel | none |
+| youtube | video, short | `made_for_kids` (**required**), `privacy`, `synthetic_media`, `category_id`, `tags`, `notify_subscribers` |
+
+**Schedule.** `POST .../publications {approval_id, slots: [{account_id, publish_at}], idempotency_key}`.
+One post per project and account. To post now, send a time a minute ahead.
+
+| Status | Show | Offer |
+|---|---|---|
+| `scheduled` | waiting | reschedule, cancel |
+| `processing` | the platform prepares it; nothing is visible yet | cancel |
+| `publishing` | being sent | nothing |
+| `published` | `permalink`, when there is one | insights |
+| `failed`, `missed` | nothing was posted; show `error` | reschedule |
+| `cancelled` | nothing was posted | schedule again |
+| `needs_review` | **nobody knows whether it was posted; look at the account** | `POST .../resolve` with the post's id, or `not_posted` |
+
+Never offer "try again" for `needs_review`: that is how a video gets posted twice.
+
+**Accounts.** `POST .../accounts/connect {platform}`, then send the browser to `authorize_url`. The
+platform sends it to the server, and the server to `STUDIO_CONNECT_PAGE` (now `/dev/studio`; the
+frontend may choose another path) with `?studio_connect=<result>&platform=<platform>`. On `ready`,
+call `POST .../accounts/connect/complete` from the same browser session, for the brand it was started
+for: keep the brand in `sessionStorage`. Other results are `access_denied`, `login_expired`,
+`no_pending_login`, `duplicate_callback`, `bad_callback` and `unavailable`: offer to start again.
+`GET /publishing` says what is switched on.
+
+**Calendar.** `GET .../calendar?from&to` for a brand, `GET /calendar` for all of a person's brands.
+Entries are the publications themselves. `free_slots` are planned times without a post
+(`PUT .../slots`). Aquakart does not appear: its calendar is in Aqua CRM.
+
+**Insights and reports.** `GET .../publications/{id}/insights`, `/accounts/{id}/insights`, `/reports`,
+`/reports/{monday}`. **A missing or null number is "not known". Never show 0 for it.** Show
+`posts_unknown` beside a total, `final: false` as provisional, `unit: null` without a unit, and the
+report's `notes`. `measures` and `engagement` are since publication, not for the week.
+
+**AI.** `GET .../creative` for limits and the budget left, `POST .../creative` to start (reason and
+`max_usd` are required), `/creative/runs` for costs; `cost_usd: null` is unknown, not free.
+`POST .../texts` answers suggestions and saves nothing.
+
+**Media.** `GET .../media` says what is archived, whether more can be and why not. Archiving is
+undone with `restore` until `delete_at`.
+
+## Not there, so do not build a screen for it
+
+- Voice (AI Awaaz) and picture (GPT Image) generation: no provider is connected to the server.
+- TikTok, Facebook, LinkedIn.
+- Editing a post after it was published, and deleting it from the platform.
+- Creating brands: a brand is a database row made by a migration.
+
+## Order that gives something usable early
+
+1. Brands, project list, project page, player.
+2. Import, title and caption, approval.
+3. Accounts, schedule, publication status, calendar.
+4. Cuts with a proxy, export.
+5. Insights, reports, media, AI.
+6. Native timeline editor, once its compositor is decided.
