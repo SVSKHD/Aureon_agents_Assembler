@@ -16,6 +16,7 @@ from app.models.auth import AuditEvent
 from app.models.studio import StudioJob
 from app.studio import jobs
 from app.studio.errors import StudioError
+from app.studio.run import Outcome
 from app.studio.settings import set_studio_settings
 from app.workers import studio as ws
 from tests.studio_helpers import (
@@ -343,7 +344,7 @@ async def test_worker_results_retry_cancel_and_errors(
     async with make_env() as env:
         w = worker(settings, env.maker)
 
-        async def handler(run: ws.JobRun) -> ws.Outcome:
+        async def handler(run: ws.JobRun) -> Outcome:
             what = run.job.payload["do"]
             if what == "retry" and run.job.attempts == 1:
                 raise ws.RetryLater("busy", "Busy", 0)
@@ -354,7 +355,7 @@ async def test_worker_results_retry_cancel_and_errors(
             if what == "wait":
                 await asyncio.wait_for(run.cancel.wait(), 5)
                 run.check()
-            return ws.Outcome({"did": what})
+            return Outcome({"did": what})
 
         lane = ws.Lane("t", {"t": handler})
         monkeypatch.setattr(ws, "BEAT_SECONDS", 0.05)
