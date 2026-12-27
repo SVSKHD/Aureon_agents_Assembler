@@ -52,6 +52,18 @@ class StudioSettings(BaseSettings):
     STUDIO_CREATIVE_MAX_MINUTES: int = Field(default=60, ge=1, le=360)
     # Models a person may choose; the first is the default.
     STUDIO_CREATIVE_MODELS: list[str] = Field(default=["opus", "sonnet"], min_length=1)
+    # Pictures by OpenAI (OPENAI_API_KEY, priced in AI_MODEL_PRICES), per month, inside the creative
+    # budgets above. 0 = off.
+    STUDIO_IMAGE_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
+    # The most one picture can cost at the largest size and quality. Reserved per picture; at 0
+    # nothing can be made, because the provider has no cost limit of its own.
+    STUDIO_IMAGE_MAX_USD_EACH: Decimal = Field(default=Decimal(0), ge=0, le=50)
+    STUDIO_IMAGE_MODELS: list[str] = Field(
+        default=["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"], min_length=1
+    )
+    # The MCP server in CREATIVE_MCP_CONFIG (.env.creative) that speaks text, e.g. "aiawaaz".
+    # Empty = narration comes from uploads only.
+    STUDIO_NARRATION_MCP: str = Field(default="", pattern=r"^[A-Za-z0-9_-]{0,40}$")
     # Short texts (titles, captions) through Aureon's Claude gateway, per month. 0 = off.
     STUDIO_TEXT_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10_000)
 
@@ -76,7 +88,7 @@ class StudioSettings(BaseSettings):
     STUDIO_YOUTUBE_CLIENT_ID: str = ""
     STUDIO_YOUTUBE_CLIENT_SECRET: SecretStr = SecretStr("")
 
-    @field_validator("STUDIO_CREATIVE_MODELS")
+    @field_validator("STUDIO_CREATIVE_MODELS", "STUDIO_IMAGE_MODELS")
     @classmethod
     def _model_names(cls, v: list[str]) -> list[str]:
         if not all(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,63}", m) for m in v):

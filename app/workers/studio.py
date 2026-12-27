@@ -22,15 +22,17 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.registry import AgentRegistry, AgentSpec, Heartbeat
-from app.core.config import Settings, get_settings
+from app.core.config import Settings
 from app.core.logging import configure_logging, get_logger
 from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import StudioJob
+from app.services import app_settings
 from app.services.health import check_data_root
 from app.studio import importer, jobs, rendering, retention
 from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
+from app.studio.images import run_image
 from app.studio.media import MediaTools
 from app.studio.publisher import run_publish
 from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, RetryLater
@@ -78,6 +80,8 @@ LANES: tuple[Lane, ...] = (
     ),
     # One Claude job at a time, waited for here and run by the isolated runner.
     Lane("creative", {"creative": run_creative}),
+    # Pictures by OpenAI: waiting for the network, no work for this server.
+    Lane("image", {"image": run_image}, per_brand=1, total=3),
     # One slot per brand: MotionDozze, SVSKHD and SevenHills Tirupati never wait for each other.
     Lane("publish", {"publish": run_publish}, per_brand=1, total=3),
 )
@@ -214,7 +218,7 @@ class StudioWorker:
 
 
 async def main() -> int:
-    settings = get_settings()
+    settings = await app_settings.worker_settings()
     configure_logging(settings.LOG_LEVEL)
     check_data_root(settings)  # refuse to run without the HDD
     engine = build_engine(settings)
@@ -241,6 +245,10 @@ async def main() -> int:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, worker.stopping.set)
+    # The OpenAI key and prices come from Aureon's settings; a change restarts this worker.
+    app_settings.start_worker_watch(
+        settings, maker, worker.stopping, ("OPENAI_", "AI_MODEL_PRICES"), None
+    )
     log.info("studio_worker_started", worker_id=worker.worker_id)
     # One loop per slot, so one brand's long upload leaves the others their own.
     lanes = [
@@ -263,4 +271,4 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    app_settings.run_worker(main, "app.workers.studio")

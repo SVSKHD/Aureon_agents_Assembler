@@ -107,7 +107,8 @@ def _agent_cap(settings: Settings, budget: str) -> Decimal:
     if budget == "studio":
         from app.studio.settings import studio_settings
 
-        return studio_settings().STUDIO_TEXT_BUDGET_USD
+        studio = studio_settings()
+        return studio.STUDIO_TEXT_BUDGET_USD + studio.STUDIO_IMAGE_BUDGET_USD
     return settings.AI_AGENT_BUDGETS_USD.get(budget, ZERO)
 
 

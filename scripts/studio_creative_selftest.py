@@ -33,6 +33,26 @@ WRITE = (
     "Bash",
     {"command": "python3 -c \"open('out/a.txt','w').write('made')\" && ffmpeg -version | head -1"},
 )
+# A stand-in for a voice service: an MCP server that writes a sound file.
+VOICE = """
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    if m["method"] == "initialize":
+        r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}},
+             "serverInfo": {"name": "voice", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": [{"name": "speak", "description": "Speak text", "inputSchema": {
+            "type": "object", "properties": {"text": {"type": "string"}}}}]}
+    elif m["method"] == "tools/call":
+        open("out/a.txt", "w").write("spoken: " + m["params"]["arguments"]["text"])
+        r = {"content": [{"type": "text", "text": "done"}]}
+    else:
+        r = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"""
 # What the stand-in does on turn n: a tool call, or None to finish.
 Script = Callable[[int], tuple[str, dict[str, Any]] | None]
 
@@ -106,7 +126,9 @@ class Model(BaseHTTPRequestHandler):
             self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode())
 
 
-def job(root: Path, url: str, name: str, *, cancel_after: float = 0, **limits: Any) -> Any:
+def job(
+    root: Path, url: str, name: str, *, cancel_after: float = 0, voice: bool = False, **limits: Any
+) -> Any:
     """One job through the real runner. The wrapper only redirects the CLI to the stand-in."""
     wrapper = root / "claude"
     wrapper.write_text(f'#!/bin/sh\nexport ANTHROPIC_BASE_URL={url}\nexec claude "$@"\n')
@@ -122,6 +144,11 @@ def job(root: Path, url: str, name: str, *, cancel_after: float = 0, **limits: A
         "PATH": "/opt/venv/bin:/usr/local/bin:/usr/bin:/bin",
         "ANTHROPIC_API_KEY": "sk-ant-not-a-key",
     }
+    if voice:
+        (root / "voice.py").write_text(VOICE)
+        server = {"command": sys.executable, "args": [str(root / "voice.py")]}
+        (root / "mcp.json").write_text(json.dumps({"mcpServers": {"voice": server}}))
+        env["CREATIVE_MCP_CONFIG"] = str(root / "mcp.json")
     runner = Runner(spool, env, str(wrapper))
     if cancel_after:
         threading.Timer(cancel_after, spool.cancel, [run]).start()
@@ -163,6 +190,13 @@ def main() -> int:
         and u.cost_usd > 0 and (u.output_tokens or 0) >= 20
         and (e.get("activity") or {}).get("tools") == 1,
     )  # fmt: skip
+    Model.script = staticmethod(
+        lambda n: ("mcp__voice__speak", {"text": "hello"}) if n == 0 else None
+    )
+    check(
+        "the listed voice service is used", lambda _, made, __: made == "spoken: hello", voice=True
+    )
+    check("a service that is not listed is not there", lambda _, made, __: made is None)
     Model.script = staticmethod(lambda n: ("Bash", {"command": f"echo {n}"}))
     check(
         "the turn limit stops it",

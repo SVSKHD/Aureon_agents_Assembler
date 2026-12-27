@@ -3,6 +3,10 @@
 GET  /brands/{brand}/creative            limits, budget and what is left this month
 POST /brands/{brand}/creative            start a Claude job: a new project, missing parts, files
 GET  /brands/{brand}/creative/runs       every run with its reason, tokens and cost
+POST .../projects/{id}/images            pictures by OpenAI, or the ones made before
+GET|PUT /brands/{brand}/voice            the brand's narrator
+POST .../projects/{id}/narration         which segments of a script are spoken already
+PUT  .../projects/{id}/narration         a file of the project speaks this segment
 POST .../projects/{id}/texts             suggest titles and captions (nothing is saved)
 
 A job is watched and cancelled like every other: GET|POST /brands/{brand}/jobs/{id}[/cancel].
@@ -17,19 +21,28 @@ import anyio
 from fastapi import APIRouter, Query, Request
 
 from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
-from app.auth.deps import DbSession
+from app.auth.deps import DbSession, SettingsDep
+from app.models.studio import StudioAsset, StudioBrand
 from app.schemas.studio import (
     StudioCreativeIn,
     StudioCreativeRunner,
     StudioCreativeRunOut,
     StudioCreativeStartedOut,
     StudioCreativeStatusOut,
+    StudioImagesIn,
+    StudioImagesStatus,
     StudioJobOut,
+    StudioNarrationIn,
+    StudioNarrationOut,
+    StudioSegmentOut,
+    StudioSpokenIn,
     StudioTextOut,
     StudioTextsIn,
     StudioTextsOut,
+    StudioVoiceIn,
+    StudioVoiceOut,
 )
-from app.studio import creative, projects, texts
+from app.studio import creative, images, narration, projects, texts
 from app.studio.access import CanEdit, CanView
 from app.studio.errors import StudioError
 from app.studio.settings import StudioSettingsDep
@@ -41,7 +54,7 @@ router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute
     "/brands/{brand}/creative", response_model=StudioCreativeStatusOut, openapi_extra=HIDDEN
 )
 async def creative_status(
-    ctx: CanView, db: DbSession, files: FilesDep, studio: StudioSettingsDep
+    ctx: CanView, db: DbSession, files: FilesDep, settings: SettingsDep, studio: StudioSettingsDep
 ) -> Any:
     now = await creative.used(db, ctx.brand)
     runner = await anyio.to_thread.run_sync(creative.runner_status, files)
@@ -61,6 +74,15 @@ async def creative_status(
         brand_budget_usd=studio.STUDIO_CREATIVE_BRAND_BUDGET_USD,
         brand_used_usd=now.brand,
         available_usd=max(left, Decimal(0)),
+        images=StudioImagesStatus(
+            enabled=images.available(settings, studio) is None,
+            models=images.models(settings, studio),
+            max_usd_each=studio.STUDIO_IMAGE_MAX_USD_EACH,
+            budget_usd=studio.STUDIO_IMAGE_BUDGET_USD,
+            used_usd=await images.used(db),
+        ),
+        narration_enabled=studio.STUDIO_CREATIVE_ENABLED
+        and await anyio.to_thread.run_sync(creative.voice_ready, files, studio),
     )
 
 
@@ -105,6 +127,97 @@ async def list_creative_runs(
 ) -> Any:
     """Newest first."""
     return await creative.list_runs(db, ctx.brand, limit)
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/images",
+    response_model=StudioCreativeStartedOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+)
+async def make_images(
+    project_id: ProjectId,
+    body: StudioImagesIn,
+    ctx: CanEdit,
+    db: DbSession,
+    settings: SettingsDep,
+    studio: StudioSettingsDep,
+) -> Any:
+    """The job's result names the new pictures. An unchanged request returns the earlier job."""
+    run, job, created = await images.request(
+        db, settings, studio, brand=ctx.brand, pid=project_id, actor=ctx.user_id,
+        body=body.model_dump(),
+    )  # fmt: skip
+    if created:
+        ctx.record(
+            db, "images_requested", project=project_id, job=str(job.id), count=body.count,
+            reason=run.reason, model=run.model, max_usd=str(run.max_cost_usd),
+        )  # fmt: skip
+    out = StudioCreativeStartedOut(
+        run=StudioCreativeRunOut.model_validate(run), job=StudioJobOut.model_validate(job)
+    )
+    await db.commit()
+    return out
+
+
+@router.get("/brands/{brand}/voice", response_model=StudioVoiceOut, openapi_extra=HIDDEN)
+async def get_voice(ctx: CanView, db: DbSession) -> Any:
+    return {"voice": (await _brand(db, ctx.brand)).voice}
+
+
+@router.put("/brands/{brand}/voice", response_model=StudioVoiceOut, openapi_extra=HIDDEN)
+async def put_voice(body: StudioVoiceIn, ctx: CanEdit, db: DbSession) -> Any:
+    """Choose the brand's narrator. Segments spoken with another voice then count as missing."""
+    b = await _brand(db, ctx.brand)
+    voice = body.voice.model_dump() if body.voice else None
+    if b.voice != voice:
+        ctx.record(db, "voice_changed", before=b.voice, after=voice)
+        b.voice = voice
+    await db.commit()
+    return {"voice": voice}
+
+
+async def _brand(db: DbSession, brand: str) -> StudioBrand:
+    b = await db.get(StudioBrand, brand)
+    assert b is not None  # the caller's access was checked
+    return b
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/narration",
+    response_model=StudioNarrationOut,
+    openapi_extra=HIDDEN,
+)
+async def check_narration(
+    project_id: ProjectId, body: StudioNarrationIn, ctx: CanView, db: DbSession
+) -> Any:
+    """Compares a script with the project's narration files. Changes nothing, costs nothing."""
+    await projects.get_project(db, ctx.brand, project_id)
+    assets = await projects.get_assets(db, ctx.brand, project_id)
+    voice = (await _brand(db, ctx.brand)).voice
+    return {"segments": narration.plan(body.model_dump()["segments"], voice, assets.values())}
+
+
+@router.put(
+    "/brands/{brand}/projects/{project_id}/narration",
+    response_model=StudioSegmentOut,
+    openapi_extra=HIDDEN,
+)
+async def set_narration(
+    project_id: ProjectId, body: StudioSpokenIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """For uploaded narration, also from a voice service's own page."""
+    await projects.get_project(db, ctx.brand, project_id, lock=True, active=True)
+    a = await db.get(StudioAsset, (ctx.brand, project_id, body.asset_id), populate_existing=True)
+    if a is None or a.role != "narration" or not a.available:
+        raise StudioError(404, "asset_not_found", "There is no such narration file.")
+    voice = (await _brand(db, ctx.brand)).voice
+    (row,) = narration.plan([body.segment.model_dump()], voice, [])
+    a.meta = {**(a.meta or {}), "narration": narration.note_of(row)}
+    ctx.record(db, "narration_set", project=project_id, asset=a.id, segment=row["id"])
+    seconds = (a.meta.get("media") or {}).get("seconds")
+    await db.commit()
+    return {**row, "asset_id": body.asset_id, "seconds": seconds}
 
 
 @router.post(
