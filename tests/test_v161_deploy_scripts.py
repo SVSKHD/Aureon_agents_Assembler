@@ -33,6 +33,8 @@ case "$*" in
   "image inspect"*) exit 0 ;;
   "compose config --quiet") exit "${CONFIG_RC:-0}" ;;
   "compose ps --quiet api") echo "cid-api"; exit 0 ;;
+  "compose config --images") printf '%s\n' ${PREBUILT_IMAGES:-} busybox:1.36.1; exit 0 ;;
+  "inspect --format"*:rel-*) echo "${PREBUILT_REV-$AUREON_GIT_SHA}"; exit 0 ;;
   "inspect --format"*) echo "${FAKE_REVISION-$AUREON_GIT_SHA}"; exit 0 ;;
   *"app.workers.deploy_progress"*)
     cat >>"$FAKE/progress.jsonl"
@@ -323,6 +325,75 @@ def test_a_build_failure_never_touches_the_database(dep: Deploy) -> None:
     calls = dep.docker()
     assert not any("migrate" in c for c in calls), calls
     assert (dep.fake / "rolled").exists()
+
+
+PREBUILT = {"PREBUILT_IMAGES": "aureon-music:dev aureon-agentic:dev aureon-agentic:dev"}
+
+
+def test_prebuilt_images_of_the_commit_are_used_instead_of_a_build(dep: Deploy) -> None:
+    (dep.logs / "DEPLOY_PREBUILT_ONLY").touch()
+    r = dep.run([f"200|{READY}"], PREBUILT_REV=dep.new, **PREBUILT)
+    assert r.returncode == 0, r.stdout
+    calls = dep.docker()
+    assert "compose build --quiet" not in calls
+    for img in ("aureon-agentic", "aureon-music"):
+        keep = calls.index(f"tag {img}:dev {img}:rollback")
+        assert keep < calls.index(f"tag {img}:rel-{dep.new[:12]} {img}:dev"), calls
+    assert dep.promoted() == dep.new
+
+
+def test_images_of_another_commit_are_not_used(dep: Deploy) -> None:
+    r = dep.run([f"200|{READY}"], PREBUILT_REV=dep.old, **PREBUILT)
+    assert r.returncode == 0, r.stdout
+    assert "compose build --quiet" in dep.docker()
+    assert not any(c.startswith("tag aureon") and ":rel-" in c for c in dep.docker())
+
+
+@pytest.mark.parametrize("images", ["", "aureon-agentic:dev"])
+def test_prebuilt_only_refuses_to_build(dep: Deploy, images: str) -> None:
+    (dep.logs / "DEPLOY_PREBUILT_ONLY").touch()
+    r = dep.run([f"200|{READY}"], PREBUILT_REV="", PREBUILT_IMAGES=images)
+    assert r.returncode == 3, r.stdout
+    assert "no prebuilt images" in r.stdout
+    assert not any(
+        c.startswith(("compose build", "compose up", "compose run")) for c in dep.docker()
+    )
+    assert dep.promoted() == dep.old and dep.head() == dep.old
+
+
+def ps(*rows: tuple[str, str, str, int]) -> str:
+    keys = ("Service", "State", "Health", "ExitCode")
+    return "\n".join(json.dumps(dict(zip(keys, r, strict=True))) for r in rows)
+
+
+@pytest.mark.parametrize(
+    ("rows", "bad"),
+    [
+        ([("migrate", "exited", "", 0), ("mount-check", "exited", "", 0)], None),
+        ([("coding-mount-check", "exited", "", 0)], None),
+        ([("coding-mount-check", "exited", "", 1)], "coding-mount-check"),
+        ([("migrate", "running", "", 0)], "migrate"),
+        ([("scheduler", "exited", "", 0)], "scheduler"),  # a service that stopped is not done
+        ([("coding-worker", "running", "unhealthy", 0)], "coding-worker"),
+    ],
+)
+def test_health_check_accepts_finished_one_shots_only(
+    tmp_path: Path, rows: list[tuple[str, str, str, int]], bad: str | None
+) -> None:
+    out = ps(("api", "running", "healthy", 0), *rows)
+    (tmp_path / "ps.json").write_text(out)
+    for name, body in (
+        ("docker", f"cat {tmp_path}/ps.json"),
+        ("curl", '[[ "$*" == *http_code* ]] && printf "{}\\n200"; exit 0'),
+    ):
+        (tmp_path / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "OPS_ENV_FILE": "/nonexistent"}
+    r = subprocess.run(
+        ["bash", str(ROOT / "scripts/ops/healthcheck.sh")], env=env, capture_output=True, text=True
+    )
+    assert r.returncode == (1 if bad else 0), r.stdout + r.stderr
+    assert [x.split()[1] for x in r.stdout.splitlines() if x.startswith("BAD")] == [bad] * bool(bad)
 
 
 def test_unhealthy_rollback_exits_2(dep: Deploy) -> None:

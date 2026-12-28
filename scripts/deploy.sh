@@ -24,6 +24,10 @@
 # Stages (docs/33-deploy-progress.md): pulling, validating, building, migrating, restarting,
 # health_checking, verifying (the running api image carries the expected commit), and
 # rolling_back when a release had to be put back.
+# Prebuilt images: when `<image>:rel-<12 characters of the commit>` exists for every image this
+# server builds and carries that commit as its revision, they are used and nothing is built (a build
+# writes hundreds of MB, which can starve other services on the same disk). With the file
+# $DEPLOY_LOG_DIR/DEPLOY_PREBUILT_ONLY present a commit without them is refused (exit 3).
 # Phase timestamps (build, migrate, deploy, health_ok, rollback) and a one-line failure reason
 # go to $DEPLOY_LOG_DIR/.deploy-backend.phases; deploy-poll.sh hands them to the deploy record
 # (docs/32-devops-monitoring.md). The built images carry the commit as their OCI revision.
@@ -163,7 +167,13 @@ run_stages() {
   local want="$1"
   stage building running
   phase build_started
-  if ! docker compose build --quiet; then
+  if prebuilt_images "$want"; then
+    local img
+    for img in "${prebuilt[@]}"; do
+      docker tag "$img:rel-${want:0:12}" "$img:dev"
+    done
+    echo "images: prebuilt for ${want:0:12} (${prebuilt[*]})"
+  elif ! docker compose build --quiet; then
     failed building "docker compose build failed"
     return 1
   fi
@@ -222,6 +232,10 @@ validate_checkout() { # $1 = want; sets $check_error
     check_error="docker compose config is invalid"
     return 1
   fi
+  if [[ -e "${DEPLOY_LOG_DIR:-/mnt/spasta-data/logs}/DEPLOY_PREBUILT_ONLY" ]] && ! prebuilt_images "$1"; then
+    check_error="no prebuilt images for ${1:0:12} and DEPLOY_PREBUILT_ONLY is set"
+    return 1
+  fi
   # One valid migration chain with a single head (docs/ops/migration-coordination.md): two PRs
   # merged with the same revision or parent must never reach `alembic upgrade`.
   if [[ -f scripts/ci/check_migrations.py ]]; then
@@ -261,6 +275,20 @@ open(out, "w").write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
   mv -f "$tmp" "$dir/production-backend.json" 2>/dev/null || { rm -f "$tmp"; return 0; }
   printf '%s backend %s pr=%s migration_head=%s\n' "$(date -u +%FT%TZ)" "$1" "${pr:-none}" \
     "${head:-unknown}" >>"$dir/production-changes.log" 2>/dev/null || true
+}
+
+# True when every image this server builds exists as `<image>:rel-<commit>` with that commit as its
+# revision label; sets $prebuilt to their names. Read-only.
+prebuilt_images() { # $1 = want
+  local img rev
+  prebuilt=()
+  while IFS= read -r img; do
+    rev="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+      "$img:rel-${1:0:12}" 2>/dev/null || true)"
+    [[ "$rev" == "$1" ]] || return 1
+    prebuilt+=("$img")
+  done < <(docker compose config --images 2>/dev/null | sed -nE 's/^(aureon-[a-z-]+):dev$/\1/p' | sort -u)
+  ((${#prebuilt[@]} > 0))
 }
 
 # After the health check: the release that answers is the expected commit. The running API

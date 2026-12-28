@@ -47,7 +47,8 @@ GitHub (merge)                 server (pulls; nothing pushes to it)
 4. `docker compose build`, `docker compose run --rm migrate` (upgrade, then it verifies the
    recorded revision is head), then `python -m app.workers.migrate --check` (read-only; exit 3
    = migrations pending, 4 = diverged: the database records a revision this build lacks).
-   Only then `docker compose up -d`.
+   Only then `docker compose up -d`. A build is skipped when verified images of exactly this commit
+   exist ("Prebuilt images" below).
 5. Up to 60 s (`DEPLOY_READY_SECONDS`) for `GET /api/health/ready` to pass twice in a row
    (`READY_PASSES`). A pass is HTTP 200 **and** a JSON body with `"status": "ready"` and every
    check `"ok": true`; a 2xx alone (a proxy page, a half-started app) is not a pass (V1.6.1).
@@ -112,8 +113,31 @@ systemctl list-timers aureon-deploy.timer
 | Pause | `touch /mnt/spasta-data/logs/DEPLOY_PAUSED` (no sudo), or `sudo systemctl stop aureon-deploy.timer` |
 | Resume | `rm /mnt/spasta-data/logs/DEPLOY_PAUSED`, or `sudo systemctl start aureon-deploy.timer` |
 | Roll back frontend | `/srv/projects/ASTRA-FRONTEND/scripts/deploy.sh --rollback` (previous release; instant) |
-| Roll back backend | revert the commit on GitHub and merge (deploys in ~1 min); urgently: `touch .../DEPLOY_PAUSED`, then `git -C /opt/private-ai/aureon reset --hard <good sha> && docker tag aureon-agentic:rollback aureon-agentic:dev && docker compose up -d` |
+| Roll back backend | **Only when the release had no migration**: revert the commit on GitHub and merge (deploys in ~1 min). With a migration the older release cannot start on the newer database: downgrade first ([runbook](platform/PHASE_5_DEPLOYMENT_ROLLBACK.md)). Urgently, without a migration: `touch .../DEPLOY_PAUSED`, then `git -C /opt/private-ai/aureon reset --hard <good sha> && docker tag aureon-agentic:rollback aureon-agentic:dev && docker compose up -d` |
 | Retry a failed commit | `rm /mnt/spasta-data/logs/.failed-<target>` or run its `deploy.sh --force` |
+
+### Prebuilt images
+
+A build writes hundreds of MB to the SSD. OpenSEO shares it and stops itself when its storage answers too
+slowly. `deploy.sh` therefore uses `aureon-agentic`, `aureon-coding`, `aureon-music` (every image this server
+builds) with the tag `rel-<first 12 characters of the commit>` when each exists and has that commit as its
+label `org.opencontainers.image.revision`. Otherwise it builds, as before.
+
+`touch /mnt/spasta-data/logs/DEPLOY_PREBUILT_ONLY` makes it refuse a commit without such images: exit 3,
+nothing changes, and the poller does not try that commit again until `.failed-backend` is removed.
+
+### A release that changes `deploy.sh`
+
+The poller starts the `deploy.sh` that is already on the server, so a correction in it helps only from the
+next release on. To use the new one at once, keep `DEPLOY_PAUSED` and run it by hand:
+
+```
+cd /opt/private-ai/aureon && git fetch origin main
+git show origin/main:scripts/deploy.sh > scripts/.deploy-next.sh
+bash scripts/.deploy-next.sh; echo "exit $?"; rm scripts/.deploy-next.sh
+```
+
+The deploy monitor has no entry for such a run.
 
 A rollback by hand leaves `origin` ahead of the server. The poller does not redeploy the same
 commit (it compares with the last *deployed* SHA), but the next merge deploys everything up to
