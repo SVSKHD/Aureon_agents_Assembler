@@ -17,6 +17,7 @@ from fastapi.routing import APIRoute
 from sqlalchemy import select
 
 from app.api.ui import ui_meta, ui_module
+from app.api.v1.ai import rate_limit
 from app.auth.deps import AdminRequired, Current, DbSession, SettingsDep
 from app.models.auth import User
 from app.models.studio import (
@@ -36,6 +37,7 @@ from app.schemas.studio import (
     StudioBrandOut,
     StudioGrantIn,
     StudioGrantOut,
+    StudioHealthOut,
     StudioImportIn,
     StudioJobOut,
     StudioProjectOut,
@@ -47,7 +49,7 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, jobs, projects, qa
+from app.studio import creative_delivery, health, jobs, projects, qa
 from app.studio.access import BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
@@ -83,6 +85,33 @@ def studio_files(settings: SettingsDep, studio: StudioSettingsDep) -> StudioFile
 
 
 FilesDep = Annotated[StudioFiles, Depends(studio_files)]
+
+
+def limited(bucket: str, per_minute: int) -> Any:
+    """At most so many of these requests per person and minute, over all brands together. The
+    budgets and queue limits are separate; this stops a script or a stuck button."""
+
+    async def studio_limit(request: Request, current: Current) -> None:
+        try:
+            await rate_limit(request, current.user.id, per_minute, f"studio-{bucket}")
+        except HTTPException:
+            raise StudioError(429, "rate_limited", "Too many requests; wait a minute.") from None
+
+    return Depends(studio_limit)
+
+
+# Requests that cost money, that start work on the disk or CPU, and that talk to a platform.
+Paid = limited("paid", 20)
+Heavy = limited("heavy", 60)
+Outside = limited("outside", 30)
+
+
+@router.get("/health", response_model=StudioHealthOut, openapi_extra=HIDDEN)
+async def studio_health(
+    _: AdminRequired, db: DbSession, files: FilesDep, studio: StudioSettingsDep
+) -> Any:
+    """Whether Studio works: disk, worker, runner and waiting jobs. No secrets."""
+    return await health.report(db, files, studio)
 
 
 # --- brands and permissions -------------------------------------------------------------------
@@ -181,7 +210,11 @@ async def delete_grant(
 
 
 @router.post(
-    "/brands/{brand}/imports", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+    "/brands/{brand}/imports",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def start_import(body: StudioImportIn, ctx: CanEdit, db: DbSession) -> Any:
     """Register the finished folder projects/{brand}/{folder}; the Studio worker reads and
@@ -303,6 +336,7 @@ async def get_project(project_id: ProjectId, ctx: CanView, db: DbSession) -> Stu
     )
     return StudioProjectOut(
         **_summary(p, r),
+        labels=p.labels,
         caption=r.caption,
         content_hash=r.content_hash,
         assets=[asset_out(a) for a in assets.values()],

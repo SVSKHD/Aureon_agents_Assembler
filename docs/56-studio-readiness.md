@@ -1,6 +1,6 @@
 # 56. Spasta Studio backend: readiness report
 
-2026-12-27, for the stack #111 to #130 and B19 on top of it. Rules and operation: docs/54. Frontend:
+2026-12-28, for #111 to #131 and B20, the completion of the backend. Rules and operation: docs/54. Frontend:
 docs/55. The Phase 2 editor: docs/58. Contract: `docs/openapi-studio.json`.
 
 PASS: a test shows it. PASS (simulated): the test ran against a stand-in for the outside service.
@@ -9,9 +9,12 @@ NOT RUN: possible, not done. BLOCKED: needs something from outside this reposito
 ## Verdict
 
 - **Code: ready for review**, pull request by pull request, in order. All are drafts; none is merged.
-- **Production: not ready.** No post was ever sent and no paid job, picture or voice was ever made. The
-  engine that draws like the editor was measured on this server's CPU, not used in production. A green CI does not change that. Section 6 lists
-  the tests that are missing, section 8 what has to be there first.
+- **Installing it with every switch off: GO**, once its owner has approved the checklist and the window
+  (section 8). It then edits, imports, renders and keeps the media; nothing is bought, posted or deleted.
+- **Switching on publishing, numbers, creative jobs, pictures, narration by the server, deleting: NO-GO** until the
+  live test of each has passed (section 6). No post was ever sent and no paid job, picture or voice was ever made
+  by it. The engine that draws like the editor was measured on this server's CPU, not used in production. A
+  green CI does not change that.
 - Everything that costs money, posts or deletes is off by default.
 - The frontend can start on the contract now (section 5).
 
@@ -39,7 +42,34 @@ NOT RUN: possible, not done. BLOCKED: needs something from outside this reposito
 | #128 | B16: content plan and posting queue | 9538d64f | 0067 |
 | #129 | B17: media backup with restore tests | c1eee14d | 0068 |
 | #130 | B18: MCP bridge, whole-way test, this report | bb20abce | |
-| B19 | Phase 2 editor: schema 5, its compositor, patches, Claude package, MCP names | this one | |
+| #131 | B19: Phase 2 editor: schema 5, its compositor, patches, Claude package, MCP names | 89259987 | |
+| B20 | Existing content, labels and comparisons, narration through a person's Claude, request limits, health, frozen contract | this one | 0069 |
+
+## 1a. Completion matrix
+
+| # | Area | State | Missing for real use |
+|---|---|---|---|
+| 1 | Claude jobs: start, cancel, progress, retry, tokens and costs, import of the delivery, no second purchase | PASS (simulated): the real program ran against a stand-in for its server | Login for the container, two budgets, one paid job. The quality of its videos: NOT RUN |
+| 2 | OpenAI pictures: make, edit, per scene, library, usage, budget, recovery | PASS (simulated) | Budget and price; one paid picture |
+| 3 | Narration: segments, voice, reuse, only the changed ones, characters | PASS for plan, upload and reuse (`studio_generate_db`, `studio_mcp`) | AI Awaaz from the server: **BLOCKED**, no server login (docs/54). A real voice through a person's Claude into Studio: NOT RUN |
+| 4 | Brief to archive in one run, schema 5, Phase 2 compositor | PASS (simulated) (`studio_end_to_end_db`) | One real video per brand after installing |
+| 5 | Instagram, Threads, YouTube: accounts per brand, login, renewal, limits, schedule, one post, check afterwards, disconnecting | PASS (simulated) | **BLOCKED**: platform apps, test accounts, permission. Review by Meta and Google may be needed |
+| 6 | Numbers and weekly reports: best and weakest, openings, times, topics, formats, advice | PASS on stored numbers (`studio_performance_unit`, `studio_performance_db`, `studio_insights_db`) | Reading from the platforms: as 5. Retention curves are not read |
+| 7 | Existing content: list, fingerprints, posts, numbers; no copies; no Aquakart | PASS (`studio_discovery`, `studio_content_db`), and one read-only run over the real MotionDozze folders | SVSKHD and Seven Hills have no content on this server |
+| 8 | Media on the HDD, queues per brand, one encoder, limits, cleaning, archive and restore, deleting only after every destination | PASS (`studio_retention_db`, `studio_backup_db`, `studio_core_db`) | An independent copy of the media: **BLOCKED**, the server has one data disk |
+| 9 | Isolation, encrypted logins, audit, human approval that an edit ends, recovery, request and spending limits, health | PASS (`studio_core_db`, `studio_publishing_db`, `studio_content_db`, `route_auth`) | Watching the health page is the owner's |
+| 10 | Release #132 and #133: order, compose, plugin closure, going back | PASS in rehearsal on a scratch database, up to 0068. 0069: migration tests only | Approval of checklist and window |
+| 11 | Contract: 79 paths, 44 own MCP tools and 26 of the editor | PASS: tests compare both files with the code (`studio_contract`, `studio_mcp`) | none |
+| 12 | All tests | PASS: section 1b | none |
+
+## 1b. What the tests ran against
+
+| Real | Stand-in |
+|---|---|
+| PostgreSQL, Redis, API, worker, runner, MCP bridge, FFmpeg in CI, the editor's sources and projects | Instagram, Threads, YouTube, OpenAI, Claude's server, the voice service, a second disk |
+
+CI builds the browser engine and fails when FFmpeg, the engine or its browser is missing
+(`STUDIO_REQUIRE_MEDIA_TOOLS`); on a computer without them those tests are skipped.
 
 ## 2. The stages B9a to B18
 
@@ -135,7 +165,8 @@ The B8 code was removed because everything it did well was ported. It stays in t
 
 | Request | Why | What it needs |
 |---|---|---|
-| AI Awaaz from the server | It is connected to a person's Claude account | A server login and a budget |
+| AI Awaaz from the server | It is connected to a person's Claude account; the container's login cannot get it (docs/54) | A server login and a budget. Until then a person's Claude makes the sound and `add_narration` stores it |
+| Playing or editing videos of a production folder outside Studio | Only a list is kept | A person puts the folder under `projects/<brand>/` and imports it |
 | Synchronising with a "Spasta Calendar" | Aureon has no calendar service | Nothing, if the Studio calendar is enough |
 | Preparing a post and stopping before it is public, as a rehearsal | Not built; the login check sends nothing | A test account is the safer rehearsal |
 | MCP while the API sits behind Cloudflare Access | The bridge has no Access login | A decision of the owner about an Access login for it |
@@ -162,6 +193,8 @@ In this order; each needs the owner's permission.
 | Restore drill from another disk | A backup target | none |
 | Login and `check` per platform | Platform apps, one test account each | none |
 | One post of every type to a test account, then its numbers after a day | The above; posts are public | none |
+| A scan of the MotionDozze folders in production | `STUDIO_CONTENT_ROOTS` and its compose file | none |
+| Narration for one project through a person's Claude | AI Awaaz's credits | the characters shown by `plan_narration` |
 | One small creative project | Claude login for the container, budget | up to the `max_usd` chosen |
 | One picture | OpenAI key, price list, budget | the price of one |
 | One text and one edit proposal | `STUDIO_TEXT_BUDGET_USD` | cents |
@@ -177,6 +210,7 @@ Also not measured: large 4K files, and a history of thousands of posts.
 | `studio-creative` | off by default, one job at a time |
 | Drawing 1080x1920 on 2 cores | still picture 54 frames a second, video with title 6, slow zoom 3.3, turning zoom 2.3; at most 521 MB. With the editor's engine 0.2 to 0.7 s a frame, 3D more, at most 1.1 GB: about 9 minutes for a 30 s reel, later only its changed scenes |
 | Checks | 1.4 s for a 17 s video |
+| Scan of existing content | 40 MB/s at most; 570 MB in 71 folders took 14 s, later scans read only what changed |
 | Backup | one copy at a time, 20 MB/s, 20 GB per brand and night; as much space as the media without proxies |
 | Scheduler | tasks in the existing scheduler, no new service |
 | Disk | everything under `STUDIO_DIR` on the HDD; cache up to `STUDIO_CACHE_MAX_GB`, nothing new below `STUDIO_MIN_FREE_GB` |
@@ -186,10 +220,10 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 
 ## 8. Before production
 
-1. One release: #111 to #131 are merged into `release/studio-b19`, and that branch into `main` once. **Merging to
+1. One release: #111 to #131 and B20 are merged into `release/studio-b19`, and that branch into `main` once. **Merging to
    `main` deploys by itself.**
 2. Phase 5 (0056-0058) goes first; 0059 follows 0058.
-3. Back up the database, migrate 0059 to 0068, grant people their brands. `roles.sql` is not needed.
+3. Back up the database, migrate 0059 to 0069, grant people their brands. `roles.sql` is not needed.
 4. Start `studio-worker`. Everything else stays off until its live test:
 
 | Switch on | Setting | First |
@@ -202,6 +236,11 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 | Content rules | `STUDIO_AUTOMATION_ENABLED` | Creative jobs have worked for a while |
 | Media backup | `STUDIO_BACKUP_DIR` | Another disk. **Until then every video exists once**: the nightly backup holds tables only |
 | Deleting | `STUDIO_RETENTION_ENABLED` | A restore was tested |
+| List of existing content | `STUDIO_CONTENT_ROOTS` | The compose file for folders outside the media disk |
+
+**One post, two systems.** The MotionDozze campaign outside Studio posts by itself until 2027-01-15. Studio
+cannot see its queue. Do not switch on publishing for MotionDozze's accounts before it ends: the same video could
+go out twice.
 
 5. Going back: switch the setting off; for the release itself see docs/54, "Going back". Each migration refuses to go down while it holds data that would
    be lost.

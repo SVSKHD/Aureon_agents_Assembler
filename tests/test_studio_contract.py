@@ -35,7 +35,9 @@ def test_every_route_names_its_permission() -> None:
             assert op["x-permission"] != "signed-in", path
         # Reading needs "view" only, except administrators' pages and one's own unfinished upload.
         if method == "get" and op["x-permission"] not in ("view", "signed-in"):
-            assert path.endswith(("/grants", "/publishing/setup", "/uploads/{upload_id}"))
+            assert path.endswith(
+                ("/grants", "/health", "/publishing/setup", "/uploads/{upload_id}")
+            )
         csrf = any(p["name"] == "X-CSRF-Token" for p in op.get("parameters", []))
         assert csrf == (method != "get"), path
 

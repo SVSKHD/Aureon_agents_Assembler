@@ -158,7 +158,19 @@ class StudioApprovalOut(Out):
     ended_reason: str | None
 
 
+class StudioLabels(In):
+    """What a post is about, for comparing posts. Any words, used the same way every time."""
+
+    topic: str | None = Field(default=None, min_length=1, max_length=80)
+    format: str | None = Field(default=None, min_length=1, max_length=80)
+    # The kind of opening, e.g. question, mistake, number.
+    hook: str | None = Field(default=None, min_length=1, max_length=80)
+
+    _text = field_validator("topic", "format", "hook")(_no_nul)
+
+
 class StudioProjectOut(StudioProjectSummary):
+    labels: StudioLabels
     caption: str
     content_hash: str
     assets: list[StudioAssetOut]
@@ -586,10 +598,14 @@ class StudioSegmentOut(BaseModel):
     # The sound file that speaks exactly this text with this voice; null = still to be made.
     asset_id: str | None
     seconds: float | None
+    # What a voice service would count for it; its own count decides what it costs.
+    characters: int
 
 
 class StudioNarrationOut(BaseModel):
     segments: list[StudioSegmentOut]
+    # Of the segments that no file speaks yet: all that would have to be bought.
+    missing_characters: int
 
 
 class StudioSpokenIn(In):
@@ -935,9 +951,72 @@ class StudioPostWeek(BaseModel):
 
 
 class StudioRecommendation(BaseModel):
-    code: Literal["reconnect", "unsent", "free_slots", "post_type", "time_of_day", "follow_up"]
+    code: Literal[
+        "reconnect", "unsent", "free_slots", "post_type", "time_of_day", "follow_up", "topic",
+        "format", "hook", "weak_opening", "weak_post",
+    ]  # fmt: skip
     text: str
     evidence: dict[str, Any]
+
+
+class StudioCompared(BaseModel):
+    value: str
+    posts: int
+    # Posts with a reading at seven days; the others are unknown, not 0.
+    posts_known: int
+    median_views: Number | None
+    enough: bool
+
+
+class StudioComparison(BaseModel):
+    """Views at seven days for each value of one property, within one account and post type."""
+
+    platform: PlatformName
+    # Null: posts published outside Studio.
+    account_id: uuid.UUID | None
+    post_type: str
+    facet: Literal["topic", "format", "hook", "time_of_day", "weekday"]
+    values: list[StudioCompared]
+    # False: fewer than two values have enough posts, so nothing follows from it yet.
+    comparable: bool
+
+
+class _Named(BaseModel):
+    # One of the two is set: a post by Studio, or one that a content scan found.
+    publication_id: uuid.UUID | None
+    content_id: uuid.UUID | None
+    title: str
+    permalink: str | None
+    published_at: datetime
+
+
+class StudioRanked(_Named):
+    platform: PlatformName
+    post_type: str
+    # Until the end of the week; a post from its last days had less time.
+    views: Number
+    days_online: float
+    median_of_the_others: Number | None
+    ratio: float | None
+
+
+class StudioOpening(_Named):
+    value: Number | None
+    weak: bool
+
+
+class StudioHooks(BaseModel):
+    """How well openings held people. Instagram: the share of views skipped within 3 seconds, an
+    estimate of its own. YouTube: how much of the video was watched on average."""
+
+    platform: PlatformName
+    measure: Literal["ig_skip_rate", "average_view_percent"]
+    better: Literal["lower", "higher"]
+    # Of the last eight weeks; null with too few posts.
+    median: Number | None
+    posts_known: int
+    posts_unknown: int
+    posts: list[StudioOpening]
 
 
 class StudioReportSummary(Out):
@@ -952,6 +1031,13 @@ class StudioReportOut(StudioReportSummary):
     platforms: list[StudioPlatformWeek]
     accounts: list[StudioAccountWeek]
     posts: list[StudioPostWeek]
+    # Published this week outside Studio and found by a content scan; not in `posts`.
+    posts_elsewhere: int = 0
+    # Of the posts published this week. Empty with fewer than two known results on a platform.
+    best: list[StudioRanked] = []
+    weakest: list[StudioRanked] = []
+    hooks: list[StudioHooks] = []
+    comparisons: list[StudioComparison] = []
     recommendations: list[StudioRecommendation]
     notes: list[str]
 
@@ -1014,9 +1100,11 @@ class StudioQueueIn(In):
 
 
 class StudioPerformancePost(BaseModel):
-    publication_id: uuid.UUID
-    project_id: str
-    account_id: uuid.UUID
+    # Null, as the next two, only for a post found by a content scan (`discovered=true`).
+    publication_id: uuid.UUID | None
+    content_id: uuid.UUID | None
+    project_id: str | None
+    account_id: uuid.UUID | None
     platform: Literal["instagram", "youtube", "threads"]
     post_type: str
     title: str
@@ -1035,11 +1123,11 @@ class StudioPattern(BaseModel):
     """Posts with this value did better than the account's other posts of the same type."""
 
     platform: Literal["instagram", "youtube", "threads"]
-    account_id: uuid.UUID
+    account_id: uuid.UUID | None
     post_type: str
     facet: Literal[
         "weekday", "time_of_day", "length", "caption_length", "hashtags", "question_in_title",
-        "cover",
+        "cover", "topic", "format", "hook",
     ]  # fmt: skip
     value: str
     ratio: float
@@ -1073,6 +1161,7 @@ class StudioPerformanceOut(BaseModel):
     best: list[StudioPerformancePost]
     weakest: list[StudioPerformancePost]
     patterns: list[StudioPattern]
+    comparisons: list[StudioComparison]
     reuse: list[StudioReuse]
     notes: list[str]
 
@@ -1322,3 +1411,112 @@ class StudioQaOut(BaseModel):
     checks: list[StudioQaCheck]
     # Not checked by any program here.
     for_a_person: list[str]
+
+
+# --- content that exists already -----------------------------------------------------------------
+
+
+class StudioScanIn(In):
+    idempotency_key: IdempotencyKey
+
+
+class StudioContentFile(BaseModel):
+    role: str
+    # Below the production folder named in `source`.
+    path: str
+    bytes: int
+    # Null: it changed or could not be read during the scan.
+    sha256: str | None
+    # False: it was there in an earlier scan.
+    available: bool
+
+
+class StudioContentPost(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    post_id: str
+    url: str | None
+    published_at: datetime | None
+    # unconfirmed: the production folder names a post, but not that it was seen online.
+    status: Literal["published", "unconfirmed"]
+
+
+class StudioContentReading(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    observed_at: datetime
+    # As in publication insights. A missing name is unknown, not 0.
+    metrics: dict[str, Number]
+
+
+class StudioContentSummary(BaseModel):
+    id: uuid.UUID
+    # The production folder's name in the server's settings, and the path below it.
+    source: str
+    path: str
+    title: str
+    labels: StudioLabels
+    seconds: float | None
+    video_sha256: str | None
+    video_available: bool
+    cover_available: bool
+    # A Studio project of this brand that has the same video.
+    project_id: str | None
+    posts: list[StudioContentPost]
+    readings: int
+    missing: bool
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class StudioContentPage(BaseModel):
+    # The names of the folders that a scan reads. Empty: none are set up for this brand.
+    sources: list[str]
+    total: int
+    items: list[StudioContentSummary]
+
+
+class StudioContentOut(BaseModel):
+    item: StudioContentSummary
+    caption: str
+    files: list[StudioContentFile]
+    # Files of the folder that were too many to note.
+    files_left_out: int
+    readings: list[StudioContentReading]
+
+
+# --- health --------------------------------------------------------------------------------------
+
+
+class StudioDiskHealth(BaseModel):
+    available: bool
+    free_bytes: int | None
+    minimum_free_bytes: int
+
+
+class StudioWorkerHealth(BaseModel):
+    # absent: it never ran here. stale: no sign of life for a while.
+    state: Literal["idle", "busy", "paused", "stale", "stopped", "absent"]
+    seen_at: datetime | None
+
+
+class StudioQueueHealth(BaseModel):
+    kind: str
+    waiting: int
+    running: int
+    needs_review: int
+    failed_last_day: int
+    # Of the job that could have started longest ago.
+    longest_wait_seconds: int | None
+
+
+class StudioHealthOut(BaseModel):
+    # False: `problems` says what a person has to look at.
+    ok: bool
+    problems: list[str]
+    disk: StudioDiskHealth
+    worker: StudioWorkerHealth
+    creative_runner: StudioCreativeRunner
+    queues: list[StudioQueueHealth]
+    # What is switched on, by name.
+    features: dict[str, bool]
+    platforms_ready: dict[str, bool]
+    content_folders: dict[str, list[str]]

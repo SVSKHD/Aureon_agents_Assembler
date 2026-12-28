@@ -16,9 +16,14 @@ from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 
 
+def spoken_text(text: str) -> str:
+    """Spacing and Unicode form do not change how a text sounds."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
 def key_of(text: str, voice: dict[str, Any]) -> str:
-    """The same for texts that sound the same: spacing and Unicode form do not count."""
-    spoken = " ".join(unicodedata.normalize("NFC", text).split())
+    """The same for texts that sound the same."""
+    spoken = spoken_text(text)
     who = [voice["provider"], voice["voice_id"], voice["language"]]
     return hash_obj(["narration", spoken, who])
 
@@ -47,7 +52,7 @@ def plan(
         out.append(
             {
                 "id": s["id"], "text": s["text"], "voice": voice, "key": key,
-                "asset_id": made.id if made else None,
+                "asset_id": made.id if made else None, "characters": len(spoken_text(s["text"])),
                 "seconds": ((made.meta or {}).get("media") or {}).get("seconds") if made else None,
             }
         )  # fmt: skip

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.studio import StudioJob, StudioPublication, StudioSocialAccount
 from app.studio.copies import KIND as BACKUP
+from app.studio.health import WAITS_TOO_LONG, worker_state
 from app.studio.settings import studio_settings
 
 PATH = "/dev/studio"
@@ -40,12 +41,37 @@ async def _backups(
         ]
 
 
+async def _not_running(
+    maker: async_sessionmaker[AsyncSession],
+) -> list[tuple[str, str, str, str, str]]:
+    """Work waits and the worker gives no sign of life. A pause by an administrator is no alert."""
+    j = StudioJob
+    async with maker() as db:
+        waiting = await db.scalar(
+            select(func.count()).where(
+                j.status == "queued", j.run_after < func.now() - WAITS_TOO_LONG
+            )
+        )
+        if not waiting:
+            return []
+        state, seen = await worker_state(db)
+    if state in ("idle", "busy", "paused"):  # it works through a queue
+        return []
+    since = f"since {seen:%d %b %H:%M} UTC" if seen else "and never did on this server"
+    return [
+        (
+            "studio_worker", "not_running", "error", "Studio worker is not running",
+            f"{waiting} jobs wait; the worker gives no sign of life {since}.",
+        )
+    ]  # fmt: skip
+
+
 async def collect(
     maker: async_sessionmaker[AsyncSession],
 ) -> list[tuple[str, str, str, str, str]]:
     """(kind, key, severity, title, detail). Nothing is read for what is switched off."""
     studio = studio_settings()
-    out: list[tuple[str, str, str, str, str]] = []
+    out: list[tuple[str, str, str, str, str]] = await _not_running(maker)
     if studio.STUDIO_BACKUP_DIR:
         out += await _backups(maker)
     if not studio.STUDIO_PUBLISHING_ENABLED:

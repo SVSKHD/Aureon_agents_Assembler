@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter
 
-from app.api.v1.studio import HIDDEN, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, Heavy, ProjectId, StudioRoute
 from app.auth.deps import AdminRequired, DbSession
 from app.models.studio import StudioBrand
 from app.schemas.studio import (
@@ -172,6 +172,7 @@ async def restore_media(
     response_model=StudioJobOut,
     status_code=202,
     openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def recheck_media(body: StudioMediaJobIn, ctx: CanEdit, db: DbSession) -> Any:
     """After a restore from backup: accept files that still have their registered content."""
@@ -192,7 +193,11 @@ async def backup_status(ctx: CanView, db: DbSession, studio: StudioSettingsDep) 
 
 
 @router.post(
-    "/brands/{brand}/backup", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+    "/brands/{brand}/backup",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def start_backup(
     body: StudioBackupIn, ctx: CanPublish, db: DbSession, studio: StudioSettingsDep

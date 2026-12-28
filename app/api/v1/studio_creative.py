@@ -21,7 +21,7 @@ from typing import Annotated, Any
 import anyio
 from fastapi import APIRouter, Query, Request
 
-from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Paid, ProjectId, StudioRoute
 from app.auth.deps import DbSession, SettingsDep
 from app.models.studio import StudioAsset, StudioBrand
 from app.schemas.studio import (
@@ -94,6 +94,7 @@ async def creative_status(
     response_model=StudioCreativeStartedOut,
     status_code=202,
     openapi_extra=HIDDEN,
+    dependencies=[Paid],
 )
 async def start_creative(
     body: StudioCreativeIn, ctx: CanEdit, db: DbSession, files: FilesDep, studio: StudioSettingsDep
@@ -137,6 +138,7 @@ async def list_creative_runs(
     response_model=StudioCreativeStartedOut,
     status_code=202,
     openapi_extra=HIDDEN,
+    dependencies=[Paid],
 )
 async def make_images(
     project_id: ProjectId,
@@ -198,7 +200,9 @@ async def check_narration(
     await projects.get_project(db, ctx.brand, project_id)
     assets = await projects.get_assets(db, ctx.brand, project_id)
     voice = (await _brand(db, ctx.brand)).voice
-    return {"segments": narration.plan(body.model_dump()["segments"], voice, assets.values())}
+    rows = narration.plan(body.model_dump()["segments"], voice, assets.values())
+    missing = sum(r["characters"] for r in rows if r["asset_id"] is None)
+    return {"segments": rows, "missing_characters": missing}
 
 
 @router.put(
@@ -227,6 +231,7 @@ async def set_narration(
     "/brands/{brand}/projects/{project_id}/edit-proposals",
     response_model=StudioProposalOut,
     openapi_extra=HIDDEN,
+    dependencies=[Paid],
 )
 async def propose_edits(
     project_id: ProjectId,
@@ -264,6 +269,7 @@ async def propose_edits(
     "/brands/{brand}/projects/{project_id}/texts",
     response_model=StudioTextsOut,
     openapi_extra=HIDDEN,
+    dependencies=[Paid],
 )
 async def suggest_texts(
     project_id: ProjectId,

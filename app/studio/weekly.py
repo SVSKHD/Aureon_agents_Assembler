@@ -36,6 +36,7 @@ from app.services.app_settings import Cipher
 from app.studio import calendar
 from app.studio.calendar import IST, TIMEZONE, midnight
 from app.studio.errors import StudioError
+from app.studio.history import LABELS, MIN_POSTS, Post, comparisons, load, part_of_day
 from app.studio.insights import KEEP_READING, Reader, save_account
 from app.studio.platforms.base import Http, PlatformError
 from app.studio.settings import StudioSettings
@@ -64,9 +65,14 @@ PARTS = {
     "threads": ("likes", "comments", "reposts", "quotes", "shares"),
     "youtube": ("likes", "comments", "shares"),
 }
-# Recommendations: how many posts a group needs, and how much better it must do.
-MIN_POSTS, MIN_RATIO = 3, 1.5
+# How much better a group must do for a recommendation; MIN_POSTS is how many posts it needs.
+MIN_RATIO = 1.5
 HISTORY = timedelta(days=56)
+SHOWN = 3
+# What says something about a post's opening: (platform, number, which way is better, how far from
+# the usual is worth mentioning).
+HOOKS = (("instagram", "ig_skip_rate", "lower"), ("youtube", "average_view_percent", "higher"))
+WEAK_HOOK = 1.2
 NOTES = (
     "A null or missing number was not available from the platform; it is not 0.",
     "Post results are the difference between two readings, so they can miss the last hours of a "
@@ -163,11 +169,6 @@ def totals(posts: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 # --- recommendations ---------------------------------------------------------------------------
 
 
-def _part_of_day(at: datetime) -> str:
-    h = at.astimezone(IST).hour
-    return "night" if h < 6 else "morning" if h < 12 else "afternoon" if h < 17 else "evening"
-
-
 def _best(groups: dict[str, list[float]]) -> tuple[str, str, float, float] | None:
     """(best, worst, their medians) when both have enough posts and differ clearly."""
     ranked = sorted(
@@ -184,8 +185,12 @@ def recommend(
     unsent: Sequence[StudioPublication],
     accounts: Sequence[dict[str, Any]],
     free: int,
+    labelled: Sequence[Post] = (),
+    openings: Sequence[dict[str, Any]] = (),
+    weakest: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, Any]]:
-    """`history`: (platform, post type, published, views in its first week)."""
+    """`history`: (platform, post type, published, views in its first week). `labelled`: the same
+    posts with their topic, format and opening."""
     out: list[dict[str, Any]] = []
 
     def add(code: str, text: str, **evidence: Any) -> None:
@@ -207,7 +212,7 @@ def recommend(
     times: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for platform, kind, at, views in history:
         kinds[platform][kind].append(views)
-        times[platform][_part_of_day(at)].append(views)
+        times[platform][part_of_day(at)].append(views)
     for platform in sorted(kinds):
         for code, groups, say in (
             ("post_type", kinds[platform], "{} posts get more views than {} posts on {}."),
@@ -219,6 +224,33 @@ def recommend(
                     measure="median views in the first week", better=b[0], worse=b[1],
                     better_views=b[2], worse_views=b[3],
                     posts={k: len(v) for k, v in sorted(groups.items())})  # fmt: skip
+    for platform in sorted({p.platform for p in labelled}):
+        for label in LABELS:
+            by: dict[str, list[float]] = defaultdict(list)
+            for p in labelled:
+                if p.platform == platform and label in p.labels and (v := p.views()) is not None:
+                    by[p.labels[label]].append(v)
+            if (b := _best(by)) is not None:
+                name = "opening" if label == "hook" else label
+                add(label, f"Make more with the {name} “{b[0]}” on {platform}: such posts got more "
+                    f"views than those with “{b[1]}”.", platform=platform,
+                    measure="median views in the first week", better=b[0], worse=b[1],
+                    better_views=b[2], worse_views=b[3],
+                    posts={k: len(v) for k, v in sorted(by.items())})  # fmt: skip
+    for o in openings:
+        for x in o["posts"]:
+            if x["weak"]:
+                add("weak_opening", f"Try another first line and first picture for “{x['title']}” "
+                    f"on {o['platform']}: its opening held fewer people than usual.",
+                    measure=o["measure"], value=x["value"], usual=o["median"],
+                    posts=o["posts_known"], publication_id=x["publication_id"],
+                    content_id=x["content_id"])  # fmt: skip
+    for x in weakest:
+        if x["ratio"] is not None and x["ratio"] <= 0.5:
+            add("weak_post", f"Look again at the topic and opening of “{x['title']}”: it got "
+                f"half the usual views on {x['platform']} or less.", views=x["views"],
+                median_of_the_others=x["median_of_the_others"],
+                publication_id=x["publication_id"], content_id=x["content_id"])  # fmt: skip
     for platform in sorted({p["platform"] for p in posts}):
         own = [p for p in posts if p["platform"] == platform and p["new"]
                and p["week"]["views"] is not None]  # fmt: skip
@@ -229,6 +261,73 @@ def recommend(
                 add("follow_up", f"Make a follow-up to “{top['title']}”: it did best on "
                     f"{platform}.", publication_id=top["publication_id"],
                     views=top["week"]["views"], median_of_the_others=rest)  # fmt: skip
+    return out
+
+
+# --- the week's posts beside each other ----------------------------------------------------------
+
+Numbers = dict[uuid.UUID, dict[str, Any]]
+
+
+def _named(p: Post) -> dict[str, Any]:
+    return {
+        "publication_id": None if p.content_id else str(p.id),
+        "content_id": str(p.content_id) if p.content_id else None,
+        "title": p.title, "permalink": p.permalink, "published_at": p.published_at.isoformat(),
+    }  # fmt: skip
+
+
+def ranking(
+    posts: Sequence[Post], numbers: Numbers, start: datetime, end: datetime
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(best, weakest) of the posts published in the week, per platform by views so far. A post is
+    in one of them at most, and one without a known number is in neither."""
+    best, weakest = [], []
+    new = [p for p in posts if start <= p.published_at < end and p.post_type != "story"]
+    for platform in sorted({p.platform for p in new}):
+        known = [(numbers[p.id]["views"], p) for p in new
+                 if p.platform == platform and "views" in numbers.get(p.id, {})]  # fmt: skip
+        if len(known) < 2:
+            continue
+        rows = []
+        for views, p in sorted(known, key=lambda x: (-x[0], str(x[1].id))):
+            others = [v for v, o in known if o is not p]
+            usual = median(others) if len(others) >= MIN_POSTS else None
+            rows.append(
+                {**_named(p), "platform": platform, "post_type": p.post_type, "views": views,
+                 "days_online": round((end - p.published_at) / timedelta(days=1), 1),
+                 "median_of_the_others": usual, "ratio": round(views / usual, 2) if usual else None}
+            )  # fmt: skip
+        n = min(SHOWN, len(rows) // 2)
+        best += rows[:n]
+        weakest += rows[-n:][::-1]
+    return best, weakest
+
+
+def hooks(
+    posts: Sequence[Post], numbers: Numbers, start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """How well the openings held people, next to the brand's usual. Threads reports nothing like
+    it, and YouTube gives only how much of a video was watched."""
+    out = []
+    for platform, measure, better in HOOKS:
+        own = [p for p in posts if p.platform == platform and p.post_type != "story"]
+        if not own:
+            continue
+        have = {p.id: v for p in own if (v := numbers.get(p.id, {}).get(measure)) is not None}
+        usual = median(have.values()) if len(have) > MIN_POSTS else None
+        rows = []
+        for p in own:
+            if not start <= p.published_at < end:
+                continue
+            v, weak = have.get(p.id), False
+            if v is not None and usual:
+                weak = v >= usual * WEAK_HOOK if better == "lower" else v <= usual / WEAK_HOOK
+            rows.append({**_named(p), "value": v, "weak": weak})
+        out.append(
+            {"platform": platform, "measure": measure, "better": better, "median": usual,
+             "posts_known": len(have), "posts_unknown": len(own) - len(have), "posts": rows}
+        )  # fmt: skip
     return out
 
 
@@ -246,29 +345,6 @@ async def _last(
         .order_by(i.publication_id, i.observed_at.desc())
     )
     return {r.publication_id: r for r in rows}
-
-
-async def _history(
-    db: AsyncSession, brand: str, end: datetime
-) -> list[tuple[str, str, datetime, float]]:
-    """Views at about seven days of age, for the posts of the eight weeks before `end`."""
-    p, i = StudioPublication, StudioPostInsight
-    age = i.observed_at - p.published_at
-    rows = await db.execute(
-        select(p.platform, p.post_type, p.published_at, i.metrics["views"].as_float())
-        .join(i, i.publication_id == p.id)
-        .where(
-            p.brand_id == brand,
-            p.status == "published",
-            p.published_at >= end - HISTORY,
-            p.published_at < end,
-            age.between(timedelta(days=6), timedelta(days=9)),
-            i.metrics.has_key("views"),
-        )
-        .distinct(p.id)
-        .order_by(p.id, func.abs(func.extract("epoch", age - WEEK)))
-    )
-    return [(a, b, c, d) for a, b, c, d in rows]
 
 
 async def _accounts(
@@ -352,6 +428,15 @@ async def build(
     ahead = await calendar.entries(
         db, [brand], start_on + WEEK, start_on + WEEK + timedelta(days=6)
     )
+    seen, _ = await load(db, brand, end - HISTORY, end - timedelta(microseconds=1), scanned=True)
+    numbers: Numbers = {k: v.metrics for k, v in last.items()}
+    for x in seen:
+        if x.content_id and (known := [m for at, m in x.readings if at <= end]):
+            numbers[x.id] = known[-1]
+    best, weakest = ranking(seen, numbers, start, end)
+    openings = hooks(seen, numbers, start, end)
+    history = [(x.platform, x.post_type, x.published_at, v)
+               for x in seen if (v := x.views()) is not None]  # fmt: skip
     return {
         "week_start": start_on.isoformat(),
         "week_end": (start_on + timedelta(days=6)).isoformat(),
@@ -359,8 +444,13 @@ async def build(
         "platforms": totals(posts),
         "accounts": accounts,
         "posts": posts,
+        "posts_elsewhere": sum(x.content_id is not None and x.published_at >= start for x in seen),
+        "best": best,
+        "weakest": weakest,
+        "hooks": openings,
+        "comparisons": comparisons(seen),
         "recommendations": recommend(
-            await _history(db, brand, end), posts, unsent, accounts, len(ahead["free_slots"])
+            history, posts, unsent, accounts, len(ahead["free_slots"]), seen, openings, weakest
         ),
         "notes": list(NOTES),
     }
@@ -424,7 +514,7 @@ async def run(
             final = now >= midnight(start_on + WEEK) + FINAL_AFTER
             async with maker() as db, db.begin():
                 report = await build(db, brand, start_on, failed)
-                if not report["posts"] and not report["accounts"]:
+                if not (report["posts"] or report["accounts"] or report["posts_elsewhere"]):
                     continue
                 row = insert(r).values(
                     brand_id=brand, week_start=start_on, report=report, final=final

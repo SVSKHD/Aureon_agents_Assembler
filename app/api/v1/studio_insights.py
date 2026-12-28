@@ -166,10 +166,12 @@ async def content_performance(
     db: DbSession,
     days: Annotated[int, Query(ge=14, le=365)] = 90,
     platform: Literal["instagram", "threads", "youtube"] | None = None,
+    discovered: bool = False,
 ) -> Any:
     """Which posts did well against their own peers, and what those have in common. Fixed rules on
-    stored numbers; no AI."""
-    return await performance.build(db, ctx.brand, datetime.now(UTC), days, platform)
+    stored numbers; no AI. `discovered`: also posts published outside Studio that a content scan
+    found; they have a `content_id` instead of a publication and an account."""
+    return await performance.build(db, ctx.brand, datetime.now(UTC), days, platform, discovered)
 
 
 @router.get(

@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute
 from app.api.v1.studio_editor import PROJECT, RevisionNo, queue_work
 from app.auth.deps import DbSession
 from app.schemas.studio import StudioJobOut, StudioQaCheck, StudioQaIn, StudioQaOut
@@ -41,7 +41,13 @@ async def get_qa(
     )  # fmt: skip
 
 
-@router.post(PROJECT + "/qa", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN)
+@router.post(
+    PROJECT + "/qa",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
+)
 async def start_qa(project_id: ProjectId, body: StudioQaIn, ctx: CanEdit, db: DbSession) -> Any:
     """Decode a video once and store what is measured with it. Uses no AI."""
     a = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]

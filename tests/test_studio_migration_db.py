@@ -245,3 +245,23 @@ async def test_the_list_of_copies_can_be_forgotten(scratch: str) -> None:
     await _sql(scratch, row.format("a" * 64))
     r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0067")
     assert r.returncode == 0, r.stderr[-2000:]
+
+
+async def test_found_content_rolls_back_only_while_there_is_none(scratch: str) -> None:
+    for args in (("upgrade", "0069"), ("downgrade", "0068"), ("upgrade", "0069")):
+        r = await asyncio.to_thread(_alembic, scratch, *args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    row = "INSERT INTO studio.content_items (brand_id, source_key, title, video_sha256) VALUES "
+    with pytest.raises(Exception, match="ck_content_items_video_sha256"):
+        await _sql(scratch, row + "('svskhd', 'a:b', 't', 'x')")
+    await _sql(scratch, row + "('svskhd', 'a:b', 't', NULL)")
+    r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0068")
+    assert r.returncode != 0 and "refusing" in r.stderr
+    await _sql(scratch, "DELETE FROM studio.content_items")
+    await _sql(
+        scratch,
+        "INSERT INTO studio.projects (brand_id, id, labels) "
+        "VALUES ('svskhd', 'l', '{\"hook\": \"q\"}')",
+    )
+    r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0068")
+    assert r.returncode != 0 and "refusing" in r.stderr
