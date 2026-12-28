@@ -365,6 +365,15 @@ def _nginx_body(name: str) -> str:
     return "\n".join(line.split("#", 1)[0] for line in conf.splitlines())
 
 
+def test_nginx_oauth_callback_is_never_logged_and_keeps_the_security_headers() -> None:
+    body = _nginx_body("spasta-online.conf")
+    block = body.split("location ~ ^/oauth/callback/?$ {", 1)[1].split("}", 1)[0]
+    assert "access_log off;" in block
+    assert 'add_header Cache-Control "no-store" always;' in block
+    assert "security-headers.conf;" in block  # its own add_header stops inheritance
+    assert "try_files /index.html =404;" in block  # no internal redirect to a logged location
+
+
 def test_nginx_tailscale_host_serves_spa_and_same_origin_api() -> None:
     body = _nginx_body("spasta-tailscale.conf")
     assert "listen 127.0.0.1:8088;" in body and "default_server" not in body
