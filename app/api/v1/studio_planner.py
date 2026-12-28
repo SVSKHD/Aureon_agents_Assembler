@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, Response
 
-from app.api.v1.studio import HIDDEN, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, Outside, ProjectId, StudioRoute
 from app.auth.deps import DbSession
 from app.models.studio import StudioContentRule
 from app.schemas.studio import (
@@ -100,6 +100,7 @@ async def delete_rule(rule_id: uuid.UUID, ctx: CanEdit, db: DbSession) -> Respon
     response_model=list[StudioPublicationOut],
     status_code=201,
     openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def queue_publication(
     project_id: ProjectId,

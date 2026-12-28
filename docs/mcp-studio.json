@@ -1,0 +1,328 @@
+{
+ "editor": {
+  "studio_add_clip": {
+   "level": "edit"
+  },
+  "studio_add_keyframe": {
+   "level": "edit"
+  },
+  "studio_apply_effect": {
+   "level": "edit"
+  },
+  "studio_apply_patch": {
+   "level": "edit"
+  },
+  "studio_create_project": {
+   "level": "edit"
+  },
+  "studio_create_scene": {
+   "level": "edit"
+  },
+  "studio_delete_scene": {
+   "level": "edit"
+  },
+  "studio_get_job_status": {
+   "level": "view"
+  },
+  "studio_get_project": {
+   "level": "view"
+  },
+  "studio_get_render_impact": {
+   "level": "view"
+  },
+  "studio_get_render_plan": {
+   "level": "view"
+  },
+  "studio_get_scene_context": {
+   "level": "view"
+  },
+  "studio_import_claude_project": {
+   "level": "edit"
+  },
+  "studio_insert_frames": {
+   "level": "edit"
+  },
+  "studio_list_assets": {
+   "level": "view"
+  },
+  "studio_list_brands": {
+   "level": "view"
+  },
+  "studio_list_projects": {
+   "level": "view"
+  },
+  "studio_preview_patch": {
+   "level": "view"
+  },
+  "studio_remove_clip": {
+   "level": "edit"
+  },
+  "studio_remove_frames": {
+   "level": "edit"
+  },
+  "studio_render_project": {
+   "level": "edit"
+  },
+  "studio_replace_asset": {
+   "level": "edit"
+  },
+  "studio_split_clip": {
+   "level": "edit"
+  },
+  "studio_trim_clip": {
+   "level": "edit"
+  },
+  "studio_update_effect": {
+   "level": "edit"
+  },
+  "studio_update_scene": {
+   "level": "edit"
+  }
+ },
+ "editor_not_offered": {
+  "studio_export_project": "Studio has no package download. Read the timeline with studio_get_project; files are served one by one.",
+  "studio_generate_voiceover": "It costs money and the contract has no limit for it. Use start_creative_job with kind narration, which names the most it may cost.",
+  "studio_get_usage": "Render time is not kept per brand. Use get_creative_budget and list_creative_runs for tokens and money.",
+  "studio_import_project": "Studio fetches nothing from a web address. Put the folder on the server and use studio_import_claude_project.",
+  "studio_propose_correction": "Proposals are not kept. Use studio_preview_patch and show the person the result.",
+  "studio_render_scene": "An export makes only the changed scenes anyway: studio_render_project.",
+  "studio_report_progress": "Studio reads the progress of its own jobs; nobody reports it.",
+  "studio_schedule_publish": "The contract does not name the project of the approval. Use schedule_approved_post.",
+  "studio_submit_approval": "Approving is a person's decision, made in Studio.",
+  "studio_upload_asset": "A file belongs to a project, and the bytes cannot pass through MCP. Upload it in Studio, or put a folder on the server and import it."
+ },
+ "inputs": "The fields of the request in docs/openapi-studio.json, side by side.",
+ "server": {
+  "name": "spasta-studio",
+  "protocols": [
+   "2026-07-28",
+   "2025-11-25",
+   "2025-06-18",
+   "2025-03-26",
+   "2024-11-05"
+  ],
+  "version": "1.1.0"
+ },
+ "tools": {
+  "add_narration": {
+   "about": "Send a sound file from this computer as the narration of one segment (id, text, voice as in plan_narration). It is registered with the project and used again while text and voice stay the same. Free: it buys nothing.",
+   "level": "edit",
+   "request": "uploads, then PUT .../narration"
+  },
+  "apply_edits": {
+   "about": "Change scenes, clips or tracks. Makes a new revision and uses no AI. An existing approval ends, and with it posts that wait for it.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/edits"
+  },
+  "apply_patches": {
+   "about": "The editor's operations: split, trim, insert or remove frames, replace a file and so on. All or none, within `scope`. Makes a new revision and uses no AI; ends an approval.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/patches"
+  },
+  "cancel_job": {
+   "about": "Cancel a background job.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/jobs/{job_id}/cancel"
+  },
+  "cancel_post": {
+   "about": "Cancel a post that was not sent yet.",
+   "level": "schedule",
+   "request": "POST /api/v1/studio/brands/{brand}/publications/{publication_id}/cancel"
+  },
+  "check_video": {
+   "about": "Measure a video for get_checks.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/qa"
+  },
+  "create_project": {
+   "about": "A new project: empty with a title and format, or a whole timeline. No AI.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects"
+  },
+  "cut_video": {
+   "about": "Keep the given frame ranges of a finished video. No AI.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/cuts"
+  },
+  "export_video": {
+   "about": "Render a revision. Only changed parts are made again.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/renders"
+  },
+  "generate_images": {
+   "about": "COSTS MONEY. Pictures by OpenAI.",
+   "level": "spend",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/images"
+  },
+  "get_backup": {
+   "about": "Whether the media has a tested copy.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/backup"
+  },
+  "get_calendar": {
+   "about": "Posts, free posting times and planned drafts (IST days).",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/calendar"
+  },
+  "get_checks": {
+   "about": "Technical checks of the finished video, and what a person still has to look at.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/qa"
+  },
+  "get_clips": {
+   "about": "The clips of one scene or track.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/clips"
+  },
+  "get_content": {
+   "about": "One of them: files with fingerprints, caption and stored numbers.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/content/{content_id}"
+  },
+  "get_creative_budget": {
+   "about": "Limits of creative jobs and the money left this month.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/creative"
+  },
+  "get_job": {
+   "about": "One job: progress, result or error.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/jobs/{job_id}"
+  },
+  "get_outline": {
+   "about": "Scenes, tracks and counts of a revision. Small: read it before single clips.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/outline"
+  },
+  "get_performance": {
+   "about": "Which posts did well against their peers. No AI.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/performance"
+  },
+  "get_project": {
+   "about": "A project with its files.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}"
+  },
+  "get_render_plan": {
+   "about": "What an export would make again, what is ready and what is missing.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/render-plan"
+  },
+  "get_weekly_report": {
+   "about": "One week; week_start is its Monday.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/reports/{week_start}"
+  },
+  "import_folder": {
+   "about": "Import a project folder that is on the server already.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/imports"
+  },
+  "label_project": {
+   "about": "Topic, format and opening of a project, for comparing posts. Replaces all three.",
+   "level": "edit",
+   "request": "PUT /api/v1/studio/brands/{brand}/projects/{project_id}/labels"
+  },
+  "list_accounts": {
+   "about": "Connected publishing accounts.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/accounts"
+  },
+  "list_approvals": {
+   "about": "Who approved what, and what ended it.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/approvals"
+  },
+  "list_brands": {
+   "about": "The brands you may see, and what you may do.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands"
+  },
+  "list_content": {
+   "about": "Videos and projects that exist in production folders outside Studio, with their posts.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/content"
+  },
+  "list_creative_runs": {
+   "about": "Creative jobs with their reason and cost.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/creative/runs"
+  },
+  "list_jobs": {
+   "about": "Background jobs.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/jobs"
+  },
+  "list_posts": {
+   "about": "Scheduled and published posts.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/publications"
+  },
+  "list_projects": {
+   "about": "A brand's projects, newest first.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects"
+  },
+  "plan_narration": {
+   "about": "Which segments of a script are spoken already, and how many characters are missing. Buy only those, then send each file with add_narration. Free.",
+   "level": "view",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/narration"
+  },
+  "preview_patches": {
+   "about": "Try patches without saving: the problem, or the parts an export would make again.",
+   "level": "view",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/patches/preview"
+  },
+  "propose_edits": {
+   "about": "COSTS MONEY (one small AI answer). Edits for one scene from a wish. Nothing is saved.",
+   "level": "spend",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/edit-proposals"
+  },
+  "queue_approved_post": {
+   "about": "GOES PUBLIC. Post an approved revision at the brand's next free posting time.",
+   "level": "schedule",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/publications/queue"
+  },
+  "reschedule_post": {
+   "about": "GOES PUBLIC. Move a waiting post, or try a failed or missed one again.",
+   "level": "schedule",
+   "request": "POST /api/v1/studio/brands/{brand}/publications/{publication_id}/reschedule"
+  },
+  "scan_content": {
+   "about": "Look through the brand's production folders again. Only reads them.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/content/scans"
+  },
+  "schedule_approved_post": {
+   "about": "GOES PUBLIC. Post an approved revision at the given times.",
+   "level": "schedule",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/publications"
+  },
+  "search_library": {
+   "about": "Reusable media and templates with their rights.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/library"
+  },
+  "start_creative_job": {
+   "about": "COSTS MONEY, at most max_usd. Claude makes a new editable project, or only the missing parts, narration or files of one.",
+   "level": "spend",
+   "request": "POST /api/v1/studio/brands/{brand}/creative"
+  },
+  "suggest_texts": {
+   "about": "COSTS MONEY (one small AI answer). Titles and captions. Nothing is saved.",
+   "level": "spend",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/texts"
+  },
+  "use_library_item": {
+   "about": "Register a library file with a project.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/library-assets"
+  },
+  "use_template": {
+   "about": "The edits that add a library template as a scene. Nothing is saved; send them to apply_edits.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/template-edits"
+  }
+ }
+}

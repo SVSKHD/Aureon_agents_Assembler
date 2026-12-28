@@ -24,7 +24,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
 from app.api.v1.public import Limited
-from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Outside, ProjectId, StudioRoute
 from app.auth.deps import AdminRequired, Current, DbSession
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -134,7 +134,10 @@ async def publishing_setup(
 
 
 @router.post(
-    "/brands/{brand}/accounts/connect", response_model=StudioConnectOut, openapi_extra=HIDDEN
+    "/brands/{brand}/accounts/connect",
+    response_model=StudioConnectOut,
+    openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def connect_account(
     body: StudioConnectIn,
@@ -199,6 +202,7 @@ async def oauth_callback(
     "/brands/{brand}/accounts/connect/complete",
     response_model=StudioCompleteOut,
     openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def complete_connection(
     ctx: CanConnect,
@@ -236,6 +240,7 @@ async def complete_connection(
     "/brands/{brand}/accounts/{account_id}/check",
     response_model=StudioAccountCheckOut,
     openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def check_account(
     account_id: uuid.UUID,
@@ -289,6 +294,7 @@ async def disconnect_account(
     response_model=list[StudioPublicationOut],
     status_code=201,
     openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def schedule(
     project_id: ProjectId,
@@ -367,6 +373,7 @@ async def cancel_publication(publication_id: uuid.UUID, ctx: CanPublish, db: DbS
     "/brands/{brand}/publications/{publication_id}/reschedule",
     response_model=StudioPublicationOut,
     openapi_extra=HIDDEN,
+    dependencies=[Outside],
 )
 async def reschedule_publication(
     publication_id: uuid.UUID,

@@ -16,6 +16,7 @@
 - weekly_reports   one report per brand and week, computed from those rows.
 - library_items    media and templates a brand uses again, with their rights (migration 0066).
 - content_rules    standing orders for new drafts, each with an end (migration 0067).
+- content_items    videos found in production folders outside Studio (migration 0069).
 - media_copies     which file contents have a checked copy on another disk (migration 0068).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
@@ -36,6 +37,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -195,6 +197,8 @@ class StudioProject(Base):
     current_revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     # Retention leaves this project alone.
     keep_media: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # topic, format, hook: what a person calls them, for comparing posts.
+    labels: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
@@ -624,6 +628,42 @@ class StudioMediaGrant(Base):
     project_id: Mapped[str] = mapped_column(String(120))
     asset_id: Mapped[str] = mapped_column(String(120))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class StudioContentItem(Base):
+    """A video (or its project) in a production folder outside Studio, as a scan found it. The
+    files stay where they are and are never copied; what was known of a deleted one is kept."""
+
+    __tablename__ = "content_items"
+    __table_args__ = (
+        CheckConstraint(f"video_sha256 ~ '{SHA_RE}'", name="video_sha256"),
+        UniqueConstraint("brand_id", "source_key", name="uq_content_items_brand_id_source_key"),
+        Index("ix_content_items_video", "brand_id", "video_sha256"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(ForeignKey("studio.brands.id", ondelete="RESTRICT"))
+    # "<name of the folder in the settings>:<path below it>", the same in every scan.
+    source_key: Mapped[str] = mapped_column(String(700))
+    title: Mapped[str] = mapped_column(String(300))
+    caption: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    labels: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    seconds: Mapped[float | None] = mapped_column(Float)
+    # [{role, path, bytes, mtime_ns, sha256, available}]
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    files_left_out: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    video_sha256: Mapped[str | None] = mapped_column(String(64))
+    # [{platform, post_id, url, published_at, status}]
+    posts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    # [{platform, observed_at, metrics}] with the names of app/studio/platforms/insights.py
+    readings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    # The last scan did not find its folder any more.
+    missing: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    first_seen_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = _now()
 
 
 class StudioPostingSlot(Base):

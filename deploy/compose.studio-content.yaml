@@ -1,0 +1,17 @@
+# Lets the Studio worker READ production folders outside Studio (docs/54-studio.md, "Content that
+# exists already"). Optional:
+#   COMPOSE_FILE=compose.yaml:compose.override.yaml:deploy/compose.studio-content.yaml
+#   (never without compose.override.yaml: docs/54-studio.md, "Extra compose files")
+#   STUDIO_CAMPAIGN_HOST_DIR=/home/<person>/work/motiondozze-campaign
+#   STUDIO_CONTENT_ROOTS={"motiondozze": {"campaign": "/studio-content/motiondozze-campaign",
+#     "reels": "/mnt/spasta-data/ai-storage/motiondozze"}}        (one line in .env)
+# Only results are mounted: no script, login or other part of the campaign. plan.json is mounted
+# as a file, so restart studio-worker after the plan was replaced. Folders on the media disk need
+# no mount.
+services:
+  studio-worker:
+    volumes:
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR:?set STUDIO_CAMPAIGN_HOST_DIR}/reels", target: /studio-content/motiondozze-campaign/reels, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR}/state", target: /studio-content/motiondozze-campaign/state, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR}/analytics", target: /studio-content/motiondozze-campaign/analytics, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR}/plan.json", target: /studio-content/motiondozze-campaign/plan.json, read_only: true, bind: { create_host_path: false } }

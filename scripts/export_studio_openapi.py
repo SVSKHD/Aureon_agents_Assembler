@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.api.v1 import (
     studio,
+    studio_content,
     studio_creative,
     studio_editor,
     studio_insights,
@@ -39,6 +40,7 @@ from app.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "openapi-studio.json"
+MCP_OUT = ROOT / "docs" / "mcp-studio.json"
 API = "/api"
 PREFIX = "/api/v1/studio"
 MODULES = (
@@ -51,6 +53,7 @@ MODULES = (
     studio_library,
     studio_planner,
     studio_retention,
+    studio_content,
 )
 ERROR = {
     "type": "object",
@@ -180,6 +183,14 @@ def render() -> str:
     return json.dumps(studio_schema(), indent=1, sort_keys=True) + "\n"
 
 
+def render_mcp() -> str:
+    """The tools of scripts/studio_mcp.py, for docs/mcp-studio.json."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import studio_mcp
+
+    return json.dumps(studio_mcp.listing(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(OUT))
@@ -188,6 +199,7 @@ def main() -> int:
         sys.stdout.write(render())
     else:
         Path(args.out).write_text(render())
+        MCP_OUT.write_text(render_mcp())
     return 0
 
 

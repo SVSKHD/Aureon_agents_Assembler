@@ -18,7 +18,7 @@ from typing import Annotated, Any
 import anyio
 from fastapi import APIRouter, Header, Query, Response
 
-from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute, asset_out
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute, asset_out
 from app.api.v1.studio_editor import queue_work
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioLibraryItem
@@ -77,7 +77,11 @@ async def list_library(
 
 
 @router.post(
-    "/brands/{brand}/library", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+    "/brands/{brand}/library",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def add_to_library(body: StudioLibraryIn, ctx: CanEdit, db: DbSession) -> Any:
     """Keep a file of a project. The job's result names the item; the same file is kept once."""

@@ -35,7 +35,6 @@ LEFT_OUT = {
     "PUT /brands/{brand}/projects/{project_id}/media",
     "POST /brands/{brand}/projects/{project_id}/media/archive",
     "POST /brands/{brand}/projects/{project_id}/media/restore",
-    "POST /brands/{brand}/projects/{project_id}/narration",
     "PUT /brands/{brand}/projects/{project_id}/narration",
     "POST /brands/{brand}/projects/{project_id}/parts",
     "POST /brands/{brand}/projects/{project_id}/proxies",
@@ -128,7 +127,7 @@ async def test_both_kinds_of_clients_are_served() -> None:
 async def test_inputs_come_from_the_contract() -> None:
     s, _ = server("edit", "spend", "schedule")
     tools = {t["name"]: t for t in (await ask(s, "tools/list"))["tools"]}
-    assert len(tools) == len(mcp.TOOLS)
+    assert len(tools) == len(mcp.TOOLS) + 1  # add_narration is several requests
     edits = tools["apply_edits"]["inputSchema"]
     assert {"brand", "project_id", "base_revision", "edits"} == set(edits["required"])
     assert "SetClip" in edits["$defs"]
@@ -229,7 +228,8 @@ async def test_the_editors_names_are_offered_only_when_asked_for() -> None:
     assert not offered & set(mcp.TOOLS)
     plain, _ = server("edit")
     names = {t["name"] for t in (await ask(plain, "tools/list"))["tools"]}
-    assert names == {n for n, t in mcp.TOOLS.items() if t.level in ("view", "edit")}
+    own = {n for n, t in mcp.TOOLS.items() if t.level in ("view", "edit")}
+    assert names == own | {mcp.ADD_NARRATION}
 
     def with_editor(*allow: str) -> mcp.Server:
         return mcp.Server(
@@ -269,3 +269,57 @@ async def test_the_editors_names_are_offered_only_when_asked_for() -> None:
 def test_the_contracts_rules_are_checked(schema: Any, good: Any, bad: tuple[Any, ...]) -> None:
     assert mcp.editor.problem(schema, good) is None
     assert all(mcp.editor.problem(schema, b) for b in bad)
+
+
+async def test_narration_is_sent_in_pieces_and_only_as_a_sound_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcp, "JOB_POLL_S", 0)
+    seen: list[httpx.Request] = []
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        path = r.url.path
+        if path.endswith("/uploads"):
+            return httpx.Response(201, json={"id": "u1", "offset": 0, "max_piece_bytes": 1048576})
+        if path.endswith("/complete"):
+            return httpx.Response(202, json={"id": "j1", "status": "queued"})
+        if "/jobs/" in path:
+            return httpx.Response(
+                200, json={"id": "j1", "status": "succeeded", "result": {"asset_id": "up-u1"}}
+            )
+        return httpx.Response(200, json={"asset_id": "up-u1"})
+
+    s = mcp.Server(SESSION, ["edit"], transport=httpx.MockTransport(handle))
+    sound = tmp_path / "line one.mp3"
+    sound.write_bytes(b"ID3" + b"x" * 1048576)
+    args = {
+        "brand": "svskhd", "project_id": "p", "license": "AI Awaaz",
+        "segment": {"id": "s1", "text": "Hello"},
+    }  # fmt: skip
+    ok, text = await call(s, "add_narration", file=str(sound), **args)
+    assert ok, text
+    assert [r.method for r in seen] == ["POST", "PUT", "PUT", "POST", "GET", "PUT"]
+    begin = json.loads(seen[0].content)
+    assert (begin["filename"], begin["role"], begin["bytes"]) == (
+        "line_one.mp3", "narration", 1048579,
+    )  # fmt: skip
+    assert [r.url.params["offset"] for r in seen[1:3]] == ["0", "1048576"]
+    assert json.loads(seen[-1].content) == {"asset_id": "up-u1", "segment": args["segment"]}
+
+    n = len(seen)
+    other, link = tmp_path / "id_rsa.mp3", tmp_path / "link.mp3"
+    other.write_bytes(b"-----BEGIN PRIVATE KEY-----")
+    link.symlink_to(sound)
+    for path in (other, link, tmp_path / "x.txt", tmp_path, Path("line one.mp3")):
+        assert not (await call(s, "add_narration", file=str(path), **args))[0]
+    assert "missing" in (await call(s, "add_narration", file=str(sound), brand="svskhd"))[1]
+    assert len(seen) == n
+    s = mcp.Server(SESSION, [], transport=httpx.MockTransport(handle))
+    r = await ask(s, "tools/call", name="add_narration", arguments={})
+    assert "--allow edit" in r["message"]
+
+
+def test_the_list_of_tools_is_the_frozen_one() -> None:
+    frozen = json.loads((ROOT / "docs" / "mcp-studio.json").read_text())
+    assert frozen == json.loads(json.dumps(mcp.listing())), "run scripts/export_studio_openapi.py"

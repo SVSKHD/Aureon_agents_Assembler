@@ -19,7 +19,7 @@ import anyio
 from fastapi import APIRouter, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.studio import HIDDEN, FilesDep, ProjectId, StudioRoute, asset_out
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute, asset_out
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioJob, StudioRevision
 from app.schemas.studio import (
@@ -344,6 +344,7 @@ def _parts(
     status_code=202,
     responses={200: {"model": StudioRenderOut, "description": "The video exists already"}},
     openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def start_render(
     project_id: ProjectId,
@@ -405,7 +406,13 @@ async def queue_work(
     return job
 
 
-@router.post(PROJECT + "/parts", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN)
+@router.post(
+    PROJECT + "/parts",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
+)
 async def deliver_part(
     project_id: ProjectId, body: StudioPartIn, ctx: CanEdit, db: DbSession
 ) -> Any:
@@ -430,7 +437,11 @@ async def deliver_part(
 
 
 @router.post(
-    PROJECT + "/proxies", response_model=StudioJobOut, status_code=202, openapi_extra=HIDDEN
+    PROJECT + "/proxies",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def make_proxy(
     project_id: ProjectId, body: StudioProxyIn, ctx: CanEdit, db: DbSession

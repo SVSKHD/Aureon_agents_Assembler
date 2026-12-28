@@ -48,6 +48,11 @@ class StudioSettings(BaseSettings):
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 
+    # Production folders outside Studio that a scan may read, per brand: {"motiondozze":
+    # {"campaign": "/studio-content/motiondozze-campaign"}}. The worker needs them mounted
+    # (deploy/compose.studio-content.yaml). The name stays when the path changes.
+    STUDIO_CONTENT_ROOTS: dict[str, dict[str, str]] = Field(default_factory=dict)
+
     # Nightly: remove leftovers of crashes, archive the videos of projects whose brand has a
     # retention time, and delete archived ones after STUDIO_QUARANTINE_DAYS.
     STUDIO_RETENTION_ENABLED: bool = False
@@ -119,6 +124,19 @@ class StudioSettings(BaseSettings):
     def _model_names(cls, v: list[str]) -> list[str]:
         if not all(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,63}", m) for m in v):
             raise ValueError("model names or aliases, as `claude --model` takes them")
+        return v
+
+    @field_validator("STUDIO_CONTENT_ROOTS")
+    @classmethod
+    def _content_roots(cls, v: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        for brand, roots in v.items():
+            for name, path in roots.items():
+                if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name):
+                    raise ValueError("name a folder with lower-case letters, digits and -")
+                if not re.fullmatch(r"(/[^/\x00]+)+", path) or ".." in path.split("/"):
+                    raise ValueError("a folder is an absolute path")
+                if "aqua" in f"{brand} {name} {path}".lower():
+                    raise ValueError("Aquakart is not a Studio brand")
         return v
 
     @field_validator("STUDIO_PUBLIC_BASE_URL")

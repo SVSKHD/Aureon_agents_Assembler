@@ -77,6 +77,13 @@
 - `scripts/studio_mcp.py`: Studio as MCP tools, as a client of the API with a person's own login.
   Reading by default; `--allow edit|spend|schedule` adds more; approving is never offered. One test
   goes the whole way from a brief to the archive through it. No migration.
+- Existing content: scans of production folders outside Studio list videos, covers, scripts, narration,
+  sources, posts and numbers by fingerprint, without copying (`STUDIO_CONTENT_ROOTS`, off). Labels for
+  topic, format and opening; comparisons, openings, best and weakest posts and more recommendations in
+  performance and weekly reports. Migration **0069** (1 table, 1 column).
+- Narration says how many characters are missing, and the MCP bridge can plan and add it. Requests that cost
+  money, start work or talk to a platform are limited per person. `GET /v1/studio/health` for
+  administrators, and an alert when jobs wait for a worker that does not run.
 - Spasta Studio fits the Phase 2 editor ([docs/58](docs/58-studio-phase2.md)): timeline schema 5 with
   compositions, scene notes, sources, covers and hashtags (3 and 4 still work); the editor's patches on the
   server (`.../patches`, `.../patches/preview`) and new projects without a folder; Claude's

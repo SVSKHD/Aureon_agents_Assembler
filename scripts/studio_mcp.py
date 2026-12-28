@@ -20,9 +20,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -36,7 +38,7 @@ import studio_mcp_editor as editor
 
 CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "openapi-studio.json"
 API = "/api/v1/studio"
-NAME, VERSION = "spasta-studio", "1.0.0"
+NAME, VERSION = "spasta-studio", "1.1.0"
 # The current revision has no handshake; the others begin with `initialize`.
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -70,6 +72,14 @@ def _t(level: str, method: str, path: str, about: str) -> Tool:
 B, P = "/brands/{brand}", "/brands/{brand}/projects/{project_id}"
 TOOLS: dict[str, Tool] = {
     "list_brands": _t("view", "get", "/brands", "The brands you may see, and what you may do."),
+    "list_content": _t(
+        "view", "get", f"{B}/content",
+        "Videos and projects that exist in production folders outside Studio, with their posts.",
+    ),
+    "get_content": _t(
+        "view", "get", f"{B}/content/{{content_id}}",
+        "One of them: files with fingerprints, caption and stored numbers.",
+    ),
     "list_projects": _t("view", "get", f"{B}/projects", "A brand's projects, newest first."),
     "get_project": _t("view", "get", P, "A project with its files."),
     "get_outline": _t(
@@ -114,6 +124,11 @@ TOOLS: dict[str, Tool] = {
     "get_weekly_report": _t(
         "view", "get", f"{B}/reports/{{week_start}}", "One week; week_start is its Monday."
     ),
+    "plan_narration": _t(
+        "view", "post", f"{P}/narration",
+        "Which segments of a script are spoken already, and how many characters are missing. Buy "
+        "only those, then send each file with add_narration. Free.",
+    ),
     "get_backup": _t("view", "get", f"{B}/backup", "Whether the media has a tested copy."),
     # --- edit: free of cost, reversible (every change is a new revision)
     "create_project": _t(
@@ -124,6 +139,14 @@ TOOLS: dict[str, Tool] = {
         "edit", "post", f"{P}/patches",
         "The editor's operations: split, trim, insert or remove frames, replace a file and so on. "
         "All or none, within `scope`. Makes a new revision and uses no AI; ends an approval.",
+    ),
+    "scan_content": _t(
+        "edit", "post", f"{B}/content/scans",
+        "Look through the brand's production folders again. Only reads them.",
+    ),
+    "label_project": _t(
+        "edit", "put", f"{P}/labels",
+        "Topic, format and opening of a project, for comparing posts. Replaces all three.",
     ),
     "import_folder": _t(
         "edit", "post", f"{B}/imports", "Import a project folder that is on the server already."
@@ -182,6 +205,18 @@ TOOLS: dict[str, Tool] = {
         "Cancel a post that was not sent yet.",
     ),
 }  # fmt: skip
+
+
+# A file of this computer that speaks one segment: an upload in pieces and two more requests.
+ADD_NARRATION = "add_narration"
+ABOUT_NARRATION = (
+    "Send a sound file from this computer as the narration of one segment (id, text, voice as in "
+    "plan_narration). It is registered with the project and used again while text and voice stay "
+    "the same. Free: it buys nothing."
+)
+SOUND = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
+MAX_SOUND = 50 * 1024 * 1024
+JOB_POLL_S, JOB_POLLS = 1.0, 120
 
 
 # --- the contract ------------------------------------------------------------------------------
@@ -341,6 +376,17 @@ class Server:
         doc = contract or json.loads(CONTRACT.read_text())
         self.tools = {n: t for n, t in TOOLS.items() if t.level == "view" or t.level in allow}
         self.specs = {n: spec_of(t, doc) for n, t in self.tools.items()}
+        # The same inputs as the request that names the segment, with a file for its asset_id.
+        self.narration = None
+        if "edit" in allow:
+            s = spec_of(_t("edit", "put", f"{P}/narration", ""), doc).schema
+            props = {k: v for k, v in s["properties"].items() if k != "asset_id"}
+            props["file"] = {"type": "string", "description": "Absolute path of the sound file"}
+            props["license"] = {
+                "type": "string", "maxLength": 500, "description": "Whose voice, on which terms",
+            }  # fmt: skip
+            need = ["brand", "project_id", "segment", "file", "license"]
+            self.narration = {**s, "properties": props, "required": need}
         names = editor.contracts() if with_editor else {}
         self.editor = {
             n: names[n] for n, (level, _) in editor.TOOLS.items()
@@ -392,7 +438,15 @@ class Server:
         raise RpcError(-32601, f"Unknown method: {method[:80]}")
 
     def _list(self) -> list[dict[str, Any]]:
-        return [self._describe(n) for n in self.tools] + [
+        own = [self._describe(n) for n in self.tools]
+        if self.narration:
+            own.append(
+                {"name": ADD_NARRATION, "description": ABOUT_NARRATION,
+                 "inputSchema": self.narration,
+                 "annotations": {"readOnlyHint": False, "destructiveHint": False,
+                                 "openWorldHint": False}}
+            )  # fmt: skip
+        return own + [
             {
                 "name": n,
                 "description": f"{t['summary']}. {editor.NOTES.get(n, '')}".strip(),
@@ -429,10 +483,13 @@ class Server:
             except (Failed, editor.Refused) as exc:
                 return _said(str(exc), bad=True)
             return _said(text) if len(text) <= MAX_ANSWER else _said(TOO_LONG, bad=True)
+        if name == ADD_NARRATION and self.narration:
+            return await self._add_narration(args)
         if name not in self.tools:
             if name in editor.NOT_OFFERED:
                 raise RpcError(-32602, f"Not offered. {editor.NOT_OFFERED[name]}")
             level = TOOLS[name].level if name in TOOLS else editor.TOOLS.get(str(name), ("",))[0]
+            level = "edit" if name == ADD_NARRATION else level
             hint = f"; start it with --allow {level}" if level in LEVELS else ""
             raise RpcError(-32602, f"This tool is not available{hint}.")
         if not isinstance(args, dict):
@@ -457,6 +514,42 @@ class Server:
             return _said(str(exc), bad=True)
         return _said(text) if len(text) <= MAX_ANSWER else _said(TOO_LONG, bad=True)
 
+    async def _add_narration(self, args: Any) -> dict[str, Any]:
+        assert self.narration is not None
+        if bad := editor.problem(self.narration, args):
+            return _said(bad, bad=True)
+        try:
+            name, data = await asyncio.to_thread(_sound, args["file"])
+            uploads, size = f"{P}/uploads", len(data)
+            body = {
+                "filename": name, "role": "narration", "bytes": size, "license": args["license"],
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }  # fmt: skip
+            up = json.loads(await self._send("post", uploads, args, {}, body, changes=True))
+            to = {**args, "upload_id": up["id"]}
+            one = f"{uploads}/{{upload_id}}"
+            step = min(int(up["max_piece_bytes"]), 1024 * 1024)
+            for at in range(0, size, step):
+                piece = data[at : at + step]
+                await self._send("put", one, to, {"offset": at}, None, changes=True, raw=piece)
+            job = json.loads(
+                await self._send("post", f"{one}/complete", to, {}, None, changes=True)
+            )
+            look = f"{B}/jobs/{{job_id}}"
+            for _ in range(JOB_POLLS):
+                if job["status"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(JOB_POLL_S)
+                to = {**args, "job_id": job["id"]}
+                job = json.loads(await self._send("get", look, to, {}, None, changes=False))
+            if job["status"] != "succeeded":
+                why = job.get("error") or job["status"]
+                raise Failed(f"The file was sent, but job {job['id']} did not end well: {why}")
+            body = {"asset_id": job["result"]["asset_id"], "segment": args["segment"]}
+            return _said(await self._send("put", f"{P}/narration", args, {}, body, changes=True))
+        except Failed as exc:
+            return _said(str(exc), bad=True)
+
     async def _editor_call(
         self, method: str, path: str, args: dict[str, Any], *,
         query: dict[str, Any] | None = None, body: dict[str, Any] | None = None,
@@ -466,7 +559,7 @@ class Server:
 
     async def _send(
         self, method: str, path: str, args: dict[str, Any], query: dict[str, Any],
-        body: dict[str, Any] | None, *, changes: bool,
+        body: dict[str, Any] | None, *, changes: bool, raw: bytes | None = None,
     ) -> str:  # fmt: skip
         """One request to the API as this person: the text of the answer, or Failed."""
         for part in re.findall(r"{(\w+)}", path):
@@ -477,7 +570,7 @@ class Server:
         try:
             async with _client(self.session["url"], self.transport) as http:
                 r = await http.request(
-                    method.upper(), API + path, params=query, json=body,
+                    method.upper(), API + path, params=query, json=body, content=raw,
                     headers={"Cookie": self.session["cookie"],
                              "X-CSRF-Token": self.session["csrf"]},
                 )  # fmt: skip
@@ -495,6 +588,26 @@ class Server:
         return r.text or "Done."
 
 
+def _sound(path: str) -> tuple[str, bytes]:
+    """A sound file by its name and its first bytes, so that no other file can be sent."""
+    p = Path(path)
+    if not p.is_absolute() or p.suffix.lower() not in SOUND:
+        raise Failed(f"Give the absolute path of a sound file ({', '.join(sorted(SOUND))}).")
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            regular = stat.S_ISREG(os.fstat(f.fileno()).st_mode)
+            data = f.read(MAX_SOUND + 1) if regular else b""
+    except OSError:
+        raise Failed("The file cannot be read.") from None
+    if not 0 < len(data) <= MAX_SOUND:
+        raise Failed("The file is empty or larger than 50 MiB.")
+    known = data[:3] == b"ID3" or data[:4] in (b"RIFF", b"OggS") or data[4:8] == b"ftyp"
+    if not known and not (data[0] == 0xFF and data[1:2] and data[1] & 0xE0 == 0xE0):
+        raise Failed("This is not a sound file.")
+    return re.sub(r"[^A-Za-z0-9._-]", "_", p.name)[-120:], data
+
+
 def _problem(r: httpx.Response) -> str:
     try:
         detail = r.json()["detail"]
@@ -510,6 +623,22 @@ def _said(text: str, *, bad: bool = False) -> dict[str, Any]:
 def _error(mid: Any, code: int, message: str, data: Any = None) -> dict[str, Any]:
     error = {"code": code, "message": message, **({} if data is None else {"data": data})}
     return {"jsonrpc": "2.0", "id": mid, "error": error}
+
+
+def listing() -> dict[str, Any]:
+    """The tools as docs/mcp-studio.json freezes them. `editor`: only with --editor."""
+    own = {n: {"level": t.level, "request": f"{t.method.upper()} {API}{t.path}", "about": t.about}
+           for n, t in TOOLS.items()}  # fmt: skip
+    own[ADD_NARRATION] = {
+        "level": "edit", "request": "uploads, then PUT .../narration", "about": ABOUT_NARRATION,
+    }  # fmt: skip
+    return {
+        "server": {"name": NAME, "version": VERSION, "protocols": [MODERN, *LEGACY]},
+        "inputs": "The fields of the request in docs/openapi-studio.json, side by side.",
+        "tools": own,
+        "editor": {n: {"level": level} for n, (level, _) in editor.TOOLS.items()},
+        "editor_not_offered": dict(editor.NOT_OFFERED),
+    }
 
 
 async def serve(server: Server, read: Callable[[], str], write: Callable[[str], Any]) -> None:

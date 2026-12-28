@@ -26,6 +26,16 @@ async def test_performance_uses_readings_of_the_same_age(
         r = (await env.get("a", url)).json()
         assert (r["posts_total"], r["posts_too_young"], r["posts_unknown"]) == (1, 1, 0)
         assert r["best"] == r["patterns"] == r["reuse"] == []
+        # A scan found the same post and another one: the first is Studio's own and counts once.
+        await env.sql(
+            "INSERT INTO studio.content_items (brand_id, source_key, title, posts) SELECT :b, "
+            "'c:' || x, 't', jsonb_build_array(jsonb_build_object('platform', p.platform, "
+            "'post_id', p.post_id || x, 'url', null, 'status', 'published', 'published_at', now()"
+            ")) FROM studio.publications p, unnest(ARRAY['', '-other']) x", b=BRAND,
+        )  # fmt: skip
+        assert (await env.get("a", url)).json()["posts_total"] == 1
+        r = (await env.get("a", f"{url}?discovered=true")).json()
+        assert r["posts_total"] == 2
 
         await env.sql(  # the facts a real probe stores with the video
             "UPDATE studio.assets SET meta = jsonb_build_object('media', "

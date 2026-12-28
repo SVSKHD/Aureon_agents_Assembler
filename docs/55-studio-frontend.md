@@ -1,11 +1,17 @@
 # 55. Spasta Studio: handoff to the ASTRA frontend
 
-The contract is `docs/openapi-studio.json` (74 paths). How each interface, patch, generation request and MCP
+The contract is `docs/openapi-studio.json` (79 paths). How each interface, patch, generation request and MCP
 tool of the Phase 2 editor maps to it: **docs/58-studio-phase2.md**. Generate types from it. A test fails when the
 API and that file differ; `python scripts/export_studio_openapi.py` writes it again, and the diff
 shows what the frontend has to follow. The rules behind the API are in docs/54-studio.md.
 
 No ASTRA code was changed. The API is not deployed yet.
+
+**Frozen on 2026-12-28 (B20).** Since B19 only additions: five routes (`/content`, `/content/scans`,
+`/content/{id}`, `/projects/{id}/labels`, `/health`), fields in narration, project, performance and weekly
+report, new values of `facet` and of a recommendation's `code`, and the error `rate_limited`. In
+`performance`, `publication_id`, `project_id` and `account_id` may now be null, but only with
+`discovered=true`. Treat an unknown `code`, `facet` or `kind` as text to show, never as an error.
 
 ## Every request
 
@@ -37,6 +43,8 @@ No ASTRA code was changed. The API is not deployed yet.
 | `account_unavailable`, `reconnect_required`, `insights_not_allowed` | Offer to connect the account again |
 | `asset_archived` | Offer restore |
 | `asset_purged` | Say that the local file is gone; there is no undo |
+| `rate_limited` | Wait a minute; do not repeat by itself |
+| `no_content_folders` | Hide "scan" for this brand |
 | `queue_full` | Wait for the brand's open jobs |
 | `budget_exceeded` | Show `GET .../creative`: budget, used, available |
 | `publishing_disabled`, `creative_disabled`, `texts_disabled`, `platform_not_configured` | Switched off on the server; hide or disable the action |
@@ -51,6 +59,25 @@ progress every 15 seconds, so a stream would say nothing more.
 `queued -> running -> succeeded | failed | cancelled | needs_review`. `needs_review` means that
 paid or external work ended without a known result. It is never repeated by itself; say so.
 `error_code` and `error` are set on `failed` and `needs_review`.
+
+`progress` is 0 to 100 and `result` depends on `kind`. Lists in results are cut to the first entries; use the
+counts beside them.
+
+| `kind` | `result` when it succeeded |
+|---|---|
+| `import` | `project_id`, `created` |
+| `asset` | `asset_id` |
+| `render`, `proxy` | `asset_id`, `reused` |
+| `part` | `part`, `key`, `reused` |
+| `qa` | `asset_id`, `readable` |
+| `library` | `item_id`, `reused` |
+| `creative` | a new project: `project_id`, `created`; otherwise `assets`, `parts`, `parts_missing`, `refused`, and for narration `segments_missing` |
+| `image` | `assets` |
+| `publish` | `publication`; read the publication itself for its state |
+| `retention` | `moved`, `deleted`, `missing`, `bytes` (the nightly one also counts leftovers) |
+| `recheck` | `checked`, `updated`, `missing_count`, `changed_count`, `missing`, `changed` |
+| `backup` | copying: `copied`, `bytes`, `left`, `failed_count`, `checked`, `damaged`; restoring: `restored_count`, `accepted`, `lost_count`. Also set when it failed |
+| `discover` | `items`, `new`, `missing`, `complete`, `folders`, `bytes_read`, `other_brands` |
 
 ## Screens and their calls
 
@@ -154,6 +181,18 @@ report's `notes`. `measures` and `engagement` are since publication, not for the
 behind it. Show `posts` and `other_posts` with a pattern, and never word one as a cause. With few posts
 the lists are empty: say "not enough posts yet" (`posts_rated`).
 
+`comparisons` (also in the weekly report) show topic, format, opening, time of day and weekday with their
+numbers; with `comparable: false` say "too early". `hooks`: `better` says which way is good, `weak` marks a
+post to look at, `value: null` is "not reported". Reports from before B20 have these lists empty.
+Labels are set with `PUT .../projects/{id}/labels`; offer the words already in use, so that they stay the same.
+
+**Content outside Studio.** `GET .../content` lists what a scan found; `sources: []` means that the brand has no
+folder. Show `missing` and `video_available: false` as "file gone, numbers kept". There is no player for these
+files. `project_id` links to the project with the same video. Posts are links (`url`), `unconfirmed` is not
+"published". `discovered=true` in `performance` adds them; those rows have `content_id` instead of a publication.
+
+**Health (administrators).** `GET /health`: show `problems` in words, disk, worker, runner and waiting jobs.
+
 **AI.** `GET .../creative` for limits and the budget left, `POST .../creative` to start (reason and
 `max_usd` are required), `/creative/runs` for costs and, while a run is `started`, its `activity`
 (turns, tools, tokens; null until the first answer). `runner.state` `offline`: a started job waits;
@@ -185,7 +224,8 @@ pictures, and offer "another one" with `again: true` and its price limit (`image
 
 **Narration.** Send the script to `POST .../narration` whenever it changes: `asset_id: null` marks what
 is still to be spoken. After an upload with role `narration`, call `PUT .../narration`. Offer "speak the
-missing ones" (`kind: narration`) only when `narration_enabled`.
+missing ones" (`kind: narration`) only when `narration_enabled`. Show `missing_characters` as an estimate;
+credits of the voice service are not known here.
 
 **Media.** `GET .../media` says what is archived, whether more can be and why not. Archiving is
 undone with `restore` until `delete_at`.
@@ -196,6 +236,7 @@ change while it is open here. `revision_conflict` already covers that; nothing e
 ## Not there, so do not build a screen for it
 
 - Speaking text with AI Awaaz from the server: no login for a server exists. Offer the upload.
+- The voice service's credits, and playing or editing files of production folders outside Studio.
 - TikTok, Facebook, LinkedIn.
 - Editing a post after it was published, and deleting it from the platform.
 - Creating brands: a brand is a database row made by a migration.

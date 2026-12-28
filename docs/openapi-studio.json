@@ -1447,6 +1447,98 @@
     ],
     "type": "object"
    },
+   "StudioCompared": {
+    "properties": {
+     "enough": {
+      "type": "boolean"
+     },
+     "median_views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "posts": {
+      "type": "integer"
+     },
+     "posts_known": {
+      "type": "integer"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "posts",
+     "posts_known",
+     "median_views",
+     "enough"
+    ],
+    "type": "object"
+   },
+   "StudioComparison": {
+    "description": "Views at seven days for each value of one property, within one account and post type.",
+    "properties": {
+     "account_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "comparable": {
+      "type": "boolean"
+     },
+     "facet": {
+      "enum": [
+       "topic",
+       "format",
+       "hook",
+       "time_of_day",
+       "weekday"
+      ],
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "post_type": {
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "$ref": "#/components/schemas/StudioCompared"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "post_type",
+     "facet",
+     "values",
+     "comparable"
+    ],
+    "type": "object"
+   },
    "StudioCompleteOut": {
     "properties": {
      "account": {
@@ -1491,6 +1583,278 @@
     "required": [
      "authorize_url",
      "expires_in"
+    ],
+    "type": "object"
+   },
+   "StudioContentFile": {
+    "properties": {
+     "available": {
+      "type": "boolean"
+     },
+     "bytes": {
+      "type": "integer"
+     },
+     "path": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string"
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "role",
+     "path",
+     "bytes",
+     "sha256",
+     "available"
+    ],
+    "type": "object"
+   },
+   "StudioContentOut": {
+    "properties": {
+     "caption": {
+      "type": "string"
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentFile"
+      },
+      "type": "array"
+     },
+     "files_left_out": {
+      "type": "integer"
+     },
+     "item": {
+      "$ref": "#/components/schemas/StudioContentSummary"
+     },
+     "readings": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentReading"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "item",
+     "caption",
+     "files",
+     "files_left_out",
+     "readings"
+    ],
+    "type": "object"
+   },
+   "StudioContentPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentSummary"
+      },
+      "type": "array"
+     },
+     "sources": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "sources",
+     "total",
+     "items"
+    ],
+    "type": "object"
+   },
+   "StudioContentPost": {
+    "properties": {
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "post_id": {
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "enum": [
+       "published",
+       "unconfirmed"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "post_id",
+     "url",
+     "published_at",
+     "status"
+    ],
+    "type": "object"
+   },
+   "StudioContentReading": {
+    "properties": {
+     "metrics": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "observed_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "observed_at",
+     "metrics"
+    ],
+    "type": "object"
+   },
+   "StudioContentSummary": {
+    "properties": {
+     "cover_available": {
+      "type": "boolean"
+     },
+     "first_seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "labels": {
+      "$ref": "#/components/schemas/StudioLabels"
+     },
+     "last_seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "missing": {
+      "type": "boolean"
+     },
+     "path": {
+      "type": "string"
+     },
+     "posts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentPost"
+      },
+      "type": "array"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "readings": {
+      "type": "integer"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "source": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "video_available": {
+      "type": "boolean"
+     },
+     "video_sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "source",
+     "path",
+     "title",
+     "labels",
+     "seconds",
+     "video_sha256",
+     "video_available",
+     "cover_available",
+     "project_id",
+     "posts",
+     "readings",
+     "missing",
+     "first_seen_at",
+     "last_seen_at"
     ],
     "type": "object"
    },
@@ -2104,6 +2468,32 @@
     ],
     "type": "object"
    },
+   "StudioDiskHealth": {
+    "properties": {
+     "available": {
+      "type": "boolean"
+     },
+     "free_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "minimum_free_bytes": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "available",
+     "free_bytes",
+     "minimum_free_bytes"
+    ],
+    "type": "object"
+   },
    "StudioEditOut": {
     "properties": {
      "changed_parts": {
@@ -2372,6 +2762,129 @@
      "capabilities",
      "granted_by",
      "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioHealthOut": {
+    "properties": {
+     "content_folders": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "type": "object"
+     },
+     "creative_runner": {
+      "$ref": "#/components/schemas/StudioCreativeRunner"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/StudioDiskHealth"
+     },
+     "features": {
+      "additionalProperties": {
+       "type": "boolean"
+      },
+      "type": "object"
+     },
+     "ok": {
+      "type": "boolean"
+     },
+     "platforms_ready": {
+      "additionalProperties": {
+       "type": "boolean"
+      },
+      "type": "object"
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "queues": {
+      "items": {
+       "$ref": "#/components/schemas/StudioQueueHealth"
+      },
+      "type": "array"
+     },
+     "worker": {
+      "$ref": "#/components/schemas/StudioWorkerHealth"
+     }
+    },
+    "required": [
+     "ok",
+     "problems",
+     "disk",
+     "worker",
+     "creative_runner",
+     "queues",
+     "features",
+     "platforms_ready",
+     "content_folders"
+    ],
+    "type": "object"
+   },
+   "StudioHooks": {
+    "description": "How well openings held people. Instagram: the share of views skipped within 3 seconds, an\nestimate of its own. YouTube: how much of the video was watched on average.",
+    "properties": {
+     "better": {
+      "enum": [
+       "lower",
+       "higher"
+      ],
+      "type": "string"
+     },
+     "measure": {
+      "enum": [
+       "ig_skip_rate",
+       "average_view_percent"
+      ],
+      "type": "string"
+     },
+     "median": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "posts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioOpening"
+      },
+      "type": "array"
+     },
+     "posts_known": {
+      "type": "integer"
+     },
+     "posts_unknown": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "platform",
+     "measure",
+     "better",
+     "median",
+     "posts_known",
+     "posts_unknown",
+     "posts"
     ],
     "type": "object"
    },
@@ -2649,6 +3162,49 @@
     "required": [
      "keep"
     ],
+    "type": "object"
+   },
+   "StudioLabels": {
+    "additionalProperties": false,
+    "description": "What a post is about, for comparing posts. Any words, used the same way every time.",
+    "properties": {
+     "format": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "hook": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "topic": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
     "type": "object"
    },
    "StudioLibraryIn": {
@@ -3269,6 +3825,9 @@
    },
    "StudioNarrationOut": {
     "properties": {
+     "missing_characters": {
+      "type": "integer"
+     },
      "segments": {
       "items": {
        "$ref": "#/components/schemas/StudioSegmentOut"
@@ -3277,7 +3836,77 @@
      }
     },
     "required": [
-     "segments"
+     "segments",
+     "missing_characters"
+    ],
+    "type": "object"
+   },
+   "StudioOpening": {
+    "properties": {
+     "content_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "permalink": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "publication_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "published_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "weak": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "publication_id",
+     "content_id",
+     "title",
+     "permalink",
+     "published_at",
+     "value",
+     "weak"
     ],
     "type": "object"
    },
@@ -3676,8 +4305,15 @@
     "description": "Posts with this value did better than the account's other posts of the same type.",
     "properties": {
      "account_id": {
-      "format": "uuid",
-      "type": "string"
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "facet": {
       "enum": [
@@ -3687,7 +4323,10 @@
        "caption_length",
        "hashtags",
        "question_in_title",
-       "cover"
+       "cover",
+       "topic",
+       "format",
+       "hook"
       ],
       "type": "string"
      },
@@ -3761,6 +4400,12 @@
       },
       "type": "array"
      },
+     "comparisons": {
+      "items": {
+       "$ref": "#/components/schemas/StudioComparison"
+      },
+      "type": "array"
+     },
      "days": {
       "type": "integer"
      },
@@ -3822,6 +4467,7 @@
      "best",
      "weakest",
      "patterns",
+     "comparisons",
      "reuse",
      "notes"
     ],
@@ -3830,8 +4476,26 @@
    "StudioPerformancePost": {
     "properties": {
      "account_id": {
-      "format": "uuid",
-      "type": "string"
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "content_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "engagement": {
       "anyOf": [
@@ -3884,11 +4548,25 @@
       "type": "string"
      },
      "project_id": {
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "publication_id": {
-      "format": "uuid",
-      "type": "string"
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "published_at": {
       "format": "date-time",
@@ -3924,6 +4602,7 @@
     },
     "required": [
      "publication_id",
+     "content_id",
      "project_id",
      "account_id",
      "platform",
@@ -4353,6 +5032,9 @@
      "id": {
       "type": "string"
      },
+     "labels": {
+      "$ref": "#/components/schemas/StudioLabels"
+     },
      "native": {
       "type": "boolean"
      },
@@ -4396,6 +5078,7 @@
      "cover_asset_id",
      "created_at",
      "updated_at",
+     "labels",
      "caption",
      "content_hash",
      "assets",
@@ -5199,6 +5882,44 @@
     ],
     "type": "object"
    },
+   "StudioQueueHealth": {
+    "properties": {
+     "failed_last_day": {
+      "type": "integer"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "longest_wait_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "needs_review": {
+      "type": "integer"
+     },
+     "running": {
+      "type": "integer"
+     },
+     "waiting": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "kind",
+     "waiting",
+     "running",
+     "needs_review",
+     "failed_last_day",
+     "longest_wait_seconds"
+    ],
+    "type": "object"
+   },
    "StudioQueueIn": {
     "additionalProperties": false,
     "properties": {
@@ -5227,6 +5948,110 @@
     ],
     "type": "object"
    },
+   "StudioRanked": {
+    "properties": {
+     "content_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "days_online": {
+      "type": "number"
+     },
+     "median_of_the_others": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "permalink": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "post_type": {
+      "type": "string"
+     },
+     "publication_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "published_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "ratio": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "type": "string"
+     },
+     "views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     }
+    },
+    "required": [
+     "publication_id",
+     "content_id",
+     "title",
+     "permalink",
+     "published_at",
+     "platform",
+     "post_type",
+     "views",
+     "days_online",
+     "median_of_the_others",
+     "ratio"
+    ],
+    "type": "object"
+   },
    "StudioRecommendation": {
     "properties": {
      "code": {
@@ -5236,7 +6061,12 @@
        "free_slots",
        "post_type",
        "time_of_day",
-       "follow_up"
+       "follow_up",
+       "topic",
+       "format",
+       "hook",
+       "weak_opening",
+       "weak_post"
       ],
       "type": "string"
      },
@@ -5389,8 +6219,29 @@
       },
       "type": "array"
      },
+     "best": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioRanked"
+      },
+      "type": "array"
+     },
+     "comparisons": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioComparison"
+      },
+      "type": "array"
+     },
      "final": {
       "type": "boolean"
+     },
+     "hooks": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioHooks"
+      },
+      "type": "array"
      },
      "notes": {
       "items": {
@@ -5410,6 +6261,10 @@
       },
       "type": "array"
      },
+     "posts_elsewhere": {
+      "default": 0,
+      "type": "integer"
+     },
      "recommendations": {
       "items": {
        "$ref": "#/components/schemas/StudioRecommendation"
@@ -5422,6 +6277,13 @@
      "updated_at": {
       "format": "date-time",
       "type": "string"
+     },
+     "weakest": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioRanked"
+      },
+      "type": "array"
      },
      "week_end": {
       "format": "date",
@@ -6002,6 +6864,19 @@
     ],
     "type": "object"
    },
+   "StudioScanIn": {
+    "additionalProperties": false,
+    "properties": {
+     "idempotency_key": {
+      "pattern": "^[A-Za-z0-9._:-]{8,120}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "idempotency_key"
+    ],
+    "type": "object"
+   },
    "StudioScheduleIn": {
     "additionalProperties": false,
     "properties": {
@@ -6070,6 +6945,9 @@
        }
       ]
      },
+     "characters": {
+      "type": "integer"
+     },
      "id": {
       "type": "string"
      },
@@ -6095,7 +6973,8 @@
      "text",
      "voice",
      "asset_id",
-     "seconds"
+     "seconds",
+     "characters"
     ],
     "type": "object"
    },
@@ -6593,6 +7472,37 @@
     },
     "required": [
      "voice"
+    ],
+    "type": "object"
+   },
+   "StudioWorkerHealth": {
+    "properties": {
+     "seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "idle",
+       "busy",
+       "paused",
+       "stale",
+       "stopped",
+       "absent"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "seen_at"
     ],
     "type": "object"
    },
@@ -7273,6 +8183,117 @@
     "x-permission": "view"
    }
   },
+  "/api/v1/studio/brands/{brand}/content": {
+   "get": {
+    "description": "What the scans found, by folder and path, the last one first.",
+    "operationId": "list_content_api_v1_studio_brands__brand__content_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "published",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "missing",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioContentPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Content",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/content-rules": {
    "get": {
     "description": "The brand's standing orders for drafts.",
@@ -7501,6 +8522,122 @@
      "studio"
     ],
     "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/content/scans": {
+   "post": {
+    "description": "Look through the brand's production folders. It only reads; no file is copied or changed.",
+    "operationId": "scan_content_api_v1_studio_brands__brand__content_scans_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioScanIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Scan Content",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/content/{content_id}": {
+   "get": {
+    "description": "One item with its files and the numbers stored next to them.",
+    "operationId": "get_content_api_v1_studio_brands__brand__content__content_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "content_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioContentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Content",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
    }
   },
   "/api/v1/studio/brands/{brand}/creative": {
@@ -8641,7 +9778,7 @@
   },
   "/api/v1/studio/brands/{brand}/performance": {
    "get": {
-    "description": "Which posts did well against their own peers, and what those have in common. Fixed rules on\nstored numbers; no AI.",
+    "description": "Which posts did well against their own peers, and what those have in common. Fixed rules on\nstored numbers; no AI. `discovered`: also posts published outside Studio that a content scan\nfound; they have a `content_id` instead of a publication and an account.",
     "operationId": "content_performance_api_v1_studio_brands__brand__performance_get",
     "parameters": [
      {
@@ -8682,6 +9819,15 @@
          "type": "null"
         }
        ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "discovered",
+      "required": false,
+      "schema": {
+       "default": false,
+       "type": "boolean"
       }
      }
     ],
@@ -9564,6 +10710,78 @@
      }
     },
     "summary": "Make Images",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/labels": {
+   "put": {
+    "description": "Topic, format and opening, for comparing posts. Replaces all three; changes no revision and\nends no approval.",
+    "operationId": "set_labels_api_v1_studio_brands__brand__projects__project_id__labels_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioLabels"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLabels"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Set Labels",
     "tags": [
      "studio"
     ],
@@ -12598,6 +13816,39 @@
      }
     },
     "summary": "List Grants",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "admin"
+   }
+  },
+  "/api/v1/studio/health": {
+   "get": {
+    "description": "Whether Studio works: disk, worker, runner and waiting jobs. No secrets.",
+    "operationId": "studio_health_api_v1_studio_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioHealthOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Studio Health",
     "tags": [
      "studio"
     ],

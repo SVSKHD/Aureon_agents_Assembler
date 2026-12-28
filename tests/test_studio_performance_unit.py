@@ -66,6 +66,7 @@ def test_facts_come_from_the_approved_post() -> None:
     assert {k: of(p) for k, of in perf.FACETS.items()} == {
         "weekday": "Tuesday", "time_of_day": "afternoon", "length": "15-30 s",
         "caption_length": "up to 125", "hashtags": "1-5", "question_in_title": "yes", "cover": "no",
+        "topic": None, "format": None, "hook": None,
     }  # fmt: skip
     text = post(1, seconds=None)
     assert perf.FACETS["length"](text) is None and perf.FACETS["cover"](text) is None
@@ -79,3 +80,14 @@ def test_a_good_post_is_offered_where_it_was_never_used() -> None:
     (r,) = perf.reusable([good, plain], used, have)
     assert (r["project_id"], r["missing_platforms"]) == ("p1", ["youtube"])
     assert perf.reusable([good], used | {("p1", "youtube")}, have) == []
+
+
+def test_a_comparison_says_when_there_is_too_little_to_compare() -> None:
+    legs = [post(v, labels={"topic": "Legs"}) for v in (10, 20, 30)]
+    arms = [post(v, labels={"topic": "Arms"}) for v in (5, None)]
+    (topic,) = [c for c in perf.comparisons([*legs, *arms, post(9)]) if c["facet"] == "topic"]
+    assert not topic["comparable"]
+    assert topic["values"] == [
+        {"value": "Legs", "posts": 3, "posts_known": 3, "median_views": 20, "enough": True},
+        {"value": "Arms", "posts": 2, "posts_known": 1, "median_views": 5, "enough": False},
+    ]

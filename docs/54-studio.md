@@ -229,8 +229,21 @@ Missing segments are filled in one of two ways:
   that `CREATIVE_MCP_CONFIG` names, and put its name into `STUDIO_NARRATION_MCP`. What the voice
   service charges is not in Studio's costs.
 
-AI Awaaz is connected to a person's Claude account, not to this server. Until its owner gets a login
-for a server (an MCP address with a token, or an API with documentation), narration is uploaded.
+The answer counts `characters` per segment and `missing_characters`: what would have to be bought. A
+voice service may count a little differently, and its own count is what it charges.
+
+**AI Awaaz** is a connector of a person's Claude account, not a server login. Claude Code gets such
+connectors only with a claude.ai sign-in; its documentation says that a token from `claude setup-token`,
+the login of the creative container, "can't ... fetch claude.ai connectors", and an API key does not
+either. So the server cannot use it, and AI Awaaz has given no server address, token or API to use
+instead. What works is the way the brands' reels are made today, with a person's Claude Code that has both
+the connector and Studio's bridge:
+
+1. `plan_narration`: which segments are missing, and how many characters.
+2. AI Awaaz's own tools: the voice, the credits left, and the sound of the missing segments only.
+3. `add_narration` for each file: uploads it and names its segment. The next plan finds it.
+
+Studio never sees the credits; the connector shows them (`get_account`).
 
 ## The library
 
@@ -281,6 +294,19 @@ growth, and recommendations that name the numbers behind them. The rules are fix
 posts per group and 1.5 times the median); no model is involved. Last week's report is provisional
 from Monday and final on Friday, because platforms deliver up to three days late.
 
+It also has the best and weakest posts of the week per platform, `hooks` (below) and `comparisons` of
+topics, formats, openings, times of day and weekdays over eight weeks, and says `comparable: false` while
+there are too few posts. Recommendations add: more of a better topic, format or opening, another opening
+for a post that lost clearly more people than usual, and a second look at a post with half the usual
+views. Posts published outside Studio count too when a scan found them (`posts_elsewhere`).
+
+**Openings.** Instagram estimates the share of views skipped in the first three seconds; YouTube says how
+much of a video was watched. Those are the only signs of an opening that the platforms give. Threads gives
+none, and nothing is derived for it.
+
+**Labels.** `PUT .../projects/{id}/labels {topic, format, hook}` says what a project is about. They are a
+person's words, are only used to compare, and change no revision or approval.
+
 ### Content plan
 
 A content rule (`/brands/{brand}/content-rules`, `app/studio/planner.py`) asks Claude for one new draft on
@@ -307,17 +333,47 @@ it. This is a stated gap until a Spasta Calendar exists.
 
 ### Content performance
 
-`GET /brands/{brand}/performance?days&platform` (`app/studio/performance.py`) compares posts at the same
+`GET /brands/{brand}/performance?days&platform&discovered` (`app/studio/performance.py`) compares posts at the same
 age: the stored reading closest to 1, 3, 7 and 28 days. Without one the number is null. A post's
 `index` is its views at seven days divided by the median of the other posts of the same account and
 type; three of them are needed. `patterns` name what the better posts have in common (weekday, time of
-day, length, caption length, hashtags, a question in the title, a cover): three posts on both sides,
+day, length, caption length, hashtags, a question in the title, a cover, the labels): three posts on both sides,
 1.5 times the median, and three of four direct comparisons won. They are coincidences to try again,
 not reasons. `reuse` lists good posts whose project was never used on another connected platform.
 
 Everything is computed when it is asked for, from numbers the platforms gave. No model is involved.
 Retention curves and the moment people leave are not available from these platform permissions as
 Studio uses them, so nothing is shown for them.
+
+## Content that exists already
+
+Production folders outside Studio hold videos, sources, posts and numbers. A scan (`app/studio/discovery.py`,
+a job of kind `discover`) makes a list of them. **It only reads**: nothing is copied, moved or changed, no
+platform is asked and no login is opened.
+
+| | |
+|---|---|
+| `POST /brands/{brand}/content/scans` | Look again. One scan at a time |
+| `GET .../content?q&published&missing` | Items with their posts, and the Studio project with the same video |
+| `GET .../content/{id}` | Files with role, size and SHA-256, caption, stored numbers |
+
+- An item is a folder with a manifest or one video, or one of several videos in a folder. Its key is the
+  folder's name in the settings and the path below it, so a second scan finds the same item.
+- A file with the same size and time is not read again; reading is limited to 40 MB/s.
+- A campaign folder (`plan.json`, `reels/`, `state/`, `analytics/`) also gives topic, format and opening,
+  the post ids and the numbers. A post counts as published only when the campaign saw it online.
+- What a later scan does not find is kept and marked: a deleted video as `available: false`, a whole folder
+  as `missing`. A folder that is not mounted fails the scan and marks nothing.
+- Links are not followed. Names that look like logins are skipped, as is everything named after Aquakart and
+  every project that names another brand.
+- Such posts are in `performance` with `discovered=true` and in the weekly report. One that Studio published
+  itself counts once.
+
+**To edit such a video in Studio**, a person puts its folder into `projects/<brand>/` on the media disk and
+imports it. Studio plays and edits only files below its own directory.
+
+Set it up with `STUDIO_CONTENT_ROOTS` and, for folders that are not on the media disk,
+`deploy/compose.studio-content.yaml` (its header has an example). Without them there is nothing to scan.
 
 ## Checks before approval
 
@@ -450,6 +506,10 @@ With `STUDIO_PUBLISHING_ENABLED=true` the existing scheduler gets `studio-public
 (daily). `alerts_dispatch` reports posts that need a person, failed or were missed in the last
 day, and accounts to reconnect.
 
+It also reports when jobs have waited for 15 minutes and the worker gives no sign of life. For
+administrators `GET /v1/studio/health` shows the disk, worker, creative runner, waiting jobs per kind and
+what is switched on; `problems` is empty when nothing needs a person. It holds no setting's value.
+
 ## Background jobs
 
 `studio.jobs`, run by `python -m app.workers.studio` in lanes. A claim is a lease:
@@ -460,6 +520,10 @@ day, and accounts to reconnect.
 - an expired lease queues safe work again (up to `max_attempts`); paid or external work becomes
   `needs_review` and is never repeated automatically;
 - progress is written with the heartbeat, every 15 seconds.
+
+Requests are limited per person and minute, over all brands (`rate_limited`, 429): 20 that cost money, 60
+that start work on this server, 30 that talk to a platform. Reading and editing are not limited. Without
+Redis the limits are off; budgets, `queue_full` and one-post rules are in the database and stay.
 
 ## Files
 
@@ -547,15 +611,17 @@ person's permissions, the budgets, the approvals and the audit. It adds no servi
 
 | `serve` | Tools |
 |---|---|
-| (always) | Reading: brands, projects, scenes, clips, checks, jobs, library, calendar, performance, reports, budget, backup |
-| `--allow edit` | Import, edits, cuts, templates, export, checks, cancel a job. No AI |
+| (always) | Reading: brands, projects, scenes, clips, checks, jobs, library, calendar, performance, reports, budget, backup, existing content, narration plan |
+| `--allow edit` | Import, scan, labels, narration files of this computer (`add_narration`), edits, cuts, templates, export, checks, cancel a job. No AI |
 | `--allow spend` | Creative jobs, edits from a wish, texts, pictures. **Costs money**, inside the server's budgets |
 | `--allow schedule` | Queue, schedule, move or cancel posts that a person approved |
 
 - Never offered, whatever is allowed: approving, resolving an unknown post, connecting accounts, grants,
-  uploads, content rules, voices, archive, backup, deleting. A test lists every route that is left out,
+  other uploads, content rules, voices, archive, backup, deleting. A test lists every route that is left out,
   so a new one has to be decided on.
-- The tools' inputs are read from `docs/openapi-studio.json`.
+- The tools' inputs are read from `docs/openapi-studio.json`; `docs/mcp-studio.json` lists the tools and is
+  compared by a test.
+- `add_narration` sends only regular files that begin like a sound file, up to 50 MiB.
 - The session is kept in `~/.config/spasta-studio/session.json`, readable by its owner only, and ends like
   a browser's; `logout` ends it at once. The password is not stored. Plain http is accepted for the
   same computer only.
@@ -570,7 +636,7 @@ person's permissions, the budgets, the approvals and the audit. It adds no servi
 
 ## Operating it
 
-1. Migrate (0059 to 0068). The migration gives the app and read-only roles their rights on the new schema,
+1. Migrate (0059 to 0069). The migration gives the app and read-only roles their rights on the new schema,
    so `deploy/sql/roles.sql` is not needed.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
@@ -597,7 +663,7 @@ An invalid `STUDIO_*` value stops the scheduler from starting: look at `docker c
   studio-worker: { networks: [aureon, private-ai, spasta-db] }
 ```
 
-The drawing engine and the media backup each add one file through `COMPOSE_FILE` in `.env`. **With `COMPOSE_FILE` set,
+The drawing engine, the media backup and the production folders each add one file through `COMPOSE_FILE` in `.env`. **With `COMPOSE_FILE` set,
 Compose loads only the files it names.** Always name the override too, or the API loses Postgres and Redis goes back
 to its old folder:
 
@@ -616,6 +682,6 @@ for n in ("api", "migrate", "scheduler", "studio-worker"): print(n, sorted(s[n][
 ### Going back
 
 The older release cannot start on a newer database: its `migrate` step does not know the revision. Downgrade
-with the **new** image first. The migrations 0059 to 0068 are not marked for an automatic downgrade
+with the **new** image first. The migrations 0059 to 0069 are not marked for an automatic downgrade
 (docs/platform/PHASE_5_DEPLOYMENT_ROLLBACK.md), so a failed deployment stops as `ROLLBACK BLOCKED` and a person decides.
-They refuse to go down while projects, accounts, jobs or posts exist. Grants of brands and posting times would be lost.
+They refuse to go down while projects, accounts, jobs, posts or found content exist. Grants of brands and posting times would be lost.
