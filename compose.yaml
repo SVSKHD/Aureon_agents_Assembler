@@ -218,6 +218,7 @@ services:
     cpus: "2.0"
     cpu_shares: 256
     mem_limit: 2g
+    memswap_limit: 2g   # no swap: it is on the disk that other services depend on
     pids_limit: 256
     <<: *hardened
     tmpfs: ["/tmp:size=256m"]
@@ -253,6 +254,7 @@ services:
     cpus: "2.0"
     cpu_shares: 128
     mem_limit: 3g
+    memswap_limit: 3g
     pids_limit: 512
     <<: *hardened
     tmpfs: ["/tmp:size=1g"]

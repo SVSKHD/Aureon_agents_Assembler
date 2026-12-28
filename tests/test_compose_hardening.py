@@ -317,3 +317,11 @@ def test_extra_compose_files_keep_the_servers_override() -> None:
     assert len(values) >= 3
     for value in values:
         assert value.split(":")[:2] == ["compose.yaml", "compose.override.yaml"], value
+
+
+def test_studio_workers_cannot_use_swap(services: dict[str, dict[str, Any]]) -> None:
+    # Swap is on the disk that OpenSEO and the databases' logs depend on.
+    low = {n: s for n, s in services.items() if s.get("cpu_shares")}
+    assert "studio-worker" in low
+    for name, s in low.items():
+        assert s["memswap_limit"] == s["mem_limit"], name
