@@ -7,7 +7,7 @@
 #
 # Checks: GET /api/health (liveness), GET /api/health/ready (Postgres, Redis, Ollama, HDD),
 # and `docker compose ps`: every running service with a healthcheck must be "healthy", and
-# the one-shots (mount-check, migrate) must have exited 0.
+# the one-shots (migrate and every *mount-check) must have exited 0.
 set -euo pipefail
 
 # shellcheck source=scripts/ops/lib.sh
@@ -36,7 +36,7 @@ bad = 0
 for r in rows:
     svc, state = r.get("Service", "?"), r.get("State", "")
     health, code = r.get("Health", ""), r.get("ExitCode", 0)
-    if svc in ("mount-check", "migrate"):
+    if svc == "migrate" or svc.endswith("mount-check"):  # one-shots: done is healthy
         ok = state == "exited" and code == 0
     else:
         ok = state == "running" and health in ("", "healthy")

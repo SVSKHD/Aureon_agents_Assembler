@@ -34,6 +34,10 @@ After a migration that is not enough:
 
 A destructive downgrade is **never** run automatically (owner decision, 2026-12-26).
 
+**The release that brings this script is deployed by the older one.** Its automatic rollback would leave the
+API down after a migration. Deploy that release with the new script by hand
+([deploy-automation](../deploy-automation.md), "A release that changes `deploy.sh`").
+
 ## Marking a migration `keep_data`
 
 Opt in only when all of this is true:
@@ -69,7 +73,9 @@ ROLLBACK_TESTED_BY = "tests/test_<name>_migration_db.py"
      docker compose run --rm --no-deps -T migrate alembic downgrade <before>
      ```
      Then roll the images back by hand (`aureon-agentic:rollback` → `:dev`, `git reset` to
-     the last good SHA in `.deployed-backend`, `docker compose up -d`).
+     the last good SHA in `.deployed-backend`, `docker compose up -d`). A second deploy attempt
+     overwrites `:rollback` with the failed release: keep the good images under a tag of their own
+     before a release.
    * **Restore** the pre-deploy backup (`scripts/ops/restore.sh`), if data must go back too.
 3. To retry the same SHA, remove `/mnt/spasta-data/logs/.failed-backend`.
 
