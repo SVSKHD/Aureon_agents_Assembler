@@ -10,18 +10,31 @@
 # every check ok: a 2xx alone (a proxy page, a half-started app) never promotes a release.
 # On any failure the previous image and commit come back (`aureon-agentic:rollback` -> `:dev`,
 # git reset to the old SHA, up -d) and the last-good marker is left untouched.
+# Database-aware (Phase 5, B-13): the database revision is recorded before `migrate`. If the
+# release fails after migrations ran, the old image cannot start on the newer schema (its
+# `migrate` service refuses an unknown revision), so the database goes back first, and only
+# when every migration crossed declares ROLLBACK_SAFETY = "keep_data" (a tested downgrade that
+# keeps all rows; app/workers/migrate.py --rollback-plan). Anything else is irreversible or
+# uncertain: nothing is downgraded, re-tagged or reset, the deploy stops with exit 4 and the
+# owner decides. A destructive downgrade is never run automatically.
 # Exit: 0 deployed | 1 failed, rolled back healthy | 2 failed AND the rollback is unhealthy |
-# 3 failed before anything changed (fetch / validation): the running release is untouched.
+# 3 failed before anything changed (fetch / validation): the running release is untouched |
+# 4 failed after migrations that cannot be undone automatically: rollback BLOCKED, the failed
+#   release is left as it is for the owner (the poller records it; no retry of that SHA).
 # Stages (docs/33-deploy-progress.md): pulling, validating, building, migrating, restarting,
 # health_checking, verifying (the running api image carries the expected commit), and
 # rolling_back when a release had to be put back.
+# Prebuilt images: when `<image>:rel-<12 characters of the commit>` exists for every image this
+# server builds and carries that commit as its revision, they are used and nothing is built (a build
+# writes hundreds of MB, which can starve other services on the same disk). With the file
+# $DEPLOY_LOG_DIR/DEPLOY_PREBUILT_ONLY present a commit without them is refused (exit 3).
 # Phase timestamps (build, migrate, deploy, health_ok, rollback) and a one-line failure reason
 # go to $DEPLOY_LOG_DIR/.deploy-backend.phases; deploy-poll.sh hands them to the deploy record
 # (docs/32-devops-monitoring.md). The built images carry the commit as their OCI revision.
 # Lock-protected (flock): a second deploy waits for the first. Server-local files (.env,
 # .env.migrate, compose.override.yaml, scripts/ops/ops.env) are untracked and never touched;
-# local edits to tracked files are stashed (named), never lost. Migrations are additive, so the
-# old image runs on the new schema. Never touches Postgres data or TRADING_LIVE_ENABLED.
+# local edits to tracked files are stashed (named), never lost. Never touches Postgres data
+# (except a keep_data downgrade, above) or TRADING_LIVE_ENABLED.
 set -euo pipefail
 umask 027
 
@@ -30,6 +43,9 @@ main() {
   phases="" # global: phase() and stage() append to it
   check_error=""
   last_ready=""
+  pre_applied="" # global: the database revision(s) before migrate, comma-separated
+  migrate_started=0
+  db_block=""
   repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
   branch="${DEPLOY_BRANCH:-main}"
   log_dir="${DEPLOY_LOG_DIR:-/mnt/spasta-data/logs}"
@@ -108,6 +124,7 @@ main() {
   if run_stages "$want"; then
     phase health_ok
     echo "$want" >"$state"
+    write_production_status "$want" "$cur"
     echo "OK ${want:0:12} healthy and verified"
     return 0
   fi
@@ -116,6 +133,16 @@ main() {
   echo "FAILED ${want:0:12} ($fail): rolling back to ${cur:0:12}"
   stage rolling_back running "to ${cur:0:12}"
   phase rollback_started
+  # The database first, with the NEW image (it has the downgrade scripts), before anything
+  # else changes: if it cannot go back safely, nothing else moves either.
+  if ((migrate_started)) && ! database_rollback; then
+    stage rolling_back failed "BLOCKED: $db_block"
+    phase rollback_blocked "$db_block"
+    echo "ROLLBACK BLOCKED at ${want:0:12} ($fail): $db_block."
+    echo "Nothing was downgraded, re-tagged or reset: the failed release is still in place and"
+    echo "the owner decides (docs/platform/PHASE_5_DEPLOYMENT_ROLLBACK.md)."
+    return 4
+  fi
   git reset --quiet --hard "$cur"
   for img in aureon-agentic aureon-coding aureon-imaging aureon-music; do
     if docker image inspect "$img:rollback" >/dev/null 2>&1; then
@@ -140,13 +167,21 @@ run_stages() {
   local want="$1"
   stage building running
   phase build_started
-  if ! docker compose build --quiet; then
+  if prebuilt_images "$want"; then
+    local img
+    for img in "${prebuilt[@]}"; do
+      docker tag "$img:rel-${want:0:12}" "$img:dev"
+    done
+    echo "images: prebuilt for ${want:0:12} (${prebuilt[*]})"
+  elif ! docker compose build --quiet; then
     failed building "docker compose build failed"
     return 1
   fi
   phase build_finished
   stage building succeeded
   stage migrating running
+  record_db_revision
+  migrate_started=1
   if ! docker compose run --rm migrate; then
     failed migrating "migrate failed"
     return 1
@@ -197,6 +232,63 @@ validate_checkout() { # $1 = want; sets $check_error
     check_error="docker compose config is invalid"
     return 1
   fi
+  if [[ -e "${DEPLOY_LOG_DIR:-/mnt/spasta-data/logs}/DEPLOY_PREBUILT_ONLY" ]] && ! prebuilt_images "$1"; then
+    check_error="no prebuilt images for ${1:0:12} and DEPLOY_PREBUILT_ONLY is set"
+    return 1
+  fi
+  # One valid migration chain with a single head (docs/ops/migration-coordination.md): two PRs
+  # merged with the same revision or parent must never reach `alembic upgrade`.
+  if [[ -f scripts/ci/check_migrations.py ]]; then
+    local out
+    if ! out="$(python3 scripts/ci/check_migrations.py --quiet 2>&1)"; then
+      check_error="migrations: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-280)"
+      return 1
+    fi
+  fi
+}
+
+# The last `name=value` this deploy wrote for $1 into the phases file.
+phase_value() {
+  sed -n "s/^$1=//p" "$phases" 2>/dev/null | tail -n 1
+}
+
+# For other sessions (docs/ops/migration-coordination.md): what production runs now. Best
+# effort, never fails a deploy. No secrets: commit, PR, migration head, times.
+write_production_status() { # $1 = want, $2 = previous
+  local dir="${OPS_STATUS_DIR:-/mnt/spasta-data/ops-status}" head="" pr tmp
+  mkdir -p "$dir" 2>/dev/null || return 0
+  if [[ -f scripts/ci/check_migrations.py ]]; then
+    head="$(python3 scripts/ci/check_migrations.py --print-head 2>/dev/null || true)"
+  fi
+  pr="$(phase_value pr)"
+  tmp="$dir/.production-backend.json.$$"
+  python3 -c '
+import json, sys
+from datetime import datetime, timezone
+want, prev, head, pr, out = sys.argv[1:6]
+doc = {"format": 1, "target": "backend", "sha": want, "previous_sha": prev,
+       "pr": int(pr) if pr.isdigit() else None, "migration_head": head or None,
+       "deployed_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+open(out, "w").write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+' "$1" "$2" "$head" "$pr" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  chmod 644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$dir/production-backend.json" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  printf '%s backend %s pr=%s migration_head=%s\n' "$(date -u +%FT%TZ)" "$1" "${pr:-none}" \
+    "${head:-unknown}" >>"$dir/production-changes.log" 2>/dev/null || true
+}
+
+# True when every image this server builds exists as `<image>:rel-<commit>` with that commit as its
+# revision label; sets $prebuilt to their names. Read-only.
+prebuilt_images() { # $1 = want
+  local img rev
+  prebuilt=()
+  while IFS= read -r img; do
+    rev="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+      "$img:rel-${1:0:12}" 2>/dev/null || true)"
+    [[ "$rev" == "$1" ]] || return 1
+    prebuilt+=("$img")
+  done < <(docker compose config --images 2>/dev/null | sed -nE 's/^(aureon-[a-z-]+):dev$/\1/p' | sort -u)
+  ((${#prebuilt[@]} > 0))
 }
 
 # After the health check: the release that answers is the expected commit. The running API
@@ -250,6 +342,71 @@ migrations_at_head() {
     *) echo "migrations: check failed (exit $rc)" ;;
   esac
   return "$rc"
+}
+
+# The database's applied revisions, comma-separated (read-only `migrate --check`; its exit
+# code says pending/diverged, which is normal here). Fails when they cannot be read.
+db_applied() {
+  { docker compose run --rm --no-deps -T migrate python -m app.workers.migrate --check \
+    2>/dev/null || true; } | grep -A1 -F '=== aureon migration check ===' | tail -n 1 | python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+applied = doc.get("applied") if isinstance(doc, dict) else None
+if doc.get("state") == "unreachable" or not isinstance(applied, list):
+    sys.exit(1)
+print(",".join(sorted(str(a) for a in applied)))'
+}
+
+record_db_revision() { # sets pre_applied ("" when unreadable: a later failure then blocks)
+  pre_applied="$(db_applied)" || pre_applied=""
+  phase db_revision_before "${pre_applied:-unknown}"
+  echo "database revision before migrate: ${pre_applied:-unknown}"
+}
+
+# After a failed release whose migrate step ran: put the database back where it was, or
+# refuse. 0 = the database is at pre_applied again (or never left it); 1 = blocked ($db_block).
+database_rollback() {
+  local now out rc=0 reason
+  if [[ -z "$pre_applied" ]]; then
+    db_block="the database revision before migrate was not recorded"
+    return 1
+  fi
+  if ! now="$(db_applied)"; then
+    db_block="the database revision cannot be read"
+    return 1
+  fi
+  if [[ "$now" == "$pre_applied" ]]; then
+    echo "database: still at ${now:-base}; rolling back the images is enough"
+    return 0
+  fi
+  echo "database: ${pre_applied:-base} -> $now during this deploy"
+  if [[ -z "$pre_applied" || "$pre_applied" == *,* ]]; then
+    db_block="the database recorded '${pre_applied}' before the deploy (not one revision)"
+    return 1
+  fi
+  out="$(docker compose run --rm --no-deps -T migrate python -m app.workers.migrate \
+    --downgrade-to "$pre_applied" 2>&1)" || rc=$?
+  reason="$(printf '%s\n' "$out" | grep -A1 -F '=== aureon rollback plan ===' | tail -n 1 |
+    python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("reason") or "")
+except Exception: print("")' 2>/dev/null || true)"
+  if ((rc != 0)); then
+    if ((rc == 5)); then
+      db_block="no automatic downgrade from $now to $pre_applied: ${reason:-plan refused}"
+    else
+      db_block="the downgrade from $now to $pre_applied failed (exit $rc)"
+    fi
+    return 1
+  fi
+  if ! now="$(db_applied)" || [[ "$now" != "$pre_applied" ]]; then
+    db_block="after the downgrade the database is at '${now:-unknown}', not $pre_applied"
+    return 1
+  fi
+  phase db_downgraded "$pre_applied"
+  echo "database: downgraded to $pre_applied (keep_data migrations only)"
 }
 
 # One readiness probe: HTTP 200 and {"status": "ready", "checks": {name: {"ok": true}, ...}}.

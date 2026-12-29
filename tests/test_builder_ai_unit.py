@@ -22,6 +22,7 @@ from app.builder.ai_types import AiJson, BuilderAiInvalidOutput, BuilderAiRefuse
 from app.builder.contracts import AiBlock, AiMode
 from app.builder.settings import BuilderSettings, set_builder_settings
 from app.core.config import Settings
+from app.models.builder import BuilderAiReservation
 from tests.fake_claude import FakeClaude, text_reply
 
 KEY = "sk-ant-api03-" + "b" * 40
@@ -36,6 +37,14 @@ class Out(BaseModel):
     steps: list[str]
 
 
+class _Nested:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
 class FakeDb:
     """The slice of AsyncSession BuilderAi uses: add/flush (ids assigned), scalar, get."""
 
@@ -44,17 +53,30 @@ class FakeDb:
         self.today = today
         self._ids = itertools.count(1)
         self.commits = 0
+        self.executed: list[str] = []
+        self.reservations: list[Any] = []
 
     def add(self, row: Any) -> None:
-        self.rows.append(row)
+        (self.reservations if isinstance(row, BuilderAiReservation) else self.rows).append(row)
 
     async def flush(self) -> None:
-        for r in self.rows:
+        for r in [*self.rows, *self.reservations]:
             if getattr(r, "id", None) is None:
                 r.id = next(self._ids)
 
     async def scalar(self, stmt: Any) -> Any:
-        return self.today if "count(" in str(stmt) else None
+        # calls_today: `today` reservations, no unlinked pre-0056 ai_calls rows.
+        sql = str(stmt)
+        if "count(" not in sql:
+            return None
+        return 0 if "FROM builder.ai_calls" in sql else self.today
+
+    async def execute(self, stmt: Any, *_a: Any) -> Any:
+        """The advisory lock and the reservation settlement (no maker: caller's session)."""
+        self.executed.append(str(stmt))
+
+    def begin_nested(self) -> Any:
+        return _Nested()
 
     async def get(self, *_a: Any) -> Any:
         return None
@@ -239,6 +261,11 @@ async def test_valid_json_returns_ai_json(settings: Settings) -> None:
     assert got.call_id == row.id and got.usage_id == row.usage_id == 1
     assert (row.result, row.attempt, row.retry_count, row.cost_known) == ("ok", 2, None, True)
     assert row.cost_usd == got.cost_usd == store.rows[1][2].cost_usd  # type: ignore[union-attr]
+    # The daily reservation: taken under the per-user lock before the call, then settled.
+    (res,) = db.reservations
+    assert (res.owner_user_id, res.state, res.purpose) == (USER, "reserved", "workflow_generation")
+    assert "pg_advisory_xact_lock" in db.executed[0] and "builder_ai_daily" in db.executed[0]
+    assert db.executed[-1].startswith("UPDATE builder.ai_reservations")
     # Attribution on the reservation: fixed agent and budget, the purpose, the correlation id.
     meta = store.meta[1]
     attr = meta["attribution"]

@@ -65,7 +65,7 @@ workflows the builder published or reused). Builder workflows are `python_only` 
 | Minimal context | design prompt: needs, AI reasons and ≤ 12 + matched plugin cards (ref, name, one line, field names and types); generation prompt: the spec's contract fields only |
 | Bounded attempts | `BUILDER_AI_MAX_ATTEMPTS` (3), `BUILDER_AI_MAX_OUTPUT_TOKENS` (8000) |
 | Budget | `builder` budget cap `BUILDER_AI_BUDGET_USD` (default 0) within the shared monthly cap (`app/ai/budget.py`) |
-| Daily limit | `BUILDER_AI_CALLS_PER_DAY` per user (sent calls, Asia/Kolkata day) |
+| Daily limit | `BUILDER_AI_CALLS_PER_DAY` per user (Asia/Kolkata day), reserved atomically before each call in `builder.ai_reservations` (Phase 5, migration 0056; docs/platform/PHASE_5_ATOMIC_AI_BUDGET.md) |
 | Idempotency | every write carries an Idempotency-Key; a replay never calls a model again |
 | Zero-token reruns | published builder workflows are `python_only`, `max_ai_calls: 0`; workflow definitions are reused, never stale business data (inputs are given per run) |
 

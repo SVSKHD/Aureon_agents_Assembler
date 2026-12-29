@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.auth import User
-from app.models.orch import OrchStep, OrchTask
+from app.models.orch import OrchStep, OrchTask, OrchWorkflowAiPolicy
 from app.models.plugins import PluginExecution, PluginVersion
 from app.orchestrator import side_effects as ledger
 from app.orchestrator import tasks as rules
@@ -247,6 +247,11 @@ async def create_graph_task(
             409, "idempotency_conflict", "this Idempotency-Key was used for another task"
         )
     by_key = {s["key"]: s for s in definition["steps"]}
+    # The owner's per-workflow AI switch (Phase 5, migration 0057) only tightens: AI off makes
+    # this run Python-only, so the step policy refuses AI plugins and python_only_scope blocks
+    # every model call. It never turns a Python-only version into an AI one.
+    policy = await db.get(OrchWorkflowAiPolicy, workflow_id)
+    ai_switched_off = policy is not None and not policy.ai_enabled
     max_parallel = min(
         int(plan.get("max_parallel") or settings.ORCH_GRAPH_MAX_PARALLEL),
         settings.ORCH_GRAPH_MAX_PARALLEL,
@@ -272,7 +277,7 @@ async def create_graph_task(
         max_parallel=max_parallel,
         budget=dict(plan.get("budget") or {}),
         budget_used={"steps": 0, "cpu_ms": 0, "ai_calls": 0},
-        python_only=bool(plan.get("python_only")),
+        python_only=bool(plan.get("python_only")) or ai_switched_off,
         plan_sha256=plan_sha256,
     )
     db.add(task)
@@ -320,6 +325,7 @@ async def create_graph_task(
             "workflow": f"{workflow_id}@{workflow_version}",
             "plan_sha256": plan_sha256,
             "python_only": task.python_only,
+            "ai_switched_off": ai_switched_off,
             "max_parallel": max_parallel,
         },
         status="queued",

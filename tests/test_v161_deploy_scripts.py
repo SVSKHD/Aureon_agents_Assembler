@@ -33,6 +33,8 @@ case "$*" in
   "image inspect"*) exit 0 ;;
   "compose config --quiet") exit "${CONFIG_RC:-0}" ;;
   "compose ps --quiet api") echo "cid-api"; exit 0 ;;
+  "compose config --images") printf '%s\n' ${PREBUILT_IMAGES:-} busybox:1.36.1; exit 0 ;;
+  "inspect --format"*:rel-*) echo "${PREBUILT_REV-$AUREON_GIT_SHA}"; exit 0 ;;
   "inspect --format"*) echo "${FAKE_REVISION-$AUREON_GIT_SHA}"; exit 0 ;;
   *"app.workers.deploy_progress"*)
     cat >>"$FAKE/progress.jsonl"
@@ -40,10 +42,25 @@ case "$*" in
     exit 0 ;;
   "tag aureon-agentic:rollback aureon-agentic:dev") touch "$FAKE/rolled"; exit 0 ;;
   *"app.workers.migrate --check"*)
+    # The recorded revision: APPLIED_BEFORE until the upgrade ran, then APPLIED_AFTER.
+    applied="${APPLIED_BEFORE-[\"0054\"]}"
+    [[ -e "$FAKE/migrated" ]] && applied="${APPLIED_AFTER-$applied}"
+    [[ -e "$FAKE/migrated" || -z "${UNREADABLE_BEFORE:-}" ]] || exit 1
     echo '=== aureon migration check ==='
-    echo "{\"state\": \"${CHECK_STATE:-at_head}\"}"
+    echo "{\"state\": \"${CHECK_STATE:-at_head}\", \"applied\": $applied}"
+    [[ -e "$FAKE/migrated" ]] || exit "${PRE_CHECK_RC:-${CHECK_RC:-0}}"
     exit "${CHECK_RC:-0}" ;;
-  *"run --rm migrate"*) exit "${MIGRATE_RC:-0}" ;;
+  *"app.workers.migrate --downgrade-to"*)
+    echo '=== aureon rollback plan ==='
+    echo "${PLAN_JSON:-{\"automatic\": true, \"reason\": null\}}"
+    rc="${DOWNGRADE_RC:-0}"
+    ((rc == 0)) && [[ -z "${DOWNGRADE_STUCK:-}" ]] && rm -f "$FAKE/migrated"
+    exit "$rc" ;;
+  "compose build --quiet") exit "${BUILD_RC:-0}" ;;
+  *"run --rm migrate"*)
+    rc="${MIGRATE_RC:-0}"
+    ((rc == 0)) || [[ -n "${PARTIAL_MIGRATE:-}" ]] && touch "$FAKE/migrated"
+    exit "$rc" ;;
   *"app.workers.deploy_record start"*) echo 17; exit 0 ;;
   *) exit 0 ;;
 esac
@@ -214,10 +231,169 @@ def test_schema_not_at_head_blocks_the_release(dep: Deploy, rc: str, state: str,
 
 
 def test_failed_migration_rolls_back(dep: Deploy) -> None:
+    """migrate failed and recorded nothing new (Postgres rolls a failed upgrade back): the
+    database never left its revision, so rolling the images back is safe."""
     r = dep.run([f"200|{READY}"], MIGRATE_RC="1")
-    assert r.returncode == 1
-    assert not any("--check" in c for c in dep.docker())
+    assert r.returncode == 1, r.stdout
+    assert "migrations: at head" not in r.stdout  # the post-migrate check never ran
+    assert "database: still at 0054" in r.stdout
     assert dep.promoted() == dep.old
+    assert not any("--downgrade-to" in c for c in dep.docker())
+
+
+# --- Phase 5 (B-13): database-aware rollback ------------------------------------------------
+
+CROSSED = {"APPLIED_BEFORE": '["0054"]', "APPLIED_AFTER": '["0055"]'}
+BLOCKED_REASON = "not marked keep_data (irreversible or uncertain): 0055"
+BLOCKED_PLAN = json.dumps({"automatic": False, "reason": BLOCKED_REASON})
+
+
+def phases(dep: Deploy) -> str:
+    return (dep.logs / ".deploy-backend.phases").read_text()
+
+
+def test_revision_is_recorded_before_migrate(dep: Deploy) -> None:
+    # Before migrate the new image reports "pending" (exit 3): normal, the JSON still counts.
+    r = dep.run([f"200|{READY}"], PRE_CHECK_RC="3", **CROSSED)
+    assert r.returncode == 0, r.stdout
+    calls = dep.docker()
+    pre = next(i for i, c in enumerate(calls) if "--check" in c)
+    migrate = calls.index("compose run --rm migrate")
+    assert pre < migrate, calls
+    assert "db_revision_before=0054" in phases(dep)
+
+
+def test_unhealthy_release_after_an_uncertain_migration_is_left_for_the_owner(
+    dep: Deploy,
+) -> None:
+    r = dep.run([f"503|{NOT_READY}"], DOWNGRADE_RC="5", PLAN_JSON=BLOCKED_PLAN, **CROSSED)
+    assert r.returncode == 4, r.stdout
+    assert "ROLLBACK BLOCKED" in r.stdout and "0055" in r.stdout
+    assert not (dep.fake / "rolled").exists()  # images NOT re-tagged
+    assert dep.head() == dep.new  # checkout NOT reset
+    assert dep.promoted() == dep.old  # never promoted
+    p = phases(dep)
+    assert "rollback_blocked=" in p and "stage=rolling_back|failed|" in p
+    assert "db_downgraded" not in p
+    # the only compose up is the failed release's own; nothing was restarted afterwards
+    assert dep.docker().count("compose up -d") == 1
+
+
+def test_keep_data_migrations_are_downgraded_before_the_images(dep: Deploy) -> None:
+    r = dep.run([f"503|{NOT_READY}"], PRE_CHECK_RC="3", **CROSSED)
+    assert r.returncode == 1, r.stdout
+    assert "downgraded to 0054" in r.stdout and "ROLLED BACK" in r.stdout
+    calls = dep.docker()
+    down = next(i for i, c in enumerate(calls) if "--downgrade-to 0054" in c)
+    tag = calls.index("tag aureon-agentic:rollback aureon-agentic:dev")
+    assert down < tag, calls  # database first, with the new image still tagged :dev
+    assert "db_downgraded=0054" in phases(dep)
+    assert dep.head() == dep.old and dep.promoted() == dep.old
+
+
+def test_a_downgrade_that_does_not_reach_the_target_blocks(dep: Deploy) -> None:
+    r = dep.run([f"503|{NOT_READY}"], DOWNGRADE_STUCK="1", **CROSSED)
+    assert r.returncode == 4, r.stdout
+    assert "not 0054" in r.stdout
+    assert not (dep.fake / "rolled").exists()
+
+
+def test_a_failing_downgrade_blocks(dep: Deploy) -> None:
+    r = dep.run([f"503|{NOT_READY}"], DOWNGRADE_RC="1", **CROSSED)
+    assert r.returncode == 4, r.stdout
+    assert "downgrade from 0055 to 0054 failed" in r.stdout
+
+
+def test_an_unrecorded_revision_blocks_after_migrate(dep: Deploy) -> None:
+    r = dep.run([f"503|{NOT_READY}"], UNREADABLE_BEFORE="1", **CROSSED)
+    assert r.returncode == 4, r.stdout
+    assert "db_revision_before=unknown" in phases(dep)
+    assert "was not recorded" in r.stdout
+    assert not any("--downgrade-to" in c for c in dep.docker())
+
+
+def test_partly_applied_migrations_are_not_rolled_back_blindly(dep: Deploy) -> None:
+    r = dep.run([f"200|{READY}"], MIGRATE_RC="1", PARTIAL_MIGRATE="1", DOWNGRADE_RC="5",
+                PLAN_JSON=BLOCKED_PLAN, **CROSSED)  # fmt: skip
+    assert r.returncode == 4, r.stdout
+    assert not (dep.fake / "rolled").exists()
+
+
+def test_a_build_failure_never_touches_the_database(dep: Deploy) -> None:
+    r = dep.run([f"200|{READY}"], BUILD_RC="1", **CROSSED)
+    assert r.returncode == 1, r.stdout
+    calls = dep.docker()
+    assert not any("migrate" in c for c in calls), calls
+    assert (dep.fake / "rolled").exists()
+
+
+PREBUILT = {"PREBUILT_IMAGES": "aureon-music:dev aureon-agentic:dev aureon-agentic:dev"}
+
+
+def test_prebuilt_images_of_the_commit_are_used_instead_of_a_build(dep: Deploy) -> None:
+    (dep.logs / "DEPLOY_PREBUILT_ONLY").touch()
+    r = dep.run([f"200|{READY}"], PREBUILT_REV=dep.new, **PREBUILT)
+    assert r.returncode == 0, r.stdout
+    calls = dep.docker()
+    assert "compose build --quiet" not in calls
+    for img in ("aureon-agentic", "aureon-music"):
+        keep = calls.index(f"tag {img}:dev {img}:rollback")
+        assert keep < calls.index(f"tag {img}:rel-{dep.new[:12]} {img}:dev"), calls
+    assert dep.promoted() == dep.new
+
+
+def test_images_of_another_commit_are_not_used(dep: Deploy) -> None:
+    r = dep.run([f"200|{READY}"], PREBUILT_REV=dep.old, **PREBUILT)
+    assert r.returncode == 0, r.stdout
+    assert "compose build --quiet" in dep.docker()
+    assert not any(c.startswith("tag aureon") and ":rel-" in c for c in dep.docker())
+
+
+@pytest.mark.parametrize("images", ["", "aureon-agentic:dev"])
+def test_prebuilt_only_refuses_to_build(dep: Deploy, images: str) -> None:
+    (dep.logs / "DEPLOY_PREBUILT_ONLY").touch()
+    r = dep.run([f"200|{READY}"], PREBUILT_REV="", PREBUILT_IMAGES=images)
+    assert r.returncode == 3, r.stdout
+    assert "no prebuilt images" in r.stdout
+    assert not any(
+        c.startswith(("compose build", "compose up", "compose run")) for c in dep.docker()
+    )
+    assert dep.promoted() == dep.old and dep.head() == dep.old
+
+
+def ps(*rows: tuple[str, str, str, int]) -> str:
+    keys = ("Service", "State", "Health", "ExitCode")
+    return "\n".join(json.dumps(dict(zip(keys, r, strict=True))) for r in rows)
+
+
+@pytest.mark.parametrize(
+    ("rows", "bad"),
+    [
+        ([("migrate", "exited", "", 0), ("mount-check", "exited", "", 0)], None),
+        ([("coding-mount-check", "exited", "", 0)], None),
+        ([("coding-mount-check", "exited", "", 1)], "coding-mount-check"),
+        ([("migrate", "running", "", 0)], "migrate"),
+        ([("scheduler", "exited", "", 0)], "scheduler"),  # a service that stopped is not done
+        ([("coding-worker", "running", "unhealthy", 0)], "coding-worker"),
+    ],
+)
+def test_health_check_accepts_finished_one_shots_only(
+    tmp_path: Path, rows: list[tuple[str, str, str, int]], bad: str | None
+) -> None:
+    out = ps(("api", "running", "healthy", 0), *rows)
+    (tmp_path / "ps.json").write_text(out)
+    for name, body in (
+        ("docker", f"cat {tmp_path}/ps.json"),
+        ("curl", '[[ "$*" == *http_code* ]] && printf "{}\\n200"; exit 0'),
+    ):
+        (tmp_path / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "OPS_ENV_FILE": "/nonexistent"}
+    r = subprocess.run(
+        ["bash", str(ROOT / "scripts/ops/healthcheck.sh")], env=env, capture_output=True, text=True
+    )
+    assert r.returncode == (1 if bad else 0), r.stdout + r.stderr
+    assert [x.split()[1] for x in r.stdout.splitlines() if x.startswith("BAD")] == [bad] * bool(bad)
 
 
 def test_unhealthy_rollback_exits_2(dep: Deploy) -> None:
