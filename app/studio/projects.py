@@ -25,6 +25,7 @@ from app.models.studio import (
     StudioRevision,
     StudioSocialAccount,
 )
+from app.schemas.studio import ExpectsApproval
 from app.studio import compose
 from app.studio.documents import (
     asset_refs,
@@ -50,6 +51,11 @@ class _Unset:
 
 
 UNSET: Any = _Unset()
+
+
+def said(body: ExpectsApproval) -> uuid.UUID | None:
+    """Which approval the person saw, or UNSET when the request does not say."""
+    return body.expect_approval if "expect_approval" in body.model_fields_set else UNSET
 
 
 # --- reading ---------------------------------------------------------------------------------
@@ -236,9 +242,11 @@ async def revise(
     timeline: dict[str, Any] | None = UNSET,
     frame_edit: dict[str, Any] | None = UNSET,
     note: str = "",
+    expect_approval: uuid.UUID | None = UNSET,
 ) -> tuple[StudioRevision, bool, list[uuid.UUID]]:
     """(revision, created, ended approvals) in the caller's transaction. An edit based on an
-    older revision is refused, so two editors never overwrite each other silently."""
+    older revision is refused, so two editors never overwrite each other silently; an edit that
+    would end another approval than `expect_approval` is refused too."""
     p = await get_project(db, brand, project_id, lock=True, active=True)
     if p.current_revision != base_revision:
         raise StudioError(
@@ -287,6 +295,7 @@ async def revise(
     )
     if rev.content_hash == cur.content_hash:
         return cur, False, []
+    await _expect(db, brand, project_id, expect_approval)
     db.add(rev)
     p.current_revision = rev.number
     p.updated_at = func.now()
@@ -298,6 +307,32 @@ async def revise(
 
 
 # --- approvals -------------------------------------------------------------------------------
+
+
+async def _expect(
+    db: AsyncSession, brand: str, project_id: str, expected: uuid.UUID | None
+) -> None:
+    """Refuse when the active approval is not the one the person saw (None: there was none).
+    The caller holds the project's lock, under which approvals begin and end, so the answer stays
+    true until it commits. UNSET: the caller did not say, nothing is checked."""
+    if expected is UNSET:
+        return
+    active = await db.scalar(
+        select(StudioApproval.id).where(
+            StudioApproval.brand_id == brand,
+            StudioApproval.project_id == project_id,
+            StudioApproval.status == "active",
+        )
+    )
+    if active == expected:
+        return
+    if active is None:
+        text = "The approval you saw has ended meanwhile; reload the project."
+    elif expected is None:
+        text = "The project was approved meanwhile. This would end that approval; reload it first."
+    else:
+        text = "The project was approved again meanwhile; reload it first."
+    raise StudioError(409, "approval_changed", text)
 
 
 async def end_approvals(
@@ -441,7 +476,10 @@ async def build_artifact(
 
 
 async def approve(
-    db: AsyncSession, artifact: dict[str, Any], actor: uuid.UUID
+    db: AsyncSession,
+    artifact: dict[str, Any],
+    actor: uuid.UUID,
+    expect_approval: uuid.UUID | None = UNSET,
 ) -> tuple[StudioApproval, list[uuid.UUID]]:
     """Store an approval whose files were just verified. The revision is checked again under the
     project's lock, so an edit made meanwhile wins and the approval is refused."""
@@ -449,6 +487,7 @@ async def approve(
     p = await get_project(db, brand, pid, lock=True, active=True)
     if p.current_revision != number:
         raise StudioError(409, "revision_conflict", "The project changed while it was approved.")
+    await _expect(db, brand, pid, expect_approval)
     ended = await end_approvals(db, brand, pid, actor, "invalidated", "replaced")
     a = StudioApproval(
         brand_id=brand,

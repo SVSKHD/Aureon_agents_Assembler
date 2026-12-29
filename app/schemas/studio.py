@@ -31,6 +31,14 @@ class In(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ExpectsApproval(In):
+    """The approval the person saw when they started: its id, or null when there was none. When
+    another one is active by now the request is refused (409 `approval_changed`) and nothing
+    changes. Left out: not checked, and a change ends whatever approval is active."""
+
+    expect_approval: uuid.UUID | None = None
+
+
 class Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -177,7 +185,7 @@ class StudioProjectOut(StudioProjectSummary):
     approval: StudioApprovalOut | None
 
 
-class StudioRevisionIn(In):
+class StudioRevisionIn(ExpectsApproval):
     base_revision: int = Field(ge=1)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     caption: str | None = Field(default=None, max_length=MAX_CAPTION)
@@ -201,7 +209,7 @@ class StudioDestinationIn(In):
     _text = field_validator("title", "caption")(_no_nul)
 
 
-class StudioApprovalIn(In):
+class StudioApprovalIn(ExpectsApproval):
     revision: int = Field(ge=1)
     # The export of this revision; left out when the original video is unchanged.
     video_asset_id: AssetId | None = None
@@ -349,7 +357,7 @@ class StudioPublicationWithEvents(StudioPublicationOut):
 # --- editor -----------------------------------------------------------------------------------
 
 
-class StudioEditsIn(In):
+class StudioEditsIn(ExpectsApproval):
     base_revision: int = Field(ge=1)
     # Applied in this order, all or none.
     edits: list[Edit] = Field(min_length=1, max_length=200)
@@ -358,7 +366,7 @@ class StudioEditsIn(In):
     _text = field_validator("note")(_no_nul)
 
 
-class StudioPatchesIn(In):
+class StudioPatchesIn(ExpectsApproval):
     """The editor's own operations: split, trim, insert or remove frames, and the rest. They keep
     time together where `edits` only sets fields."""
 
@@ -372,7 +380,7 @@ class StudioPatchesIn(In):
     _text = field_validator("note")(_no_nul)
 
 
-class StudioCutIn(In):
+class StudioCutIn(ExpectsApproval):
     base_revision: int = Field(ge=1)
     # Source frames that stay, in playing order; the end is not included. The whole video
     # restores the original.

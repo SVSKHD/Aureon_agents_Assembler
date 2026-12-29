@@ -25,14 +25,14 @@ from app.studio.platforms.base import Http
 from app.studio.settings import set_studio_settings
 from app.workers import studio as ws
 from tests.studio_helpers import API, BRAND, approve, grant, import_project, make_folder
-from tests.studio_platforms import FakePlatforms, meta_error, state_of
+from tests.studio_platforms import IG, TH, YT, FakePlatforms, meta_error, state_of
 from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
 from tests.test_studio_publishing_unit import STUDIO as UNIT
 
 pytestmark = pytest.mark.db
 STUDIO = UNIT.model_copy(update={"STUDIO_MIN_FREE_GB": 0, "STUDIO_PUBLISHING_ENABLED": True})
 KEY = Fernet.generate_key().decode()
-PUBLISH = next(lane for lane in ws.LANES if lane.name == "publish")
+PUBLISH = {lane.platform: lane for lane in ws.LANES if lane.platform}
 
 
 @pytest.fixture(autouse=True)
@@ -96,9 +96,11 @@ async def ready(env: Env, settings: Settings, brand: str = BRAND, **dest: Any) -
 
 
 async def step(env: Env, w: ws.StudioWorker) -> None:
-    """Run the publish lane once with every waiting job due now."""
+    """Run one waiting post, whatever its platform, with every waiting job due now."""
     await env.sql("UPDATE studio.jobs SET run_after = now() WHERE status = 'queued'")
-    await w.run_once(PUBLISH)
+    for lane in PUBLISH.values():
+        if await w.run_once(lane):
+            return
 
 
 async def show(env: Env, pub: Any, brand: str = BRAND) -> Any:
@@ -576,6 +578,76 @@ async def test_a_worker_killed_while_publishing_leaves_one_post_and_blocks_nobod
         done = await until_done(env, w, pub)
         assert done["status"] == "published"
         assert fake.count("POST", "178400001/media_publish") == 1
+
+
+async def everywhere(env: Env, settings: Settings) -> dict[str, Any]:
+    """One approved reel, due now on Instagram, Threads and YouTube: platform -> publication."""
+    make_folder(settings)
+    await grant(env, "a")
+    p = await import_project(env, settings)
+    kinds = {"instagram": "reel", "threads": "video", "youtube": "short"}
+    accs = {k: await account(env, BRAND, k) for k in kinds}
+    a = await env.send(
+        "a", "POST", f"{API}/{BRAND}/projects/reel-1/approvals",
+        json={"revision": p["current_revision"],
+              "destinations": [
+                  {"account_id": str(accs[k]), "post_type": kinds[k],
+                   "options": {"made_for_kids": False} if k == "youtube" else {}}
+                  for k in kinds]},
+    )  # fmt: skip
+    assert a.status_code == 201, a.text
+    now = datetime.now(UTC).isoformat()
+    r = await env.send(
+        "a", "POST", f"{API}/{BRAND}/projects/reel-1/publications",
+        json={"approval_id": a.json()["id"], "idempotency_key": "schedule-all",
+              "slots": [{"account_id": str(x), "publish_at": now} for x in accs.values()]},
+    )  # fmt: skip
+    assert r.status_code == 201, r.text
+    return {x["platform"]: x for x in r.json()}
+
+
+@pytest.mark.parametrize("stuck", ["youtube", "instagram", "threads"])
+async def test_a_hanging_platform_holds_up_no_other_platform_or_brand(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+    fake: FakePlatforms,
+    stuck: str,
+) -> None:
+    async with make_env() as env:
+        pubs = await everywhere(env, settings)
+        w = worker(settings, env, fake)
+        hosts = {"youtube": YT, "instagram": IG, "threads": TH}
+        reached, go_on = asyncio.Event(), asyncio.Event()
+
+        async def slow(r: httpx.Request) -> httpx.Response:
+            if r.url.host == hosts[stuck] and r.method in ("POST", "PUT") and not go_on.is_set():
+                reached.set()
+                await go_on.wait()
+            return await fake.handle(r)
+
+        w.transport = httpx.MockTransport(slow)
+
+        async def lane(platform: str) -> None:
+            await env.sql("UPDATE studio.jobs SET run_after = now() WHERE status = 'queued'")
+            await w.run_once(PUBLISH[platform])
+
+        held = asyncio.create_task(lane(stuck))
+        await asyncio.wait_for(reached.wait(), 20)
+        for other in set(pubs) - {stuck}:
+            for _ in range(8):
+                await lane(other)
+            assert (await show(env, pubs[other]))["status"] == "published", other
+        assert (await show(env, pubs[stuck]))["status"] in ("processing", "publishing")
+        # The slot of this brand on this platform is taken; nobody starts the post a second time.
+        assert await w.run_once(PUBLISH[stuck]) is False
+        go_on.set()
+        await held
+        for _ in range(8):
+            await lane(stuck)
+        assert (await show(env, pubs[stuck]))["status"] == "published"
+        assert fake.count("POST", "/media_publish") == 1
+        assert fake.count("POST", "/threads_publish") == 1
+        assert len(fake.videos) == 1
 
 
 # --- deadlines, approvals and accounts -------------------------------------------------------

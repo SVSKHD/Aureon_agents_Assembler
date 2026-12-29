@@ -36,6 +36,7 @@ report, new values of `facet` and of a recommendation's `code`, and the error `r
 | Code | Do |
 |---|---|
 | `revision_conflict` | Somebody saved first. Load the project again and let the person apply the change to it |
+| `approval_changed` | The project was approved, approved again, or lost its approval since it was read. Nothing was changed. Load the project again and ask the person before ending an approval |
 | `render_required` | Offer the export (`POST .../renders`), then approve |
 | `parts_missing`, `part_outdated` | Read the render plan again |
 | `upload_offset` | `GET` the upload and go on from `offset` |
@@ -231,7 +232,12 @@ credits of the voice service are not known here.
 undone with `restore` until `delete_at`.
 
 **Changes from MCP clients.** `scripts/studio_mcp.py` works in a person's name (docs/54), so a project can
-change while it is open here. `revision_conflict` already covers that; nothing else is needed.
+change while it is open here. `revision_conflict` covers that.
+
+**Approvals and edits.** Send `expect_approval` with every edit (`revisions`, `edits`, `patches`, `cuts`)
+and every approval: the id of the active approval the person saw, or null when there was none. The
+server compares it under the same lock as the revision, so an edit cannot end an approval that was
+given a moment ago. Left out, nothing is compared and an edit ends whatever approval is active.
 
 ## Not there, so do not build a screen for it
 

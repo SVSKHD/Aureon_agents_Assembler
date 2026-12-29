@@ -479,8 +479,9 @@ scheduled -> missed        processing -> failed        scheduled, processing -> 
   not send it. `reschedule` starts a new attempt.
 - An edit or withdrawal cancels posts that are not sent yet. Approving the same content again keeps
   their slots.
-- Each brand has its own slot in the `publish` lane, so an upload or crash of one brand does not
-  delay the others.
+- Every platform has its own lane (`publish-instagram`, `publish-threads`, `publish-youtube`) with
+  one slot per brand: a hanging YouTube upload holds up neither Instagram nor Threads, nor another
+  brand, and the reverse.
 - `POST .../resolve {outcome: published, post_id}` looks the id up on the account first;
   `{outcome: not_posted}` states that you looked, and allows a new attempt.
 

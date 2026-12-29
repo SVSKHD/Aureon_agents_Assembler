@@ -26,7 +26,7 @@ from app.core.config import Settings
 from app.core.logging import configure_logging, get_logger
 from app.core.procsec import make_non_dumpable
 from app.db.session import build_engine, build_sessionmaker
-from app.models.studio import StudioJob
+from app.models.studio import PLATFORMS, StudioJob
 from app.services import app_settings
 from app.services.health import check_data_root
 from app.studio import backup, discovery, importer, jobs, library, qa, rendering, renders, retention
@@ -56,6 +56,8 @@ class Lane:
     handlers: dict[str, Handler]
     per_brand: int = 1
     total: int = 1
+    # Only posts to this platform.
+    platform: str | None = None
 
 
 # --- lanes -------------------------------------------------------------------------------------
@@ -89,8 +91,12 @@ LANES: tuple[Lane, ...] = (
     Lane("creative", {"creative": run_creative}),
     # Pictures by OpenAI: waiting for the network, no work for this server.
     Lane("image", {"image": run_image}, per_brand=1, total=3),
-    # One slot per brand: MotionDozze, SVSKHD and SevenHills Tirupati never wait for each other.
-    Lane("publish", {"publish": run_publish}, per_brand=1, total=3),
+    # One slot per brand on every platform: a slow or hanging YouTube upload never holds up
+    # Instagram or Threads, nor another brand, and the reverse.
+    *(
+        Lane(f"publish-{p}", {"publish": run_publish}, per_brand=1, total=4, platform=p)
+        for p in PLATFORMS
+    ),
 )
 
 
@@ -126,6 +132,7 @@ class StudioWorker:
                 lease_s=LEASE_SECONDS,
                 per_brand=lane.per_brand,
                 total=lane.total,
+                platform=lane.platform,
             )
         if job is None:
             return False
