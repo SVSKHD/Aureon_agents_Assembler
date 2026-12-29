@@ -16,7 +16,7 @@ BASELINE_NO_BUILD=1 scripts/ops/test-baseline.sh unit             # reuse the bu
 What it does (`scripts/ops/test-baseline.sh`, image `scripts/ops/test-baseline.Dockerfile`):
 
 - Builds `aureon-test-baseline:local`: `python:3.12-slim` (Debian 13) + the project's
-  dependencies (`pip install ".[dev]"`, then the package itself is uninstalled) + the tools
+  dependencies (`pip install -c constraints.txt ".[dev]"`, then the package itself is uninstalled) + the tools
   the suites need and a host may lack: `ffmpeg`/`ffprobe`, `postgresql-client` **17** (same
   major as the production Postgres container, `postgres:17`), `git`, `openssl`, `shellcheck`,
   `util-linux` (`flock`, `setpriv`).
