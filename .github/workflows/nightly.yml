@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy --platform linux app
@@ -73,7 +73,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: pip install -e ".[dev]"
       # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
       # Postgres 17 service; client and server major versions must match (production runs
       # pg_dump inside its postgres:17 container), so install the 17 client from PGDG.
