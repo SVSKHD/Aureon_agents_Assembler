@@ -13,10 +13,10 @@ RUN apt-get update \
       shellcheck util-linux ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY pyproject.toml README.md ./
+COPY pyproject.toml constraints.txt README.md ./
 COPY app ./app
 RUN python -m venv /opt/venv \
- && pip install ".[dev]" \
+ && pip install -c constraints.txt ".[dev]" \
  && pip uninstall -y aureon-agentic \
  && rm -rf /build
 # The host user's UID is passed at run time (--user), so no file written is root-owned.
