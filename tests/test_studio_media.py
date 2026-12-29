@@ -52,6 +52,36 @@ def frame_numbers(path: Path) -> list[int]:
     return [round((raw[i + middle] - 16) / 2) for i in range(0, len(raw), size)]
 
 
+@pytest.mark.parametrize(
+    ("name", "media_type", "codec"),
+    [
+        ("cover.jpg", "image/jpeg", "mjpeg"),
+        ("cover.JPEG", "image/jpeg", "mjpeg"),
+        ("frame-%03d.jpg", "image/jpeg", "mjpeg"),
+        ("cover.png", "image/png", "png"),
+        ("cover.webp", "image/webp", "webp"),
+    ],
+)
+def test_facts_of_a_picture(
+    settings: Settings, tmp_path: Path, name: str, media_type: str, codec: str
+) -> None:
+    made = tmp_path / f"made.{codec if codec != 'mjpeg' else 'jpg'}"
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=1080x1920", "-frames:v", "1", str(made))
+    made.rename(tmp_path / name)
+    facts = asyncio.run(media.MediaTools(settings).probe(tmp_path / name, media_type))
+    assert facts == {"kind": "image", "width": 1080, "height": 1920, "codec": codec}
+
+
+def test_a_jpeg_has_to_be_one(settings: Settings, tmp_path: Path) -> None:
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", str(tmp_path / "a.png"))
+    (tmp_path / "a.png").rename(tmp_path / "picture.jpg")
+    (tmp_path / "text.jpg").write_text("not a picture")
+    for name in ("picture.jpg", "text.jpg"):
+        with pytest.raises(StudioError) as caught:
+            asyncio.run(media.MediaTools(settings).probe(tmp_path / name, "image/jpeg"))
+        assert caught.value.code == "unreadable_media"
+
+
 def test_facts_of_a_video(settings: Settings, source: Path) -> None:
     facts = asyncio.run(media.MediaTools(settings).probe(source, "video/mp4"))
     assert facts["frames"] == 100 and facts["fps"] == "25" and facts["constantRate"] is True
