@@ -67,7 +67,7 @@ jobs:
           shell=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1)
           test -x "$shell"
           echo "STUDIO_TEST_BROWSER=$shell" >> "$GITHUB_ENV"
-      - run: pip install -e ".[dev]"
+      - run: pip install -c constraints.txt -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
       # Phase 3: built-in plugin closures must match the committed lock (no helper or
@@ -125,7 +125,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -c constraints.txt -e ".[dev]"
       # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
       # Postgres 17 service; client and server major versions must match (production runs
       # pg_dump inside its postgres:17 container), so install the 17 client from PGDG.
