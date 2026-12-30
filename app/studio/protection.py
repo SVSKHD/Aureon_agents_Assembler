@@ -36,19 +36,21 @@ WORDS = {
 async def promised(db: AsyncSession, brand: str, pid: str) -> list[str]:
     """approved, posts_open: what people or platforms were promised of this project."""
     q, a, out = StudioPublication, StudioApproval, []
-    active = await db.execute(
-        select(a.id, a.artifact).where(
+    active = await db.scalar(
+        select(a.artifact).where(
             a.brand_id == brand, a.project_id == pid, a.status == "active"
-        )
+        ).limit(1)
     )  # fmt: skip
-    for aid, artifact in active.tuples():
-        # One platform's post does not end what was approved for the others.
+    if active is not None:
+        # One account's post does not end what was approved for the others. An account gets one
+        # post of a project, so one from an earlier approval counts too.
         posted = await db.scalars(
-            select(q.account_id).where(q.approval_id == aid, q.status == "published")
+            select(q.account_id).where(
+                q.brand_id == brand, q.project_id == pid, q.status == "published"
+            )
         )
-        if {str(d["accountId"]) for d in artifact["destinations"]} - {str(x) for x in posted}:
+        if {str(d["accountId"]) for d in active["destinations"]} - {str(x) for x in posted}:
             out.append("approved")
-            break
     if await db.scalar(
         select(q.id)
         .where(q.brand_id == brand, q.project_id == pid, q.status.in_(WAITING))

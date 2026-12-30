@@ -280,6 +280,24 @@ async def test_a_title_that_an_approval_held_back_arrives_later(follow: Follow) 
     assert (await follow.project())["title"] == "New title"
 
 
+async def test_words_that_cuts_held_back_come_with_the_next_video(follow: Follow) -> None:
+    env = follow.env
+    await follow.minutes()
+    cut = {"base_revision": 1, "segments": [[0, 300]]}
+    r = await env.send("a", "POST", f"{URL}/projects/{PID}/cuts", json=cut)
+    assert r.status_code == 200, r.text
+    reel(follow.root, n=2, title="New title")
+    assert [x["result"] for x in await follow.minutes()] == ["waiting"]
+    p = await follow.project()
+    frames = next(a for a in p["assets"] if a["id"] == p["video_asset_id"])["media"]["frames"]
+    whole = {"base_revision": 2, "segments": [[0, frames]]}
+    r = await env.send("a", "POST", f"{URL}/projects/{PID}/cuts", json=whole)
+    assert r.status_code == 200, r.text
+    reel(follow.root, n=3)
+    assert (await follow.minutes())[0]["changed"] == ["cover", "title", "video"]
+    assert (await follow.project())["title"] == "New title"
+
+
 async def test_a_video_that_is_taken_back_the_same_day_is_followed(follow: Follow) -> None:
     await follow.minutes()
     first = file_of(await follow.project())["sha256"]

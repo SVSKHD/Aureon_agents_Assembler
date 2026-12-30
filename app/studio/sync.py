@@ -123,7 +123,7 @@ async def queue(db: AsyncSession, studio: StudioSettings, brand: str) -> int:
                 payload={"content": str(item.id), "sign": sign}, max_open=MAX_OPEN, created_by=None,
                 idempotency_key=f"{item.id}:{sign[:32]}:{follows}:{date.today().isoformat()}",
             )  # fmt: skip
-            if job.status in ("succeeded", "cancelled"):  # and yet there is something to take:
+            if job.status == "succeeded":  # and yet there is something to take:
                 await jobs.again(db, job)  # the folder went back to an earlier state
                 new = True
         except StudioError as exc:
@@ -396,7 +396,7 @@ async def _merge(
     else:
         news = {k for k in now if now[k] != before[k] and now[k] is not None}
     # `left`: what the project last had from the folder. Anything else in it is a person's.
-    news |= set(item.synced.get("held") or ())
+    news |= set(item.synced.get("owed") or ())
     news |= {"video"}
     news = {k for k in news if now[k] and now[k] != here[k]}
     can = {k for k in news if here[k] == left[k]}
@@ -417,7 +417,11 @@ async def _merge(
     waiting = newer.id if newer else None
     # Held back by a promise only: taken as soon as that has ended.
     held = sorted(can) if promised else []
-    item.synced = {"sign": sign, "from": now, "left": left, "waiting": waiting, "held": held}
+    # Not taken yet, for whatever reason: comes with the next thing that is taken.
+    owed = sorted(can - take)
+    item.synced = {
+        "sign": sign, "from": now, "left": left, "waiting": waiting, "held": held, "owed": owed,
+    }  # fmt: skip
     kept = sorted(news - take)
     what = "revised" if take else "waiting" if waiting else "kept" if kept else "same"
     return {"result": what, "changed": sorted(take), "kept": kept, "waiting": waiting}
@@ -469,5 +473,5 @@ async def take(
         **_changes({"video", *keys}, now, by_sha),
     )  # fmt: skip
     left = {**left, "video": now["video"], **{k: now[k] for k in keys}}
-    item.synced = {**item.synced, "left": left, "waiting": None, "held": []}
+    item.synced = {**item.synced, "left": left, "waiting": None, "held": [], "owed": []}
     return done

@@ -16,7 +16,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 mkdir -p "$dir"; umask 022
 low=(nice -n 19 ionice -c3)
 limits=(--cpus 0.5 --cpu-shares 64 --memory 700m)
-disk="$(lsblk -no PKNAME "$(findmnt -nT "$dir" -o SOURCE)" 2>/dev/null | head -1)"
+disk="$(lsblk -no PKNAME "$(findmnt -nT "$dir" -o SOURCE)" 2>/dev/null | head -1 || true)"
 [[ -n "$disk" ]] && limits+=(--device-write-bps "/dev/$disk:10mb")
 
 if [[ "$what" == browser || ! -x "$dir/browser/run" ]]; then
@@ -45,9 +45,10 @@ fi
 editor="$(sha256sum "$repo/studio-engine/SOURCES.sha256" | cut -c1-16)"
 grep -q "^EDITOR = \"$editor\"$" "$repo/app/studio/engine.py" || { echo "engine.py names another version" >&2; exit 1; }
 if [[ ! -f "$dir/$editor/index.html" ]]; then
-  build="$(mktemp -d "$dir/.page-XXXXXX")"; trap 'rm -rf -- "${work:-$build}" "$build"' EXIT
+  # Thousands of small files: built in the temporary folder, only the result (about 1 MB) goes to the media disk.
+  build="$(mktemp -d)"; new="$dir/.page-$$"; trap 'rm -rf -- "${work:-$build}" "$build" "$new"' EXIT
   git -C "$repo" archive HEAD studio-engine | tar x -C "$build"
   (cd "$build/studio-engine" && "${low[@]}" npm ci --no-audit --no-fund --ignore-scripts >/dev/null && "${low[@]}" npm run build >/dev/null)
-  chmod -R a+rX "$build/studio-engine/dist"; mv -T "$build/studio-engine/dist" "$dir/$editor"
+  cp -r "$build/studio-engine/dist" "$new"; chmod -R a+rX "$new"; mv -T "$new" "$dir/$editor"
 fi
 echo "ready: browser $(readlink "$dir/browser"), page $editor"
