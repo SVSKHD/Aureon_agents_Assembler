@@ -503,6 +503,9 @@
          "minimum": 0.25,
          "maximum": 4
         },
+        "reverse": {
+         "type": "boolean"
+        },
         "fadeIn": {
          "type": "integer",
          "minimum": 0,
@@ -526,7 +529,7 @@
            },
            "prop": {
             "type": "string",
-            "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
+            "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|speed|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
            },
            "value": {
             "anyOf": [
@@ -1752,7 +1755,7 @@
           },
           "prop": {
            "type": "string",
-           "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
+           "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|speed|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
           },
           "value": {
            "anyOf": [
@@ -1887,6 +1890,11 @@
       "type": "number",
       "minimum": 0,
       "maximum": 2
+     },
+     "pan": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
      }
     },
     "required": [
@@ -2314,6 +2322,9 @@
       "minimum": 0.25,
       "maximum": 4
      },
+     "reverse": {
+      "type": "boolean"
+     },
      "fadeIn": {
       "type": "integer",
       "minimum": 0,
@@ -2337,7 +2348,7 @@
         },
         "prop": {
          "type": "string",
-         "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
+         "pattern": "^(x|y|scale|scaleX|scaleY|rotation|anchorX|anchorY|opacity|volume|speed|camX|camY|zoom|roll|fx:[\\w.-]+:\\w+|3d:[\\w.-]+:[a-zA-Z]+)$"
         },
         "value": {
          "anyOf": [

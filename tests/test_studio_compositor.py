@@ -92,9 +92,13 @@ def test_a_transition_needs_both_scenes() -> None:
 
 def test_sound_rules() -> None:
     a = clip("a", "music", assetId="m", speed=2, fadeIn=5)
-    assert drawable.sound([a]) == []
+    assert drawable.sound([a], []) == []
     fx = {**a, "audioFx": {"low": 3, "mid": 0, "high": 0, "compress": 0, "limit": False}}
-    assert drawable.sound([fx]) == ["audioFx"]
+    assert drawable.sound([fx], []) == ["audioFx"]
+    ramp = {**a, "reverse": True, "keyframes": [{"prop": "speed", "frame": 0, "value": 2}]}
+    assert drawable.sound([ramp], [{"id": "music", "pan": -1}]) == [
+        "keyframes:speed", "pan", "reverse",
+    ]  # fmt: skip
 
 
 def test_values_between_keyframes() -> None:

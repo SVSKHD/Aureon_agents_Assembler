@@ -15,8 +15,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from app.studio import compose, drawable
-from app.studio.documents import IDENT, Strict, frames_left, stable
+from app.studio import compose, drawable, footage
+from app.studio.documents import IDENT, Strict, stable
 from app.studio.errors import StudioError
 
 Doc = dict[str, Any]
@@ -173,11 +173,6 @@ def scene_at(p: Doc, frame: int) -> tuple[Doc, int]:
     return last, at - last["duration"]
 
 
-def _span(p: Doc, c: Doc, frames: float) -> float:
-    """Source frames that this many frames of the clip use."""
-    return float(frames * c["speed"] * c["sourceFps"] / p["fps"])
-
-
 def _number(v: float) -> float | int:
     """As JavaScript would write it: no .0, six decimals."""
     v = math.floor(v * 1e6 + 0.5) / 1e6
@@ -223,7 +218,7 @@ def _source_max(p: Doc, c: Doc, info: Info) -> float:
     seconds = (info(c["assetId"]) or {}).get("seconds") if c.get("assetId") else None
     if not seconds or c["extend"] != "none":
         return math.inf
-    return frames_left(c, seconds, p["fps"])
+    return footage.left(c, seconds, p["fps"])
 
 
 def _check(p: Doc, c: Doc, info: Info) -> None:
@@ -234,6 +229,12 @@ def _check(p: Doc, c: Doc, info: Info) -> None:
         raise fail(f"“{name}” must last at least one frame.")
     if not (c["sourceIn"] >= 0 and c["sourceFps"] > 0 and 0.25 <= c["speed"] <= 4):
         raise fail(f"“{name}” has an invalid source position or speed.")
+    if any(
+        k["prop"] == "speed"
+        and not (isinstance(k["value"], (int, float)) and 0.25 <= k["value"] <= 4)
+        for k in c["keyframes"]
+    ):
+        raise fail(f"“{name}”: every speed key must be between 0.25 and 4.")
     if c["start"] + c["duration"] > _end(p, c):
         raise fail(f"“{name}” would run past its end.")
     if c["duration"] > _source_max(p, c, info):
@@ -252,17 +253,25 @@ def _slice_keys(c: Doc, a: int, b: int) -> list[Doc]:
         lo, hi = 0, len(keys) - 1
         while lo < len(keys) - 1 and keys[lo + 1]["frame"] <= a:
             lo += 1
-        while hi > 0 and keys[hi - 1]["frame"] >= b - 1:
+        # A speed counts in the middle of a frame: the last one still needs the key after it.
+        while hi > 0 and keys[hi - 1]["frame"] >= (b if prop == "speed" else b - 1):
             hi -= 1
         out += [{**k, "frame": k["frame"] - a} for k in keys[lo : max(lo, hi) + 1]]
     return out
+
+
+def _shifted(p: Doc, c: Doc, frames: int) -> float | int:
+    """The source position of a clip that begins this many frames later."""
+    if not _moves(c):
+        return c["sourceIn"]  # type: ignore[no-any-return]
+    return max(0, _number(c["sourceIn"] + footage.span(c, frames, p["fps"])))
 
 
 def _piece(p: Doc, c: Doc, a: int, b: int, cid: str | None = None) -> Doc:
     """The frames [a, b) of a clip: source, keyframes, fades and word times go with them."""
     out = {
         **c, "id": cid or c["id"], "start": c["start"] + a, "duration": b - a,
-        "sourceIn": _number(c["sourceIn"] + _span(p, c, a)) if _moves(c) else c["sourceIn"],
+        "sourceIn": _shifted(p, c, a),
         "keyframes": _slice_keys(c, a, b),
     }  # fmt: skip
     for name, more in (("lead", a), ("trail", c["duration"] - b)):
@@ -339,14 +348,14 @@ def _trim(p: Doc, x: Trim, info: Info) -> Doc:
         return _put(p, c["id"], {**c, "duration": int(max(1, most))})
     back = c["start"]  # it may start earlier only as far as there is unused source
     if _moves(c) and c.get("assetId"):
-        back = math.floor(c["sourceIn"] / c["sourceFps"] * p["fps"] / c["speed"] + 1e-6)
-    d = max(-min(c["start"], back), min(c["duration"] - 1, x.delta))
+        room = footage.before(c, (info(c["assetId"]) or {}).get("seconds"), p["fps"])
+        back = int(min(back, room))
+    d = max(-back, min(c["duration"] - 1, x.delta))
     new = {
         **c, "start": c["start"] + d, "duration": c["duration"] - d,
         "keyframes": [{**k, "frame": k["frame"] - d} for k in c["keyframes"]],
     }  # fmt: skip
-    if _moves(c):
-        new["sourceIn"] = max(0, _number(c["sourceIn"] + _span(p, c, d)))
+    new["sourceIn"] = _shifted(p, c, d)
     if c.get("words") is not None:
         new["words"] = [{**w, "from": w["from"] - d, "to": w["to"] - d} for w in c["words"]]
     return _put(p, c["id"], new)
@@ -502,10 +511,10 @@ def _insert_frames(p: Doc, x: InsertFrames, info: Info) -> Doc:
         "fit": "contain", "assetId": spec.assetId, "name": f"Inserted {kind}",
     }  # fmt: skip
     if frozen is not None:
-        source = frozen["sourceIn"] + _span(p, frozen, at - begin(p, frozen)) - 1
+        source = footage.still(frozen, at - begin(p, frozen) - 1, p["fps"])
         new |= {
             "trackId": frozen["trackId"], "name": "Freeze frame", "assetId": frozen["assetId"],
-            "sourceFps": frozen["sourceFps"], "sourceIn": max(0, math.floor(source + 0.5)),
+            "sourceFps": frozen["sourceFps"], "sourceIn": source,
             "extend": "freeze", "transform": dict(frozen["transform"]),
         }  # fmt: skip
         new.pop("fit")
@@ -578,6 +587,10 @@ def _one(p: Doc, x: Patch, info: Info) -> Doc:
             c = _find(p, "clips", x.clipId)
             _guard(p, c)
             new = {**c, "assetId": x.assetId, "sourceIn": 0, "sourceFps": p["fps"]}
+            if c.get("reverse") and (seconds := (info(x.assetId) or {}).get("seconds")):
+                # backwards it begins as far in as it needs, or at the end of a shorter file
+                need = -footage.span(new, c["duration"], p["fps"])
+                new["sourceIn"] = _number(min(need, seconds * p["fps"]))
             if c["duration"] > _source_max(p, new, info):
                 new["extend"] = "hold"  # shorter footage holds its last frame
             return _put(p, x.clipId, new)

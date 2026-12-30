@@ -53,6 +53,8 @@ def background(v: Any) -> tuple[str, list[tuple[float, float, float, float]]]:
 
 
 def _clip(c: dict[str, Any], no: set[str]) -> None:
+    if c.get("reverse") and c.get("extend") != "freeze":
+        no.add("reverse")
     for field in ("particles", "scene3d", "motionPath", "parentId"):
         if c.get(field):
             no.add(field)
@@ -136,9 +138,16 @@ def picture(timeline: dict[str, Any], scene_id: str) -> list[str]:
     return sorted(no)
 
 
-def sound(heard: list[dict[str, Any]]) -> list[str]:
+def sound(heard: list[dict[str, Any]], tracks: list[dict[str, Any]]) -> list[str]:
     no: set[str] = set()
+    aside = {t["id"] for t in tracks if t.get("pan")}
     for c in heard:
+        if c["trackId"] in aside:
+            no.add("pan")
+        if c.get("reverse"):
+            no.add("reverse")
+        if any(k["prop"] == "speed" for k in c.get("keyframes") or []):
+            no.add("keyframes:speed")
         fx = c.get("audioFx") or {}
         if any(fx.get(k) for k in ("low", "mid", "high", "compress", "limit")):
             no.add("audioFx")
@@ -212,7 +221,7 @@ def moving(c: dict[str, Any], frame: float) -> float:
     lead = c.get("lead") or 0
     at = frame + lead
     mode = (c.get("playback") or {}).get("mode", "once")
-    frames = [k["frame"] for k in c.get("keyframes") or []]
+    frames = [k["frame"] for k in c.get("keyframes") or [] if k["prop"] != "speed"]
     if mode != "once" and frames and (span := max(frames) - min(frames)) > 0:
         a = min(frames)
         if mode == "reverse":

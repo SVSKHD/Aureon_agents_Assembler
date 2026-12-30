@@ -2363,6 +2363,377 @@
   "category": "visual"
  },
  {
+  "id": "colorWheels",
+  "version": 1,
+  "params": [
+   {
+    "key": "liftX",
+    "label": "Shadows: towards red",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "liftY",
+    "label": "Shadows: towards green",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "liftM",
+    "label": "Shadows: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gammaX",
+    "label": "Midtones: towards red",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gammaY",
+    "label": "Midtones: towards green",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gammaM",
+    "label": "Midtones: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gainX",
+    "label": "Highlights: towards red",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gainY",
+    "label": "Highlights: towards green",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "gainM",
+    "label": "Highlights: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "saturation",
+    "label": "Saturation",
+    "type": "number",
+    "def": 1,
+    "min": 0,
+    "max": 3,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Colour wheels",
+  "category": "visual"
+ },
+ {
+  "id": "curves",
+  "version": 1,
+  "params": [
+   {
+    "key": "master",
+    "label": "All channels",
+    "type": "text",
+    "def": "0,0 255,255"
+   },
+   {
+    "key": "luma",
+    "label": "Brightness only",
+    "type": "text",
+    "def": "0,0 255,255"
+   },
+   {
+    "key": "red",
+    "label": "Red",
+    "type": "text",
+    "def": "0,0 255,255"
+   },
+   {
+    "key": "green",
+    "label": "Green",
+    "type": "text",
+    "def": "0,0 255,255"
+   },
+   {
+    "key": "blue",
+    "label": "Blue",
+    "type": "text",
+    "def": "0,0 255,255"
+   },
+   {
+    "key": "mix",
+    "label": "Strength",
+    "type": "number",
+    "def": 1,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Curves",
+  "category": "visual"
+ },
+ {
+  "id": "keyer",
+  "version": 1,
+  "params": [
+   {
+    "key": "color",
+    "label": "Colour to remove",
+    "type": "color",
+    "def": "#10c040",
+    "keyframe": true
+   },
+   {
+    "key": "tolerance",
+    "label": "Tolerance",
+    "type": "number",
+    "def": 0.3,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "softness",
+    "label": "Softness",
+    "type": "number",
+    "def": 0.12,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "spill",
+    "label": "Remove colour spill",
+    "type": "number",
+    "def": 0.7,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "edge",
+    "label": "Edge: shrink (-) or grow (+)",
+    "type": "number",
+    "def": 0,
+    "min": -4,
+    "max": 4,
+    "step": 0.1,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media"
+  ],
+  "deps": [],
+  "name": "Chroma key (any colour)",
+  "category": "composite"
+ },
+ {
+  "id": "shapeMask",
+  "version": 1,
+  "params": [
+   {
+    "key": "shape",
+    "label": "Shape",
+    "type": "select",
+    "def": "rectangle",
+    "options": [
+     "rectangle",
+     "ellipse",
+     "polygon"
+    ]
+   },
+   {
+    "key": "mode",
+    "label": "With the masks before it",
+    "type": "select",
+    "def": "add",
+    "options": [
+     "add",
+     "subtract",
+     "intersect"
+    ]
+   },
+   {
+    "key": "x",
+    "label": "Centre X (%)",
+    "type": "number",
+    "def": 50,
+    "min": -100,
+    "max": 200,
+    "step": 0.1,
+    "keyframe": true
+   },
+   {
+    "key": "y",
+    "label": "Centre Y (%)",
+    "type": "number",
+    "def": 50,
+    "min": -100,
+    "max": 200,
+    "step": 0.1,
+    "keyframe": true
+   },
+   {
+    "key": "w",
+    "label": "Width (%)",
+    "type": "number",
+    "def": 70,
+    "min": 0,
+    "max": 400,
+    "step": 0.1,
+    "keyframe": true
+   },
+   {
+    "key": "h",
+    "label": "Height (%)",
+    "type": "number",
+    "def": 50,
+    "min": 0,
+    "max": 400,
+    "step": 0.1,
+    "keyframe": true
+   },
+   {
+    "key": "rotate",
+    "label": "Rotation",
+    "type": "number",
+    "def": 0,
+    "min": -720,
+    "max": 720,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "round",
+    "label": "Round corners (%)",
+    "type": "number",
+    "def": 0,
+    "min": 0,
+    "max": 50,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "feather",
+    "label": "Feather (%)",
+    "type": "number",
+    "def": 4,
+    "min": 0,
+    "max": 100,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "grow",
+    "label": "Shrink (-) or grow (+) (%)",
+    "type": "number",
+    "def": 0,
+    "min": -50,
+    "max": 50,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "invert",
+    "label": "Invert: keep what is outside",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "key": "points",
+    "label": "Corners (x,y in % of the box)",
+    "type": "text",
+    "def": "50,0 100,38 81,100 19,100 0,38"
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Mask with a shape",
+  "category": "composite",
+  "note": "Several masks on one layer work together, in their order."
+ },
+ {
   "id": "tracking",
   "version": 1,
   "params": [

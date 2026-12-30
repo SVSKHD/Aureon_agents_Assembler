@@ -250,13 +250,15 @@ def native_parts(
         start, before = end, own
     if audible := heard(timeline, media):
         volume = {t["id"]: t.get("volume", 1) for t in timeline["tracks"]}
+        pan = {t["id"]: t.get("pan") or 0 for t in timeline["tracks"]}
         rows = []
         for c in audible:
-            keys = [k for k in c.get("keyframes") or [] if k["prop"] == "volume"]
+            keys = [k for k in c.get("keyframes") or [] if k["prop"] in ("volume", "speed")]
             at = starts[c.get("sceneId")] + c["start"]
             rows.append(
                 _without(c, LABELS, LOOK_FIELDS, frozenset({"sceneId", "trackId"}))
                 | {"start": at, "keyframes": keys, "level": volume[c["trackId"]]}
+                | ({"pan": pan[c["trackId"]]} if pan[c["trackId"]] else {})
             )
         refs = sorted({c["assetId"] for c in rows})
         files = {r: hashes.get(r) for r in refs}
@@ -313,7 +315,7 @@ def drawing(
     if part.kind == "sound":
         used = heard(t, media)
         if by.engine is None:
-            no += drawable.sound(used)
+            no += drawable.sound(used, t["tracks"])
         elif sum(media[i].get("seconds") or 0 for i in {c["assetId"] for c in used}) > (
             engine.MAX_SOUND_S
         ):
