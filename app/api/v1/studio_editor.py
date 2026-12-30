@@ -61,6 +61,7 @@ from app.schemas.studio import (
 from app.studio import (
     creative_delivery,
     edits,
+    engine,
     jobs,
     native,
     overview,
@@ -335,6 +336,7 @@ async def render_plan(
             )
             for p in plan.parts
         ],
+        compositor=engine.EDITOR if plan.mode == "native" and studio.STUDIO_ENGINE_DIR else None,
         export=asset_out(export) if export else None,
     )  # fmt: skip
 

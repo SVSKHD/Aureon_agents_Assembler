@@ -58,6 +58,7 @@ class Page:
     ) -> None:  # fmt: skip
         self.answer, self.stop = answer, stop
         self._home = tempfile.TemporaryDirectory(dir=work, prefix="browser-")
+        self.home = Path(self._home.name)
         self._id = 0
         self._in = b""
         self._session: str | None = None

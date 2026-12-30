@@ -6,7 +6,7 @@ export abstract class Loader implements Resources {
   pending = new Set<Promise<unknown>>()
   failed: string[] = []
   onChange: () => void = () => {}
-  private images = new Map<string, Sized | 'loading' | 'failed'>()
+  protected images = new Map<string, Sized | 'loading' | 'failed'>()
   protected constructor(private assets: () => Asset[]) {}
   asset(p: Project, id: string | undefined) { return id ? this.assets().find((x) => x.id === id && (x.brandId === p.brandId || x.brandId === 'shared')) : undefined }
   track<T>(work: Promise<T>) {

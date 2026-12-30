@@ -1,4 +1,5 @@
-/** Real local media: probing, waveforms, generated demo audio and synchronised playback. */
+/** Decoding, playing and mixing the sound of a project. The server mixes its exports with this file
+ *  (docs/contracts/compositor.json), so nothing about uploads or this page belongs in it. */
 import { expand } from './compose'
 import { get as idbGet } from 'idb-keyval'
 import type { Asset, Project, Clip } from './types'
@@ -34,14 +35,43 @@ export async function assetBlob(a: Asset): Promise<Blob | undefined> {
   if (!a.url || a.url.startsWith('synth:')) return undefined
   return (await fetch(a.url)).blob()
 }
-export function audioBuffer(a: Asset): Promise<AudioBuffer | null> {
-  const key = `${a.id}@${a.version}`
+/** Exact length of a WAV file in seconds, from its header. Null for anything else. */
+export function wavSeconds(bytes: ArrayBuffer): number | null {
+  const v = new DataView(bytes), tag = (o: number) => (o + 4 <= v.byteLength ? String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3)) : '')
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null
+  let rate = 0, align = 0
+  for (let o = 12; o + 8 <= v.byteLength; ) {
+    const size = v.getUint32(o + 4, true)
+    if (tag(o) === 'fmt ' && o + 22 <= v.byteLength) { rate = v.getUint32(o + 12, true); align = v.getUint16(o + 20, true) }
+    if (tag(o) === 'data') return rate && align ? Math.floor(Math.min(size, v.byteLength - o - 8) / align) / rate : null
+    o += 8 + size + (size % 2)
+  }
+  return null
+}
+/** Samples a decoded sound must have. Changing the rate can lose the last one, and a loop would then come early on every pass. */
+export const wholeLength = (length: number, rate: number, seconds: number | null | undefined) => (seconds && Math.round(seconds * rate) === length + 1 ? length + 1 : length)
+/** Everything is decoded at the rate of the final mix, whatever the sound device of this computer runs at. */
+const MIX_RATE = 48000
+async function decode(bytes: ArrayBuffer, seconds?: number): Promise<AudioBuffer> {
+  const exact = wavSeconds(bytes) ?? seconds
+  const buf = await new OfflineAudioContext(1, 1, MIX_RATE).decodeAudioData(bytes)
+  const n = wholeLength(buf.length, buf.sampleRate, exact)
+  if (n === buf.length) return buf
+  const out = new AudioBuffer({ length: n, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate })
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = out.getChannelData(c), from = buf.getChannelData(c); d.set(from); d[n - 1] = from[buf.length - 1] ?? 0 }
+  return out
+}
+/** Ids are only unique inside a project, so the content names a decoded file when it is known. */
+export const mediaKey = (a: Asset) => `${a.brandId}/${a.contentHash ?? a.id}@${a.version}`
+/** `preview`: the sound of a video's small copy will do, and spares the download of the original. */
+export function audioBuffer(a: Asset, { preview = false } = {}): Promise<AudioBuffer | null> {
+  const small = preview && a.proxyUrl && !a.blobKey && !a.url?.startsWith('blob:') ? a.proxyUrl : undefined, key = `${mediaKey(a)}${small ? ':small' : ''}`
   let hit = buffers.get(key)
   if (!hit) {
     hit = (async () => {
       if (a.url?.startsWith('synth:')) return synth(a.url.slice(6), a.durationSec ?? 2)
-      const blob = await assetBlob(a)
-      return blob ? await audioContext().decodeAudioData(await blob.arrayBuffer()) : null
+      const blob = await assetBlob(small ? { ...a, url: small } : a)
+      return blob ? await decode(await blob.arrayBuffer(), a.durationSec) : null
     })().catch(() => null)
     buffers.set(key, hit)
     // keep memory bounded
@@ -49,6 +79,8 @@ export function audioBuffer(a: Asset): Promise<AudioBuffer | null> {
   }
   return hit
 }
+/** Decoded sound of one session or brand is not kept for the next. */
+export const forgetSound = () => buffers.clear()
 export function peaksOf(b: AudioBuffer): number[] {
   const d = b.getChannelData(0), per = Math.max(1, Math.floor(b.sampleRate / PEAKS_PER_SEC)), out: number[] = []
   for (let i = 0; i < d.length && out.length < 4000; i += per) {
@@ -56,67 +88,6 @@ export function peaksOf(b: AudioBuffer): number[] {
     for (let j = i; j < Math.min(d.length, i + per); j += 4) m = Math.max(m, Math.abs(d[j]!))
     out.push(Math.round(Math.min(1, m) * 100) / 100)
   }
-  return out
-}
-export async function sha256(blob: Blob) {
-  const h = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-export interface Probe { width?: number; height?: number; durationSec?: number; fps?: number; fpsAssumed?: boolean; thumb?: string; peaks?: number[] }
-const once = (el: EventTarget, ok: string, ms = 6000) => new Promise<void>((res, rej) => {
-  const t = setTimeout(() => rej(new Error('Timed out reading media')), ms)
-  el.addEventListener(ok, () => { clearTimeout(t); res() }, { once: true })
-  el.addEventListener('error', () => { clearTimeout(t); rej(new Error('This file could not be decoded')) }, { once: true })
-})
-function snapshot(src: CanvasImageSource, w: number, h: number) {
-  const c = document.createElement('canvas'), k = 240 / Math.max(w, h)
-  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k))
-  c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height)
-  return c.toDataURL('image/webp', 0.7)
-}
-/** Frame rate is not exposed by browsers; estimate it from decoded frame times. */
-async function estimateFps(v: HTMLVideoElement): Promise<number | null> {
-  if (!('requestVideoFrameCallback' in v)) return null
-  const times: number[] = []
-  v.muted = true
-  await v.play().catch(() => {})
-  await new Promise<void>((res) => {
-    const stop = setTimeout(res, 900)
-    const cb = (_: number, m: VideoFrameCallbackMetadata) => { times.push(m.mediaTime); if (times.length < 16) v.requestVideoFrameCallback(cb); else { clearTimeout(stop); res() } }
-    v.requestVideoFrameCallback(cb)
-  })
-  v.pause()
-  const gaps = times.slice(1).map((t, i) => t - times[i]!).filter((g) => g > 0.001).sort((a, b) => a - b)
-  if (gaps.length < 4) return null
-  const raw = 1 / gaps[Math.floor(gaps.length / 4)]!
-  return [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60].find((f) => Math.abs(f - raw) < 0.6) ?? Math.round(raw)
-}
-export async function probe(file: Blob): Promise<Probe> {
-  const url = URL.createObjectURL(file), out: Probe = {}
-  try {
-    if (file.type.startsWith('image/')) {
-      const img = new Image(); img.src = url; await img.decode()
-      Object.assign(out, { width: img.naturalWidth, height: img.naturalHeight, thumb: snapshot(img, img.naturalWidth, img.naturalHeight) })
-    } else {
-      const v = document.createElement(file.type.startsWith('video/') ? 'video' : 'audio') as HTMLVideoElement
-      v.preload = 'auto'; v.muted = true; v.src = url
-      await once(v, 'loadedmetadata')
-      // recorded WebM reports Infinity until it has been seeked to the end
-      if (!Number.isFinite(v.duration)) { v.currentTime = 1e7; await once(v, 'durationchange'); v.currentTime = 0 }
-      out.durationSec = Number.isFinite(v.duration) ? v.duration : undefined
-      if (file.type.startsWith('video/')) {
-        out.width = v.videoWidth; out.height = v.videoHeight
-        const seeked = once(v, 'seeked'); v.currentTime = Math.min(0.5, (out.durationSec ?? 1) / 2); await seeked
-        out.thumb = snapshot(v, v.videoWidth, v.videoHeight)
-        const fps = await estimateFps(v)
-        out.fps = fps ?? 30; out.fpsAssumed = !fps
-      }
-      v.removeAttribute('src')
-      const buf = await audioContext().decodeAudioData(await file.arrayBuffer()).catch(() => null)
-      if (buf) { out.peaks = peaksOf(buf); out.durationSec ??= buf.duration }
-    }
-  } finally { URL.revokeObjectURL(url) }
   return out
 }
 
@@ -168,7 +139,7 @@ export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c
   return src
 }
 /** The whole soundtrack rendered offline, with the same envelopes and processing as preview playback. */
-export async function mixdown(p: Project, assets: Asset[], seconds: number, rate = 48000): Promise<{ buffer: AudioBuffer | null; missing: string[] }> {
+export async function mixdown(p: Project, assets: Asset[], seconds: number, rate = MIX_RATE): Promise<{ buffer: AudioBuffer | null; missing: string[] }> {
   const list = audibleClips(p), missing: string[] = [], ready: [Clip, AudioBuffer][] = []
   for (const c of list) {
     const a = assets.find((x) => x.id === c.assetId && (x.brandId === p.brandId || x.brandId === 'shared'))
@@ -190,7 +161,7 @@ export function playAudio(p: Project, assets: Asset[], frame: number, onMissing?
   const audible = audibleClips(p).filter((c) => clipStart(p, c) + c.duration > frame)
   void Promise.all(audible.map(async (c) => {
     const a = assets.find((x) => x.id === c.assetId && (x.brandId === p.brandId || x.brandId === 'shared'))
-    const buf = a && (await audioBuffer(a))
+    const buf = a && (await audioBuffer(a, { preview: true }))
     if (!a || (!buf && c.track !== 'video')) return c.name
     if (!buf || stopped) return null
     const n = scheduleClip(ac, masterBus().input, p, c, buf, from, t0)

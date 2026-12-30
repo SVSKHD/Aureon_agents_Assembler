@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
@@ -32,6 +33,9 @@ from app.studio.errors import StudioError
 from app.studio.media import _QUIET
 
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
+# The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
+# the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
+EDITOR = "7f860d00445305d5"
 DECODERS = 6  # videos kept open at a time
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
 NOTE = "engine.json"
@@ -119,6 +123,13 @@ def words(e: Engine, clips: list[dict[str, Any]]) -> list[str]:
 # --- running ---------------------------------------------------------------------------------
 
 
+def _write(fd: int, raw: bytes, at: int) -> None:
+    data = memoryview(raw)
+    while data:
+        n = os.pwrite(fd, data, at)
+        data, at = data[n:], at + n
+
+
 class Running:
     """One open page with a timeline loaded."""
 
@@ -129,17 +140,47 @@ class Running:
         self.videos: dict[str, tuple[str, Frames]] = {}
         self.sounding = False
         self.last = b""
+        self.size = timeline["width"] * timeline["height"] * 4
+        self.shared: int | None = None  # the file that pictures go through
         self.page = Page(e.chrome, st.work, self._answer, sandbox=e.sandbox, stop=st.stop)
         try:
             self.page.open("engine/index.html", "typeof window.engine === 'object'")
+            self._share()
             # A document does not change while it is drawn; `brandId` finds the files.
             self.page.call("engine.load", timeline, self._assets(timeline["brandId"]))
         except BaseException:
             self.close()
             raise
 
+    def _share(self) -> None:
+        """Pictures go through one file of the browser's private file area: 8 MB a frame, twice, are
+        slow as text in the debugging pipe. The browser decides where the file lies, so it is found
+        by a mark. Where it is not found, the pipe is used as before."""
+        rooms = [
+            s.media["width"] * s.media["height"] * 4
+            for s in self.st.sources.values() if s.media.get("kind") == "video"
+        ]  # fmt: skip
+        self.room = max(rooms, default=64)
+        mark = secrets.token_hex(16)
+        try:
+            self.page.call("engine.exchange", mark, self.room, self.size)
+        except StudioError:
+            return
+        for f in self.page.home.rglob("*"):
+            if f.is_symlink() or not f.is_file() or f.stat().st_size != self.room + self.size:
+                continue
+            fd = os.open(f, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            if os.pread(fd, 32, 0) == mark.encode():
+                self.shared = fd
+                self.page.call("engine.share")
+                return
+            os.close(fd)
+
     def close(self) -> None:
         self.page.close()
+        if self.shared is not None:
+            os.close(self.shared)
+            self.shared = None
         for _, v in self.videos.values():
             v.close()
 
@@ -177,6 +218,9 @@ class Running:
         if area == "frame":
             clip, asset, second = rest.rsplit("/", 2)
             raw = self._frame(clip, asset, float(second))
+            if raw is not None and self.shared is not None:
+                _write(self.shared, raw, 0)
+                raw = b""
             return None if raw is None else ("application/octet-stream", raw)
         return None
 
@@ -205,7 +249,11 @@ class Running:
     def frame(self, n: int) -> bytes:
         """Frame n of the whole video as RGBA."""
         new = self.page.call("engine.frame", n)
-        if new is not None:  # else: the same as the one before
+        if new is True and self.shared is not None:
+            self.last = os.pread(self.shared, self.size, self.room)
+            if len(self.last) != self.size:
+                raise StudioError(503, "engine_failed", "A finished picture is not complete.")
+        elif new is not None:  # else: the same as the one before
             self.last = base64.b64decode(new)
         return self.last
 

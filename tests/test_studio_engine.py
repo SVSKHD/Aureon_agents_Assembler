@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from app.studio import engine
-from app.studio.compositor import Studio
+from app.studio.compositor import Source, Studio
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures" / "studio_phase2"
@@ -42,6 +42,8 @@ def test_the_editors_source_is_unmodified() -> None:
     }
     there = {p.relative_to(base).as_posix() for p in (base / "frontend").rglob("*") if p.is_file()}
     assert there == {name for _, name in rows}
+    sums = (base / "SOURCES.sha256").read_bytes()
+    assert engine.EDITOR == hashlib.sha256(sums).hexdigest()[:16]
 
 
 @pytest.fixture
@@ -116,6 +118,67 @@ def test_a_scene_part_has_every_frame(made: engine.Engine, tmp_path: Path) -> No
     assert (s["nb_read_frames"], s["width"], s["height"], s["r_frame_rate"]) == (
         "12", 108, 192, "30/1"
     )  # fmt: skip
+
+
+@needs_engine
+def test_the_pipe_gives_the_same_pictures(
+    made: engine.Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the shared file a frame is the same, only slower."""
+    st = Studio("ffmpeg", {}, tmp_path)
+    with engine.Running(made, st, demo()) as page:
+        assert page.shared is not None
+        page.frame(30)
+        want = [page.frame(30), page.frame(31), page.frame(31)]
+    monkeypatch.setattr(engine.Running, "_share", lambda self: None)
+    with engine.Running(made, st, demo()) as page:
+        assert page.shared is None
+        page.frame(30)
+        assert [page.frame(30), page.frame(31), page.frame(31)] == want
+
+
+@needs_engine
+@pytest.mark.skipif(
+    shutil.which("ffmpeg") is None and not os.environ.get("STUDIO_REQUIRE_MEDIA_TOOLS"),
+    reason="needs ffmpeg",
+)
+def test_two_videos_in_one_frame_do_not_mix(made: engine.Engine, tmp_path: Path) -> None:
+    """Every video picture arrives at the same place of the shared file."""
+    sources = {}
+    for name, colour, size in (("red", "red", "64x64"), ("blue", "blue", "32x96")):
+        f = tmp_path / f"{name}.mp4"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={colour}:s={size}:r=30:d=1",
+             "-pix_fmt", "yuv420p", str(f)], check=True,
+        )  # fmt: skip
+        w, h = map(int, size.split("x"))
+        sources[name] = Source(
+            f, {"kind": "video", "width": w, "height": h, "fps": "30", "seconds": 1.0}
+        )
+    p = demo()
+    scene = {**p["scenes"][0], "duration": 20, "transition": {"type": "cut", "frames": 0}}
+    like = next(c for c in p["clips"] if c.get("text"))
+    like = {k: v for k, v in like.items() if k not in ("text", "style", "words")}
+
+    def layer(name: str, x: float) -> dict[str, Any]:
+        move = {**like["transform"], "x": x, "y": 50, "scale": 0.3, "rotation": 0, "opacity": 1}
+        return {
+            **like, "id": name, "assetId": name, "track": "video", "trackId": "video",
+            "sceneId": scene["id"], "start": 0, "duration": 20, "sourceIn": 0, "sourceFps": 30,
+            "speed": 1, "extend": "none", "keyframes": [], "effects": [], "fadeIn": 0,
+            "fadeOut": 0, "transform": move,
+        }  # fmt: skip
+
+    p = {**p, "scenes": [scene], "clips": [layer("red", 25), layer("blue", 75)]}
+    with engine.Running(made, Studio("ffmpeg", sources, tmp_path), p) as page:
+        for n in (3, 4, 9):
+            seen = pixels(page.frame(n)).reshape(p["height"], p["width"], 3)
+            left, right = (
+                seen[p["height"] // 2, p["width"] // 4],
+                seen[p["height"] // 2, p["width"] * 3 // 4],
+            )
+            assert left[0] > 200 and left[2] < 60, (n, left)
+            assert right[2] > 200 and right[0] < 60, (n, right)
 
 
 @needs_engine
