@@ -8,7 +8,9 @@ only the open upload (24 hours). Two ways to send:
 - `pieces`: the file has its full size from the start and its pieces arrive in any order, several
   at once. A piece counts only after all of it was written, and Redis keeps which ones did.
 
-Completing an upload again answers with the same job, so a lost answer costs nothing.
+Completing an upload again answers with the same job, so a lost answer costs nothing. An upload in
+`pieces` is completed only with the checksum of the whole file: its size says nothing about what
+arrived.
 """
 
 from __future__ import annotations
@@ -37,10 +39,16 @@ from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import MEDIA_TYPES, Hashed, StudioFiles, media_type_for
 from app.studio.media import PROBED
-from app.studio.run import JobRun, Outcome
+from app.studio.run import JobRun, Outcome, RetryLater
 
 WRITE_BYTES = 512 * 1024
 TTL_S = 24 * 3600
+# A sender that says nothing for this long has gone; its piece is sent again.
+SILENCE_S = 60
+ADOPT_AGAIN_S = 40  # so that the second and last attempts come after a silent sender was dropped
+# What one person may have open in `pieces`: each reserves its full size on the disk.
+MAX_OPEN = 60
+MAX_OPEN_BYTES = 20 * 1024**3
 # What a person may add. Originals, exports and proxies come from imports and renders only.
 ROLE_TYPES = {
     "cover": ("image/",), "image": ("image/",), "scene": ("video/", "image/"),
@@ -60,8 +68,14 @@ def check_file(name: str, role: str) -> str:
     return kind
 
 
-def _key(upload_id: str) -> str:
-    return f"aureon:studio:upload:{upload_id}"
+def _key(upload_id: str, whole: bool = False) -> str:
+    # Apart, so that an earlier version, which takes the file's size for what arrived, does not
+    # know an upload in pieces and has it started again.
+    return f"aureon:studio:{'pieces' if whole else 'upload'}:{upload_id}"
+
+
+def _open_key(owner: dict[str, str]) -> str:
+    return f"aureon:studio:uploads:{owner['user']}"
 
 
 def _file(files: StudioFiles, upload_id: str) -> Path:
@@ -70,7 +84,7 @@ def _file(files: StudioFiles, upload_id: str) -> Path:
 
 
 def _pieces_key(upload_id: str) -> str:
-    return f"{_key(upload_id)}:pieces"
+    return f"{_key(upload_id, True)}:there"
 
 
 def _start(files: StudioFiles, upload_id: str, size: int, *, whole: bool = False) -> None:
@@ -100,13 +114,36 @@ async def begin(
     whole = bool(body.get("pieces"))
     if whole:  # stays the same when the setting changes while the upload is open
         body = {**body, "piece_bytes": files.piece_bytes}
-    await asyncio.to_thread(_start, files, upload_id, body["bytes"], whole=whole)
-    await redis.set(_key(upload_id), json.dumps({**owner, **body}), ex=TTL_S)
+        await _reserve(redis, owner, upload_id, int(body["bytes"]))
+    try:
+        await asyncio.to_thread(_start, files, upload_id, body["bytes"], whole=whole)
+        await redis.set(_key(upload_id, whole), json.dumps({**owner, **body}), ex=TTL_S)
+    except BaseException:
+        if whole:
+            await redis.zrem(_open_key(owner), f"{upload_id}:{body['bytes']}")
+        raise
     return upload_id
 
 
+async def _reserve(redis: Redis, owner: dict[str, str], upload_id: str, size: int) -> None:
+    """Count this upload among the person's open ones, or refuse it."""
+    key, mine = _open_key(owner), f"{upload_id}:{size}"
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.zremrangebyscore(key, 0, time.time() - TTL_S)
+        pipe.zadd(key, {mine: time.time()})
+        pipe.expire(key, TTL_S)
+        pipe.zrange(key, 0, -1)
+        *_, members = await pipe.execute()
+    names = [m.decode() if isinstance(m, bytes) else str(m) for m in members]
+    if len(names) > MAX_OPEN or sum(int(n.split(":")[1]) for n in names) > MAX_OPEN_BYTES:
+        await redis.zrem(key, mine)
+        raise StudioError(
+            429, "too_many_uploads", "Too many uploads are open. Finish or stop some first."
+        )
+
+
 async def find(redis: Redis, upload_id: str, owner: dict[str, str]) -> dict[str, Any]:
-    raw = await redis.get(_key(upload_id))
+    raw = await redis.get(_key(upload_id, True)) or await redis.get(_key(upload_id))
     rec: dict[str, Any] = json.loads(raw) if raw else {}
     if not rec or any(rec.get(k) != v for k, v in owner.items()):
         raise StudioError(404, "upload_not_found", "This upload does not exist or has expired.")
@@ -173,7 +210,7 @@ async def put_piece(
             raise StudioError(409, "upload_complete", "This upload is complete.") from None
         if (await find(redis, upload_id, owner)).get("job"):
             raise StudioError(409, "upload_complete", "This upload is complete.")
-        async for chunk in body:
+        async for chunk in _heard(body):
             buffer += chunk
             if got + len(buffer) > want:
                 raise StudioError(413, "invalid_piece", f"This piece has {want} bytes.")
@@ -240,28 +277,52 @@ def append(files: StudioFiles, upload_id: str, at: int, data: bytes, total: int)
         os.close(fd)
 
 
+async def _heard(body: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The body, until its sender falls silent: a dead connection must not keep the file busy."""
+    parts = aiter(body)
+    while True:
+        try:
+            yield await asyncio.wait_for(anext(parts), SILENCE_S)
+        except StopAsyncIteration:
+            return
+        except TimeoutError:
+            raise StudioError(408, "upload_silent", "The piece stopped arriving.") from None
+
+
 async def completed(redis: Redis, upload_id: str, rec: dict[str, Any], job: str) -> None:
     """Keep the record, so that asking again finds the job; no further piece is taken."""
-    await redis.set(_key(upload_id), json.dumps({**rec, "job": job}), ex=TTL_S)
+    whole = bool(rec.get("pieces"))
+    await redis.set(_key(upload_id, whole), json.dumps({**rec, "job": job}), ex=TTL_S)
+    await _forget(redis, upload_id, rec)
+
+
+async def close(redis: Redis, upload_id: str, rec: dict[str, Any]) -> None:
+    await redis.delete(_key(upload_id, bool(rec.get("pieces"))))
+    await _forget(redis, upload_id, rec)
+
+
+async def _forget(redis: Redis, upload_id: str, rec: dict[str, Any]) -> None:
     await redis.delete(_pieces_key(upload_id))
+    await redis.zrem(_open_key(rec), f"{upload_id}:{rec['bytes']}")
 
 
-async def close(redis: Redis, upload_id: str) -> None:
-    await redis.delete(_key(upload_id), _pieces_key(upload_id))
+def waiting(files: StudioFiles, upload_id: str) -> bool:
+    """The sent file is still there, so its check can run again."""
+    return _file(files, upload_id).exists()
 
 
 def _adopt(files: StudioFiles, temp: Path, path: str) -> Hashed:
     """Take over a finished upload once the last request that still writes to it has ended."""
     fd = os.open(temp, os.O_RDONLY | os.O_NOFOLLOW)
     try:
-        for _ in range(300):
+        for _ in range(10):
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 time.sleep(0.2)
-        else:
-            raise StudioError(503, "upload_busy", "The upload is still being written.")
+        else:  # come back later: other people's new files wait behind this one
+            raise RetryLater("upload_busy", "The upload is still being written.", ADOPT_AGAIN_S)
         return files.adopt(temp, path)
     finally:
         os.close(fd)
@@ -287,13 +348,14 @@ def wants_proxy(facts: dict[str, Any]) -> bool:
 async def _same(
     run: JobRun, brand: str, project: str, sha256: str, p: dict[str, Any], kind: str
 ) -> str | None:
-    """An asset of the project that already is this file, for the same use and with the same
+    """Another asset of the project that already is this file, for the same use and with the same
     source notes."""
     async with run.maker() as db:
         for a in await db.scalars(
             select(StudioAsset)
             .where(
                 StudioAsset.brand_id == brand, StudioAsset.project_id == project,
+                StudioAsset.id != p["asset_id"],
                 StudioAsset.sha256 == sha256, StudioAsset.role == p["role"],
                 StudioAsset.media_type == kind, StudioAsset.license == p["license"],
                 StudioAsset.attribution == p["attribution"],
@@ -311,15 +373,23 @@ async def run_asset(run: JobRun) -> Outcome:
     async with run.maker() as db:
         project = await projects.get_project(db, brand, pid, active=True)
         folder = project.folder
-    asset_id = str(p["asset_id"])
+        asset_id = str(p["asset_id"])
+        uploaded = p.get("upload") is not None
+        # The id belongs to this one upload: an earlier run of the job registered its file. From
+        # here on nothing may touch that file.
+        if uploaded and await db.get(StudioAsset, (brand, pid, asset_id)) is not None:
+            return Outcome({"asset_id": asset_id})
     kind = check_file(p["filename"], p["role"])
-    uploaded = p.get("upload") is not None
     if uploaded:
         path = f"generated/{brand}/{pid}/{asset_id}{PurePosixPath(p['filename']).suffix.lower()}"
         temp = _file(run.files, p["upload"])
         # A retry after a crash may find the file moved already.
         if await asyncio.to_thread(temp.exists):
             found: Hashed = await asyncio.to_thread(_adopt, run.files, temp, path)
+        elif not await asyncio.to_thread((run.files.root / path).exists) and (
+            p.get("sha256") and (same := await _same(run, brand, pid, p["sha256"], p, kind))
+        ):  # an earlier run found the same file and removed this copy, and its answer was lost
+            return Outcome({"asset_id": same, "reused": True})
         else:
             found = await asyncio.to_thread(run.files.hash, path)
     else:

@@ -382,19 +382,20 @@ async def start_render(
 
 async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
-    payload: dict[str, Any], *, repeat: bool = False,
+    payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
     `repeat`: the result may have been removed since, so a finished job may run again; it
-    returns at once when the result is still there."""
+    returns at once when the result is still there. `key`: names work that must happen once,
+    whatever the request says."""
     job, created = await jobs.submit(
         db,
         brand=ctx.brand,
         project_id=project_id,
         kind=kind,
         payload=payload,
-        idempotency_key=hash_obj([project_id, payload]),
+        idempotency_key=key or hash_obj([project_id, payload]),
         created_by=ctx.user_id,
         max_open=MAX_OPEN_FILES,
     )
@@ -564,7 +565,14 @@ async def complete_upload(
     redis = request.app.state.redis
     rec = await uploads.find(redis, upload_id, _owner(ctx, project_id))
     if rec.get("job"):
-        return await jobs.get(db, ctx.brand, uuid.UUID(rec["job"]))
+        job = await jobs.get(db, ctx.brand, uuid.UUID(rec["job"]))
+        if job.status in ("failed", "cancelled"):  # asking again means trying again
+            if not await anyio.to_thread.run_sync(uploads.waiting, files, upload_id):
+                await uploads.close(redis, upload_id, rec)
+                raise StudioError(404, "upload_not_found", "This upload's file is gone.")
+            job = await jobs.again(db, job)
+            await db.commit()
+        return job
     now = await uploads.state(redis, files, upload_id, rec)
     if now["offset"] != rec["bytes"]:
         raise StudioError(409, "upload_offset", f"Continue at byte {now['offset']}.")
@@ -572,22 +580,33 @@ async def complete_upload(
         if rec["sha256"] not in (None, body.sha256):
             raise StudioError(422, "checksum_mismatch", "The file does not match its checksum.")
         rec["sha256"] = body.sha256
+    if rec.get("pieces") and rec["sha256"] is None:
+        raise StudioError(422, "checksum_required", "Completing this upload needs its checksum.")
     payload = {k: rec[k] for k in ("filename", "role", "sha256", "license", "attribution")}
     payload |= {"upload": upload_id, "asset_id": f"up-{upload_id}"}
-    job = await queue_work(db, ctx, project_id, "asset", payload)
+    # One check per upload, also when two requests complete it at the same moment.
+    job = await queue_work(db, ctx, project_id, "asset", payload, key=f"upload:{upload_id}")
     await uploads.completed(redis, upload_id, rec, str(job.id))
     return job
 
 
 @router.delete(PROJECT + "/uploads/{upload_id}", status_code=204, openapi_extra=HIDDEN)
 async def abandon_upload(
-    project_id: ProjectId, upload_id: UploadId, request: Request, ctx: CanEdit, files: FilesDep
+    project_id: ProjectId,
+    upload_id: UploadId,
+    request: Request,
+    ctx: CanEdit,
+    db: DbSession,
+    files: FilesDep,
 ) -> None:
     """Throw an unfinished upload away."""
     redis = request.app.state.redis
-    if (await uploads.find(redis, upload_id, _owner(ctx, project_id))).get("job"):
-        raise StudioError(409, "upload_complete", "This upload is complete; cancel its check.")
-    await uploads.close(redis, upload_id)
+    rec = await uploads.find(redis, upload_id, _owner(ctx, project_id))
+    if rec.get("job"):
+        job = await jobs.get(db, ctx.brand, uuid.UUID(rec["job"]))
+        if job.status not in ("failed", "cancelled"):
+            raise StudioError(409, "upload_complete", "This upload is complete; cancel its check.")
+    await uploads.close(redis, upload_id, rec)
     await anyio.to_thread.run_sync(uploads.discard, files, upload_id)
 
 

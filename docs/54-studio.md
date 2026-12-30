@@ -68,6 +68,13 @@ project's folder. `GET .../uploads/{id}` says where to go on. Two ways to send t
 - Without `pieces`: one after another, each at `offset`. Older browsers' copies keep working.
 - With `"pieces": true`: any piece of `missing`, up to `parallel` at once. Every request through
   Cloudflare can cost half a second, so this is three to four times faster on a good line.
+  Completing it needs the checksum of the whole file (`{"sha256": …}`, or given at the start),
+  because its size on disk says nothing about what arrived. One person can have 60 of these open,
+  20 GB together (429 `too_many_uploads`), and a piece that falls silent for a minute is dropped
+  (408 `upload_silent`) and sent again.
+
+Completing a second time answers with the same job; after a failed or cancelled check it runs again
+while the file is still there, else the answer is 404 and the upload starts anew.
 
 `/complete` takes the file's `sha256`, so a browser may compute it while it sends. Asking again
 answers with the same job. A file the project already has (same content, role, license and

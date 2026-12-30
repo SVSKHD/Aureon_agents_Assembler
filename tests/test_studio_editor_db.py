@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from sqlalchemy import select
 from app.core.config import Settings
 from app.models.studio import StudioAsset, StudioJob
 from app.studio import compositor, jobs, uploads
+from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
 from app.studio.run import Outcome
 from app.studio.settings import set_studio_settings
@@ -449,23 +451,73 @@ async def test_pieces_arrive_in_any_order_and_at_the_same_time(
         await _refused(env, "PUT", f"{url}?offset=0", "invalid_piece", content=data[: size + 1])
         await asyncio.gather(*(put(o) for o in now["missing"]))
         sha = hashlib.sha256(data).hexdigest()
+        await _refused(env, "POST", f"{url}/complete", "checksum_required")
         jobs_ = [
             await _ok(env, "POST", f"{url}/complete", 202, json={"sha256": sha}) for _ in range(2)
         ]
         assert jobs_[0]["id"] == jobs_[1]["id"]
-        await drain(worker(settings, env.maker))
+        w = worker(settings, env.maker)
+        await drain(w)
         assert (await _job(env, jobs_[0]))["result"] == {"asset_id": f"up-{up['id']}"}
+        # The check runs once more (a worker presumed dead): the registered file stays.
+        await _run_again(env, jobs_[0]["id"])
+        await drain(w)
+        assert (await _job(env, jobs_[0]))["result"] == {"asset_id": f"up-{up['id']}"}
+        generated = studio_root(settings) / "generated"
+        assert len([p for p in generated.rglob("*") if p.is_file()]) == 1
 
         # The same file again is the asset that is there already, and takes no second place.
         again = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
         url = f"{P}/uploads/{again['id']}"
         await asyncio.gather(*(put(o) for o in at))
-        job = await _ok(env, "POST", f"{url}/complete", 202)
+        job = await _ok(env, "POST", f"{url}/complete", 202, json={"sha256": sha})
+        for _ in range(2):  # and once more after the answer of the first run was lost
+            await drain(w)
+            got = (await _job(env, job))["result"]
+            assert got == {"asset_id": f"up-{up['id']}", "reused": True}
+            assert len([p for p in generated.rglob("*") if p.is_file()]) == 1
+            await _run_again(env, job["id"])
+
+
+async def _run_again(env: Env, job_id: str) -> None:
+    async with env.maker() as db, db.begin():
+        await jobs.again(db, await jobs.get(db, BRAND, uuid.UUID(job_id)))
+
+
+async def test_a_stopped_check_can_run_again_and_open_uploads_are_limited(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        data = facts_file(kind="image", width=1080, height=1350, codec="png")
+        sha = {"sha256": hashlib.sha256(data).hexdigest()}
+        body = {"filename": "a.png", "role": "image", "bytes": len(data), "pieces": True}
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
+        url = f"{P}/uploads/{up['id']}"
+        await _ok(env, "PUT", f"{url}?offset=0", content=data)
+        job = await _ok(env, "POST", f"{url}/complete", 202, json=sha)
+        async with env.maker() as db, db.begin():
+            await jobs.cancel(db, BRAND, uuid.UUID(job["id"]))
+        again = await _ok(env, "POST", f"{url}/complete", 202, json=sha)
+        assert again["id"] == job["id"] and again["status"] == "queued"
         await drain(worker(settings, env.maker))
-        got = (await _job(env, job))["result"]
-        assert got == {"asset_id": f"up-{up['id']}", "reused": True}
-        generated = studio_root(settings) / "generated"
-        assert len([p for p in generated.rglob("*") if p.is_file()]) == 1
+        assert (await _job(env, job))["result"] == {"asset_id": f"up-{up['id']}"}
+
+        monkeypatch.setattr(uploads, "MAX_OPEN", 1)
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)  # the finished one is not open
+        await _refused(env, "POST", f"{P}/uploads", "too_many_uploads", json=body)
+        await _ok(env, "DELETE", f"{P}/uploads/{up['id']}", 204)
+        up = await _ok(env, "POST", f"{P}/uploads", 201, json=body)
+        assert len(list((studio_root(settings) / "temp").glob("upload-*"))) == 1
+
+        async def silent() -> Any:
+            yield data[:3]
+            await asyncio.sleep(5)
+
+        monkeypatch.setattr(uploads, "SILENCE_S", 0.05)
+        with pytest.raises(StudioError, match="stopped arriving"):
+            async for _ in uploads._heard(silent()):
+                pass
 
 
 async def test_a_new_video_gets_an_editing_copy_only_when_it_needs_one(
