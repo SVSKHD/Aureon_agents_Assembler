@@ -261,7 +261,7 @@ async def test_a_new_video_gets_its_small_pictures_and_loudness(
         tools = FakeTools(settings)
         asset = await _upload(env, settings, tools, "a.mp4", width=406, height=720,
                               pixelFormat="yuv420p", faststart=True)  # fmt: skip
-        assert tools.calls == ["strip", "sound"]
+        assert tools.calls == ["sound", "strip"]
         url = f"{P}/assets/{asset}"
         got = (await env.get("a", f"{url}/overview")).json()
         assert got["ready"] and got["wave"]["points"] == 3000
@@ -307,12 +307,21 @@ async def test_the_small_copy_comes_first_and_only_what_is_missing_is_made(
     make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:  # fmt: skip
     monkeypatch.setattr(overview, "peaks", lambda raw, points: raw.read_bytes()[:1] * points)
+    read_from: list[str] = []
+    real = overview.media.strip_args
+
+    def strip_args(src: Path, *a: Any, **kw: Any) -> list[str]:
+        read_from.append(src.name)
+        return real(src, *a, **kw)
+
+    monkeypatch.setattr(overview.media, "strip_args", strip_args)
     async with make_env() as env:
         await _setup(env, settings)
         for n in range(4):
             tools = FakeTools(settings)
             await _upload(env, settings, tools, f"{n}.mp4", width=2160, height=3840, seconds=20 + n)
-            assert tools.calls == ["proxy", "strip", "sound"]
+            assert tools.calls == ["proxy", "sound", "strip"]
+            assert read_from.pop().startswith("proxy-"), "small and quick to read"
 
         tools = FakeTools(settings)
 
@@ -324,17 +333,27 @@ async def test_the_small_copy_comes_first_and_only_what_is_missing_is_made(
         asset = await _upload(env, settings, tools, "b.mp4", width=406, height=720,
                               pixelFormat="yuv420p", faststart=True)  # fmt: skip
         got = (await env.get("a", f"{P}/assets/{asset}/overview")).json()
-        assert got["ready"] and got["wave"]["ready"], "it is not tried again with each visit"
-        files = StudioFiles(settings, STUDIO)
-        assert "key" not in got["strip"]
-        for path in (files.root / "cache").rglob("*.wave"):
-            path.unlink()
-        got = (await env.get("a", f"{P}/assets/{asset}/overview")).json()
-        assert not got["ready"] and got["strip"]["ready"] and not got["wave"]["ready"]
+        assert tools.calls == ["sound", "strip"] and got["strip"]["ready"]
+        assert not got["ready"] and not got["wave"]["ready"], "no made-up loudness"
+        # Visits do not start it again for a while; then only the missing part is made.
         tools.calls.clear()
-        await env.send("a", "POST", f"{P}/overviews", json={"asset_id": asset})
+        tools.before = None
+        ask = {"asset_id": asset}
+        r = await env.send("a", "POST", f"{P}/overviews", json=ask)
+        assert (r.status_code, r.json()["status"]) == (202, "failed")
+        await drain(worker(settings, env.maker, tools))
+        assert tools.calls == []
+        async with env.maker() as db, db.begin():
+            await db.execute(
+                update(StudioJob)
+                .where(StudioJob.kind == "overview", StudioJob.status == "failed")
+                .values(finished_at=func.now() - overview.REST)
+            )
+        r = await env.send("a", "POST", f"{P}/overviews", json=ask)
+        assert r.json()["status"] == "queued"
         await drain(worker(settings, env.maker, tools))
         assert tools.calls == ["sound"]
+        assert (await env.get("a", f"{P}/assets/{asset}/overview")).json()["ready"]
 
         # A codec that ffprobe does not know is no sound to draw.
         tools = FakeTools(settings)

@@ -99,7 +99,8 @@ made in the browser").
 **Editor, imported video** (`native: false`).
 1. `POST .../proxies {asset_id}` once and seek in the proxy; its frame numbers are the original's.
    `GET .../assets/{id}/overview` names a strip of small pictures and the loudness of the sound; when it
-   is not `ready`, `POST .../overviews {asset_id}` once.
+   is not `ready`, `POST .../overviews {asset_id}` once and draw the part that is there; a failed job
+   is not tried again for 6 hours.
 2. `POST .../cuts {base_revision, segments: [[from, to), ...]}` in source frames. The whole range
    `[[0, frames]]` restores the original.
 3. A preview of a cut needs no render: play the kept ranges of the proxy one after another.

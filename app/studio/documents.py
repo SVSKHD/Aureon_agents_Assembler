@@ -247,15 +247,20 @@ def _check_look(clips: dict[str, dict[str, Any]]) -> None:
                 raise _bad(f"Clip {c['id']} uses a 3D ID twice.")
 
 
+def frames_left(clip: Mapping[str, Any], seconds: float, fps: float) -> int:
+    """How many project frames of its file a clip has from its source position on. The length is
+    stored in whole milliseconds; the last frame may have been rounded away."""
+    left = (seconds + 0.0005 - clip["sourceIn"] / clip["sourceFps"]) * fps / clip["speed"]
+    return max(0, math.floor(left + 1e-6))
+
+
 def _check_sources(data: dict[str, Any], seconds: Mapping[str, Any]) -> None:
     """A clip must not outlast its file unless it says how to go on."""
     for c in data["clips"]:
         length = seconds.get(c.get("assetId") or "")
         if not length or c["extend"] != "none":
             continue
-        # The length is stored in whole milliseconds; the last frame may have been rounded away.
-        left = (length + 0.0005 - c["sourceIn"] / c["sourceFps"]) * data["fps"] / c["speed"]
-        if c["duration"] > max(0, math.floor(left + 1e-6)):
+        if c["duration"] > frames_left(c, length, data["fps"]):
             raise _bad(f"Clip {c['id']} runs past the end of its file: loop, hold or shorten it.")
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import anyio
@@ -395,13 +396,14 @@ async def start_render(
 async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
-    priority: int = 0, max_attempts: int = 3,
+    priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
     `repeat`: the result may have been removed since, so a finished job may run again; it
     returns at once when the result is still there. `key`: names work that must happen once,
-    whatever the request says."""
+    whatever the request says. `rest`: how long failed work is left alone; until then its failed
+    job is the answer."""
     job, created = await jobs.submit(
         db,
         brand=ctx.brand,
@@ -414,8 +416,16 @@ async def queue_work(
         priority=priority,
         max_attempts=max_attempts,
     )
-    if not created and (
-        job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded")
+    resting = (
+        rest is not None
+        and job.status == "failed"
+        and job.finished_at is not None
+        and datetime.now(UTC) - job.finished_at < rest
+    )
+    if (
+        not created
+        and not resting
+        and (job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded"))
     ):
         # These keys describe the work itself: asking again means trying again.
         job = await jobs.again(db, job)
@@ -499,7 +509,7 @@ async def make_overview(
     require_available(source)
     return await queue_work(
         db, ctx, project_id, "overview", body.model_dump(), repeat=True,
-        priority=overview.PRIORITY, max_attempts=overview.ATTEMPTS,
+        priority=overview.PRIORITY, max_attempts=overview.ATTEMPTS, rest=overview.REST,
     )  # fmt: skip
 
 

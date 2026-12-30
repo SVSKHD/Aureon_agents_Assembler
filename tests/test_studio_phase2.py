@@ -309,6 +309,10 @@ def test_the_last_frame_of_a_file_may_be_used() -> None:
                     "speed": 1, "duration": frames}  # fmt: skip
             length = {"a": round(frames / fps, 3)}
             documents._check_sources({"fps": fps, "clips": [clip]}, length)
+            assert (
+                patches._source_max({"fps": fps}, clip, lambda _: {"seconds": length["a"]})
+                == frames
+            )
             with pytest.raises(StudioError):
                 longer = {**clip, "duration": frames + 1}
                 documents._check_sources({"fps": fps, "clips": [longer]}, length)

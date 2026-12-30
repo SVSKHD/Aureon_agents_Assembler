@@ -95,7 +95,9 @@ original for it. `GET .../assets/{id}/overview` describes both parts and says wh
 and behind every waiting proxy; for older files `POST .../overviews {asset_id}` makes them once. They lie in
 `cache/<brand>/` under the content's fingerprint, count towards `STUDIO_CACHE_MAX_GB` (each
 export trims the cache), and may disappear like every other piece there: ask again then. Each part has
-its own `ready`. Picture n shows the second n * `every`; a sound that starts late is silent until then,
+its own `ready`; one that could not be made stays missing, the other is made all the same, and the
+failed job is the answer to every request of the next 6 hours. The pictures are taken from the proxy
+when there is one. Picture n shows the second n * `every`; a sound that starts late is silent until then,
 and one that cannot be decoded stays a flat line.
 
 ## Live events

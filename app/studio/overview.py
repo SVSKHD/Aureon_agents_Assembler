@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import math
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,8 +24,8 @@ from app.studio import media, projects
 from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
-from app.studio.rendering import work_dir
-from app.studio.run import JobRun, Outcome
+from app.studio.rendering import proxy_id, work_dir
+from app.studio.run import JobRun, Outcome, RetryLater
 
 MAX_TILES = 120
 COLUMNS = 10
@@ -38,6 +39,8 @@ TIMEOUT_S = 900.0
 # In the lane of the proxies, but behind every one of them; a file that takes too long is given up
 # soon, so that it does not stand in their way.
 PRIORITY, ATTEMPTS = -1, 2
+# Pages ask whenever a part is missing. One that failed is not tried again with every visit.
+REST = timedelta(hours=6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,12 +120,24 @@ def peaks(raw: Path, points: int) -> bytes:
     return out.tobytes()
 
 
+async def _small_copy(run: JobRun, asset: StudioAsset, assets: dict[str, StudioAsset]) -> Path:
+    """The file to take the pictures from: its proxy, which has the same frames and is read many
+    times faster, or else the file itself."""
+    base = proxy_id(asset)
+    for a in assets.values():
+        if a.role == "proxy" and a.id.startswith(base) and run.files.present(a):
+            await run.verify(a)
+            return run.files.path(a.path)
+    return run.files.path(asset.path)
+
+
 async def run_overview(run: JobRun) -> Outcome:
     brand, pid = run.job.brand_id, str(run.job.project_id)
     asset_id = str(run.job.payload["asset_id"])
     async with run.maker() as db:
-        asset = (await projects.get_assets(db, brand, pid, [asset_id]))[asset_id]
+        assets = await projects.get_assets(db, brand, pid)
         db.expunge_all()
+    asset = assets[asset_id]
     strip, wave = strip_of(asset), wave_of(asset)
     if strip is None and wave is None:
         raise StudioError(422, "no_overview", "Only videos and sounds have an overview.")
@@ -135,13 +150,32 @@ async def run_overview(run: JobRun) -> Outcome:
         run.progress = int(95 * done)
 
     seconds, src = float(asset.meta["media"]["seconds"]), run.files.path(asset.path)
+    silent: StudioError | RetryLater | None = None
     async with work_dir(run) as work:
+        if wave and not have_wave:  # first, because it is quick
+            sound, made = work / "sound.pcm", work / "wave.bin"
+            argv = media.pcm_args(
+                src, sound, rate=RATE, seconds=wave.points / POINTS_PER_SECOND,
+                threads=run.tools.threads,
+            )  # fmt: skip
+            try:
+                await run.tools.run(argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop)
+            except (StudioError, RetryLater) as exc:
+                # The pictures do not depend on it. What went wrong is reported after them, and
+                # nothing is kept that could pass for the loudness of this sound.
+                silent = exc
+            else:
+                made.write_bytes(await asyncio.to_thread(peaks, sound, wave.points))
+                await run.unchanged()
+                await asyncio.to_thread(run.files.cache, made, brand, wave.key, ".wave")
+            sound.unlink(missing_ok=True)
         if strip and not have_strip:
+            run.check()
             picture = work / "strip.jpg"
             argv = media.strip_args(
-                src, picture, every=strip.every, tiles=strip.tiles, columns=strip.columns,
-                rows=strip.rows, width=strip.tile_width, height=strip.tile_height,
-                threads=run.tools.threads,
+                await _small_copy(run, asset, assets), picture, every=strip.every,
+                tiles=strip.tiles, columns=strip.columns, rows=strip.rows,
+                width=strip.tile_width, height=strip.tile_height, threads=run.tools.threads,
             )  # fmt: skip
             await run.tools.run(
                 argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop, seconds=seconds, on_part=share
@@ -150,22 +184,6 @@ async def run_overview(run: JobRun) -> Outcome:
                 raise StudioError(422, "render_failed", "This video has no picture.")
             await run.unchanged()
             await asyncio.to_thread(run.files.cache, picture, brand, strip.key, ".jpg")
-        if wave and not have_wave:
-            run.check()
-            sound, made = work / "sound.pcm", work / "wave.bin"
-            argv = media.pcm_args(
-                src, sound, rate=RATE, seconds=wave.points / POINTS_PER_SECOND,
-                threads=run.tools.threads,
-            )  # fmt: skip
-            try:
-                await run.tools.run(argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop)
-            except StudioError as exc:
-                # A sound that cannot be decoded has no loudness: a flat line, and no second try
-                # each time the video is opened.
-                if exc.code != "render_failed" or strip is None:
-                    raise
-                sound.write_bytes(b"")
-            made.write_bytes(await asyncio.to_thread(peaks, sound, wave.points))
-            await run.unchanged()
-            await asyncio.to_thread(run.files.cache, made, brand, wave.key, ".wave")
+    if silent is not None:
+        raise silent
     return Outcome({"asset_id": asset_id, "reused": False})

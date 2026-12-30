@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from app.studio import compose, drawable
-from app.studio.documents import IDENT, Strict, stable
+from app.studio.documents import IDENT, Strict, frames_left, stable
 from app.studio.errors import StudioError
 
 Doc = dict[str, Any]
@@ -223,8 +223,7 @@ def _source_max(p: Doc, c: Doc, info: Info) -> float:
     seconds = (info(c["assetId"]) or {}).get("seconds") if c.get("assetId") else None
     if not seconds or c["extend"] != "none":
         return math.inf
-    left = (seconds - c["sourceIn"] / c["sourceFps"]) * p["fps"] / c["speed"]
-    return max(0, math.floor(left + 1e-6))
+    return frames_left(c, seconds, p["fps"])
 
 
 def _check(p: Doc, c: Doc, info: Info) -> None:
