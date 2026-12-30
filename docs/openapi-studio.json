@@ -7167,13 +7167,16 @@
     "type": "object"
    },
    "StudioStripOut": {
-    "description": "Small pictures in one JPEG, row by row: picture n shows about the second n * every.",
+    "description": "Small pictures in one JPEG, row by row: picture n shows the second n * every.",
     "properties": {
      "columns": {
       "type": "integer"
      },
      "every": {
       "type": "number"
+     },
+     "ready": {
+      "type": "boolean"
      },
      "rows": {
       "type": "integer"
@@ -7193,6 +7196,7 @@
     },
     "required": [
      "url",
+     "ready",
      "every",
      "tiles",
      "columns",
@@ -7647,12 +7651,16 @@
      "points_per_second": {
       "type": "integer"
      },
+     "ready": {
+      "type": "boolean"
+     },
      "url": {
       "type": "string"
      }
     },
     "required": [
      "url",
+     "ready",
      "points",
      "points_per_second"
     ],

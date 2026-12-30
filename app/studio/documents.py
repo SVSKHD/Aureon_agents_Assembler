@@ -253,7 +253,8 @@ def _check_sources(data: dict[str, Any], seconds: Mapping[str, Any]) -> None:
         length = seconds.get(c.get("assetId") or "")
         if not length or c["extend"] != "none":
             continue
-        left = (length - c["sourceIn"] / c["sourceFps"]) * data["fps"] / c["speed"]
+        # The length is stored in whole milliseconds; the last frame may have been rounded away.
+        left = (length + 0.0005 - c["sourceIn"] / c["sourceFps"]) * data["fps"] / c["speed"]
         if c["duration"] > max(0, math.floor(left + 1e-6)):
             raise _bad(f"Clip {c['id']} runs past the end of its file: loop, hold or shorten it.")
 

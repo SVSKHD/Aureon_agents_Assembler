@@ -54,7 +54,8 @@ report, new values of `facet` and of a recommendation's `code`, and the error `r
 ## Background jobs
 
 A 202 answers a job. `GET /brands/{brand}/events` (an EventSource) tells every change of every job of
-the brand, with its progress each second; one stream per page is enough. When it cannot be opened,
+the brand, with its progress each second; one stream per page is enough. After each `hello` with
+`resumed: false`, read the lists you show once. When it cannot be opened,
 poll `GET /brands/{brand}/jobs/{id}` every 2 seconds, after a minute every 10, and stop while the
 page is hidden. The polled progress moves only every 15 seconds.
 

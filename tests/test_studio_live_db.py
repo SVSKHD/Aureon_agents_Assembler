@@ -6,15 +6,16 @@ import asyncio
 import contextlib
 import json
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.core.config import Settings
 from app.models.auth import UserSession
-from app.models.studio import StudioBrandGrant
+from app.models.studio import StudioBrandGrant, StudioJob
 from app.studio import events, jobs, overview, projects
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -141,8 +142,7 @@ async def test_a_page_hears_of_jobs_their_progress_and_new_revisions(
         await work
         done = await page.until("job", id=job_id, status="succeeded", progress=100)
         assert done["result"] == {"x": 1}
-        finished = [d["kind"] for e, d, _ in page.got if e == "job"]
-        assert set(finished) == {"t"}, "what ended before the page opened is not news"
+        assert page.got[0][1]["resumed"] is False and page.got[0][2], "a place to go on from"
 
         body = {"base_revision": 1, "caption": "New words"}
         r = await env.send("a", "POST", f"{P}/revisions", json=body)
@@ -151,6 +151,7 @@ async def test_a_page_hears_of_jobs_their_progress_and_new_revisions(
         said = [(e, json.dumps(d)) for e, d, _ in page.got]
         assert max(Counter(said).values()) == 1, "nothing is said twice"
         last = page.got[-1][2]
+        assert last is not None
 
         # A page that was away hears what it missed.
         page.task.cancel()
@@ -158,6 +159,11 @@ async def test_a_page_hears_of_jobs_their_progress_and_new_revisions(
         await env.send("a", "POST", f"{P}/revisions", json=body)
         back = Watch(env, redis, session, user, last_event_id=last)
         await back.until("project", id="reel-1", current_revision=3)
+        assert back.got[0][1]["resumed"] is True
+        long_ago = (datetime.fromisoformat(last) - timedelta(hours=1)).isoformat()
+        late = Watch(env, redis, session, user, last_event_id=long_ago)
+        assert (await late.until("hello"))["resumed"] is False
+        late.task.cancel()
 
         # Without the permission, and without the session, it ends.
         async with env.maker() as db, db.begin():
@@ -170,6 +176,52 @@ async def test_a_page_hears_of_jobs_their_progress_and_new_revisions(
         await asyncio.wait_for(back.task, 2)
         with contextlib.suppress(asyncio.CancelledError):
             await page.task
+
+
+async def test_no_end_of_a_job_is_missed(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await _setup(env, settings)
+        redis, (session, user) = env.app.state.redis, await _session(env)
+
+        def ended(**times: Any) -> Any:
+            return (
+                update(StudioJob)
+                .where(StudioJob.id == job.id)
+                .values(status="failed", error_code="one", lease_owner=None, lease_token=None,
+                        locked_until=None, **times)
+            )  # fmt: skip
+
+        async with env.maker() as db, db.begin():
+            job, _ = await jobs.submit(
+                db, brand=BRAND, kind="t", payload={}, idempotency_key="k", created_by=None
+            )
+        page = Watch(env, redis, session, user)
+        await page.until("job", id=str(job.id), status="queued")
+        # The transaction that ends it began long ago and was held up by the disk.
+        async with env.maker() as db, db.begin():
+            await jobs.claim(db, ["t"], owner="w", lease_s=60)
+        await page.until("job", id=str(job.id), status="running")
+        old = func.now() - timedelta(minutes=5)
+        async with env.maker() as db, db.begin():
+            await db.execute(ended(finished_at=old, updated_at=old))
+        await page.until("job", id=str(job.id), status="failed", error_code="one")
+
+        # Again, and over between two looks.
+        n = len(page.got)
+        async with env.maker() as db, db.begin():
+            found = await db.get(StudioJob, job.id)
+            assert found is not None
+            await jobs.again(db, found)
+            await jobs.claim(db, ["t"], owner="w", lease_s=60)
+            await db.execute(ended(finished_at=func.now()))
+        for _ in range(100):
+            if len(page.got) > n:
+                break
+            await asyncio.sleep(0.05)
+        assert page.got[-1][1]["status"] == "failed" and len(page.got) > n
+        page.task.cancel()
 
 
 async def test_the_stream_is_for_people_with_the_brand_and_ends_by_itself(
@@ -249,6 +301,47 @@ async def test_a_new_video_gets_its_small_pictures_and_loudness(
         assert not (await env.get("a", f"{P}/assets/cover/overview")).json()["ready"]
         other = got["strip"]["url"].replace(BRAND, "svskhd")
         assert (await env.get("a", other)).status_code == 404
+
+
+async def test_the_small_copy_comes_first_and_only_what_is_missing_is_made(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    monkeypatch.setattr(overview, "peaks", lambda raw, points: raw.read_bytes()[:1] * points)
+    async with make_env() as env:
+        await _setup(env, settings)
+        for n in range(4):
+            tools = FakeTools(settings)
+            await _upload(env, settings, tools, f"{n}.mp4", width=2160, height=3840, seconds=20 + n)
+            assert tools.calls == ["proxy", "strip", "sound"]
+
+        tools = FakeTools(settings)
+
+        async def broken(what: str, _stop: asyncio.Event) -> None:
+            if what == "sound":
+                raise StudioError(422, "render_failed", "FFmpeg failed: damaged")
+
+        tools.before = broken
+        asset = await _upload(env, settings, tools, "b.mp4", width=406, height=720,
+                              pixelFormat="yuv420p", faststart=True)  # fmt: skip
+        got = (await env.get("a", f"{P}/assets/{asset}/overview")).json()
+        assert got["ready"] and got["wave"]["ready"], "it is not tried again with each visit"
+        files = StudioFiles(settings, STUDIO)
+        assert "key" not in got["strip"]
+        for path in (files.root / "cache").rglob("*.wave"):
+            path.unlink()
+        got = (await env.get("a", f"{P}/assets/{asset}/overview")).json()
+        assert not got["ready"] and got["strip"]["ready"] and not got["wave"]["ready"]
+        tools.calls.clear()
+        await env.send("a", "POST", f"{P}/overviews", json={"asset_id": asset})
+        await drain(worker(settings, env.maker, tools))
+        assert tools.calls == ["sound"]
+
+        # A codec that ffprobe does not know is no sound to draw.
+        tools = FakeTools(settings)
+        asset = await _upload(env, settings, tools, "c.mp4", width=406, height=720, audio="None",
+                              pixelFormat="yuv420p", faststart=True)  # fmt: skip
+        got = (await env.get("a", f"{P}/assets/{asset}/overview")).json()
+        assert got["ready"] and got["wave"] is None and tools.calls == ["strip"]
 
 
 async def test_a_file_is_read_once_per_job_and_a_changed_one_is_noticed(

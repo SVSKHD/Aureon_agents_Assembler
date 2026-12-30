@@ -92,16 +92,20 @@ What a timeline draws of a file comes from the server too, so no browser has to 
 original for it. `GET .../assets/{id}/overview` describes both parts and says whether they are
 `ready`; `.../strip` is one JPEG with at most 120 small pictures, `.../wave` one byte for every 10 ms
 (the loudest sample). New videos and sounds get them without being asked, in the lane of the proxies
-and after the proxy; for older files `POST .../overviews {asset_id}` makes them once. They lie in
-`cache/<brand>/` under the content's fingerprint, count towards `STUDIO_CACHE_MAX_GB`, and may
-disappear like every other piece there: ask again then.
+and behind every waiting proxy; for older files `POST .../overviews {asset_id}` makes them once. They lie in
+`cache/<brand>/` under the content's fingerprint, count towards `STUDIO_CACHE_MAX_GB` (each
+export trims the cache), and may disappear like every other piece there: ask again then. Each part has
+its own `ready`. Picture n shows the second n * `every`; a sound that starts late is silent until then,
+and one that cannot be decoded stays a flat line.
 
 ## Live events
 
 `GET /brands/{brand}/events` is a stream of Server-Sent Events: `hello`, then `job` with the full state
 of every open job and of each that changes, and `project` when a project got a new revision. `bye`
 ends it (after 30 minutes, or when the session or the permission ended); an EventSource connects
-again by itself and goes on from its `Last-Event-ID`. An event is the present state, never a
+again by itself and goes on from its `Last-Event-ID`. `hello` says so (`resumed: true`). When it is
+false (the first time, or after more than 10 minutes away), read the lists after it: what ends later
+comes over the stream. An event is the present state, never a
 difference, so one that comes twice does no harm.
 
 The worker still writes progress to the database only every 15 seconds, because that is on the slow
@@ -730,4 +734,6 @@ for n in ("api", "migrate", "scheduler", "studio-worker"): print(n, sorted(s[n][
 The older release cannot start on a newer database: its `migrate` step does not know the revision. Downgrade
 with the **new** image first. The migrations 0059 to 0069 are not marked for an automatic downgrade
 (docs/platform/PHASE_5_DEPLOYMENT_ROLLBACK.md), so a failed deployment stops as `ROLLBACK BLOCKED` and a person decides.
+Before going back to a release without the kind `overview`, cancel the queued ones
+(`POST .../jobs/{id}/cancel`): the older worker does not know them, and they would keep their project from being archived.
 They refuse to go down while projects, accounts, jobs, posts or found content exist. Grants of brands and posting times would be lost.

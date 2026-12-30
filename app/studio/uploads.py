@@ -445,6 +445,7 @@ async def run_asset(run: JobRun) -> Outcome:
             await jobs.submit(
                 db, brand=brand, project_id=pid, kind="overview", payload=look,
                 idempotency_key=hash_obj([pid, look]), created_by=run.job.created_by,
+                priority=overview.PRIORITY, max_attempts=overview.ATTEMPTS,
             )  # fmt: skip
         return {"asset_id": asset_id}
 

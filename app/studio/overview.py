@@ -4,7 +4,7 @@ Both are made once per content by a job of the `preview` lane and kept with the 
 (cache/<brand>/), so they may be removed at any time and are then made again. How they look follows
 from the file's registered facts alone; nothing about them is stored in the database.
 
-strip   one JPEG, tiles in rows: tile n shows about the time n * every
+strip   one JPEG, tiles in rows: tile n shows the first frame at or after n * every
 wave    one byte for every 10 ms: the loudest sample, 0..255
 """
 
@@ -34,7 +34,10 @@ POINTS_PER_SECOND = 100
 RATE = 8000
 # A longer sound (a podcast) gets no wave; the picture strip only gets coarser.
 MAX_WAVE_SECONDS = 2 * 3600
-TIMEOUT_S = 1800.0
+TIMEOUT_S = 900.0
+# In the lane of the proxies, but behind every one of them; a file that takes too long is given up
+# soon, so that it does not stand in their way.
+PRIORITY, ATTEMPTS = -1, 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,10 +74,15 @@ def strip_of(asset: StudioAsset) -> Strip | None:
     )  # fmt: skip
 
 
+def _sounds(facts: dict[str, Any]) -> bool:
+    # ffprobe names no codec that it does not know.
+    return facts.get("audio") not in (None, "", "None", "unknown")
+
+
 def wave_of(asset: StudioAsset) -> Wave | None:
     facts = (asset.meta or {}).get("media") or {}
     seconds = float(facts.get("seconds") or 0)
-    if not facts.get("audio") or not 0 < seconds <= MAX_WAVE_SECONDS:
+    if not _sounds(facts) or not 0 < seconds <= MAX_WAVE_SECONDS:
         return None
     points = math.ceil(seconds * POINTS_PER_SECOND)
     key = hash_obj(["wave-1", asset.sha256, points, POINTS_PER_SECOND])
@@ -82,14 +90,15 @@ def wave_of(asset: StudioAsset) -> Wave | None:
 
 
 def wanted(facts: dict[str, Any]) -> bool:
-    return facts.get("kind") == "video" or bool(facts.get("audio"))
+    return facts.get("kind") == "video" or _sounds(facts)
 
 
-def ready(files: StudioFiles, asset: StudioAsset) -> bool:
+def ready(files: StudioFiles, asset: StudioAsset) -> tuple[bool, bool]:
+    """Which of the two parts there are now: (strip, wave)."""
     strip, wave = strip_of(asset), wave_of(asset)
-    return not (
-        (strip and files.cached(asset.brand_id, strip.key, ".jpg") is None)
-        or (wave and files.cached(asset.brand_id, wave.key, ".wave") is None)
+    return (
+        strip is not None and files.cached(asset.brand_id, strip.key, ".jpg") is not None,
+        wave is not None and files.cached(asset.brand_id, wave.key, ".wave") is not None,
     )
 
 
@@ -117,7 +126,8 @@ async def run_overview(run: JobRun) -> Outcome:
     strip, wave = strip_of(asset), wave_of(asset)
     if strip is None and wave is None:
         raise StudioError(422, "no_overview", "Only videos and sounds have an overview.")
-    if await asyncio.to_thread(ready, run.files, asset):
+    have_strip, have_wave = await asyncio.to_thread(ready, run.files, asset)
+    if have_strip == (strip is not None) and have_wave == (wave is not None):
         return Outcome({"asset_id": asset_id, "reused": True})
     await run.verify(asset)
 
@@ -126,7 +136,7 @@ async def run_overview(run: JobRun) -> Outcome:
 
     seconds, src = float(asset.meta["media"]["seconds"]), run.files.path(asset.path)
     async with work_dir(run) as work:
-        if strip:
+        if strip and not have_strip:
             picture = work / "strip.jpg"
             argv = media.strip_args(
                 src, picture, every=strip.every, tiles=strip.tiles, columns=strip.columns,
@@ -136,16 +146,25 @@ async def run_overview(run: JobRun) -> Outcome:
             await run.tools.run(
                 argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop, seconds=seconds, on_part=share
             )
+            if not picture.is_file():  # FFmpeg found no frame, and does not call that an error
+                raise StudioError(422, "render_failed", "This video has no picture.")
             await run.unchanged()
             await asyncio.to_thread(run.files.cache, picture, brand, strip.key, ".jpg")
-        if wave:
+        if wave and not have_wave:
             run.check()
             sound, made = work / "sound.pcm", work / "wave.bin"
             argv = media.pcm_args(
                 src, sound, rate=RATE, seconds=wave.points / POINTS_PER_SECOND,
                 threads=run.tools.threads,
             )  # fmt: skip
-            await run.tools.run(argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop)
+            try:
+                await run.tools.run(argv, cwd=work, timeout_s=TIMEOUT_S, stop=run.stop)
+            except StudioError as exc:
+                # A sound that cannot be decoded has no loudness: a flat line, and no second try
+                # each time the video is opened.
+                if exc.code != "render_failed" or strip is None:
+                    raise
+                sound.write_bytes(b"")
             made.write_bytes(await asyncio.to_thread(peaks, sound, wave.points))
             await run.unchanged()
             await asyncio.to_thread(run.files.cache, made, brand, wave.key, ".wave")

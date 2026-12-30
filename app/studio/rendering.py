@@ -152,6 +152,7 @@ async def run_render(run: JobRun) -> Outcome:
                     )  # fmt: skip
                 got = await tools.probe(out, "video/mp4")
                 _expect(got["frames"] == part.frames, f"{got['frames']} of {part.frames} frames")
+                await run.unchanged()
                 piece = await asyncio.to_thread(run.files.cache, out, brand, key)
                 made += 1
             pieces.append(piece)
@@ -272,6 +273,7 @@ async def _mix(
         cwd=work, timeout_s=PIECE_TIMEOUT_S, stop=run.stop,
     )  # fmt: skip
     key = by.key(part.key)
+    await run.unchanged()
     return await asyncio.to_thread(run.files.cache, out, run.job.brand_id, key), report
 
 
@@ -344,6 +346,7 @@ async def run_part(run: JobRun) -> Outcome:
         if part.kind == "picture":
             got = await run.tools.probe(out, "video/mp4")
             _expect(got["frames"] == part.frames, f"{got['frames']} of {part.frames} frames")
+        await run.unchanged()
         await asyncio.to_thread(run.files.cache, out, run.job.brand_id, part.key)
     return Outcome({**result, "reused": False})
 
@@ -385,6 +388,7 @@ async def run_proxy(run: JobRun) -> Outcome:
         got = await run.tools.probe(out, "video/mp4")
         if facts["constantRate"]:
             _expect(got["frames"] == facts["frames"], "its frame numbers")
+        await run.unchanged()
         return await store(
             run, out, asset_id=_free_id(assets, base), role="proxy", facts=got,
             meta={"proxyOf": source.id},

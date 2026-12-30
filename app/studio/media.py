@@ -317,7 +317,7 @@ def strip_args(
     """Small pictures of the whole video in one JPEG. The last one is repeated where a video ends
     a little early, so no tile is missing."""
     chain = (
-        f"fps=1/{every}:start_time=0,scale={width}:{height}:flags=fast_bilinear,setsar=1,"
+        f"fps=1/{every}:start_time=0:round=up,scale={width}:{height}:flags=fast_bilinear,setsar=1,"
         f"tpad=stop_mode=clone:stop={tiles},trim=end_frame={tiles},format=yuvj420p,"
         f"tile={columns}x{rows}"
     )
@@ -330,9 +330,10 @@ def strip_args(
 
 
 def pcm_args(src: Path, out: Path, *, rate: int, seconds: float, threads: int) -> list[str]:
-    """The sound as plain 16-bit samples, one channel."""
+    """The sound as plain 16-bit samples, one channel, silent until it starts."""
     return [
         *_QUIET, *_input(src, threads), "-map", "0:a:0", "-vn", "-t", f"{seconds:.3f}",
+        "-af", "aresample=async=1:first_pts=0",
         "-ac", "1", "-ar", str(rate), "-c:a", "pcm_s16le", *_PROGRESS, "-f", "s16le",
         file_arg(out),
     ]  # fmt: skip

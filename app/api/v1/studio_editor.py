@@ -71,7 +71,7 @@ from app.studio import (
 from app.studio.access import BrandContext, CanEdit, CanView
 from app.studio.documents import hash_obj, lengths_of, validate_timeline
 from app.studio.errors import StudioError
-from app.studio.files import StudioFiles
+from app.studio.files import StudioFiles, require_available
 from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
@@ -395,6 +395,7 @@ async def start_render(
 async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
+    priority: int = 0, max_attempts: int = 3,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
@@ -410,6 +411,8 @@ async def queue_work(
         idempotency_key=key or hash_obj([project_id, payload]),
         created_by=ctx.user_id,
         max_open=MAX_OPEN_FILES,
+        priority=priority,
+        max_attempts=max_attempts,
     )
     if not created and (
         job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded")
@@ -493,7 +496,11 @@ async def make_overview(
     source = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]
     if overview.strip_of(source) is None and overview.wave_of(source) is None:
         raise StudioError(422, "no_overview", "Only videos and sounds have an overview.")
-    return await queue_work(db, ctx, project_id, "overview", body.model_dump(), repeat=True)
+    require_available(source)
+    return await queue_work(
+        db, ctx, project_id, "overview", body.model_dump(), repeat=True,
+        priority=overview.PRIORITY, max_attempts=overview.ATTEMPTS,
+    )  # fmt: skip
 
 
 @router.get(
@@ -508,12 +515,12 @@ async def get_overview(
     asset = (await projects.get_assets(db, ctx.brand, project_id, [asset_id]))[asset_id]
     await db.commit()
     strip, wave = overview.strip_of(asset), overview.wave_of(asset)
-    made = await anyio.to_thread.run_sync(overview.ready, files, asset)
+    drawn, heard = await anyio.to_thread.run_sync(overview.ready, files, asset)
     base = f"/api/v1/studio/brands/{ctx.brand}/projects/{project_id}/assets/{asset_id}"
     return {
-        "ready": bool(strip or wave) and made,
-        "strip": {**asdict(strip), "url": f"{base}/strip"} if strip else None,
-        "wave": {**asdict(wave), "url": f"{base}/wave"} if wave else None,
+        "ready": bool(strip or wave) and drawn == bool(strip) and heard == bool(wave),
+        "strip": {**asdict(strip), "url": f"{base}/strip", "ready": drawn} if strip else None,
+        "wave": {**asdict(wave), "url": f"{base}/wave", "ready": heard} if wave else None,
     }
 
 
