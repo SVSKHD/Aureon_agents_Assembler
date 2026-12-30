@@ -58,7 +58,10 @@ def test_the_plugin_lock_names_the_same_versions() -> None:
 
 def test_every_install_uses_the_lock() -> None:
     files = [ROOT / "Dockerfile", ROOT / "scripts/ops/test-baseline.Dockerfile"]
-    files += (ROOT / ".github/workflows").glob("*.yml")
+    # Not nightly.yml: a pull request that changes it also runs it, and its jobs have the names of
+    # the required checks, so a red nightly run would block that pull request.
+    workflows = (ROOT / ".github/workflows").glob("*.yml")
+    files += [f for f in workflows if f.name != "nightly.yml"]
     for f in files:
         for line in f.read_text().splitlines():
             if re.search(r'pip install .*(\s\.$|"?\.\[dev\])', line):
