@@ -237,6 +237,38 @@ def test_video_frames_by_number(st: Studio, tmp_path: Path) -> None:
 
 
 @needs_ffmpeg
+def test_backwards_frames_need_few_starts(
+    st: Studio, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = tmp_path / "v.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=2",
+         "-pix_fmt", "yuv420p", "-g", "60", "-crf", "4", str(f)], check=True,
+    )  # fmt: skip
+    src = Source(f, {"kind": "video", "width": 320, "height": 240, "fps": "30", "frames": 60})
+    monkeypatch.setattr(compositor, "KEPT", 10 * 320 * 240 * 4)
+    opened = list[int]()
+    was = compositor.Frames._open
+    monkeypatch.setattr(
+        compositor.Frames, "_open", lambda self, n: (opened.append(n), was(self, n))[1]
+    )
+    there = compositor.Frames(st, src, 30, (320, 240))
+    right = [there.get(n) for n in range(60)]
+    assert len(set(right)) == 60 and opened == [0]
+    for order, starts in (
+        (range(59, -1, -1), 7), (range(59, -1, -3), 7), ([50, 49, 50, 51, 52, 40, 41, 5, 4], 5),
+    ):  # fmt: skip
+        opened.clear()
+        back = compositor.Frames(st, src, 30, (320, 240))
+        for n in order:
+            assert back.get(n) == right[n]
+            assert len(back.kept) <= 10
+        assert len(opened) <= starts, opened
+        back.close()
+    there.close()
+
+
+@needs_ffmpeg
 def test_fit_crop_and_mask(st: Studio, tmp_path: Path) -> None:
     src = tmp_path / "i.png"  # red left half, blue right half
     ffmpeg("-f", "lavfi", "-i", "color=red:s=80x80", "-f", "lavfi", "-i", "color=blue:s=80x80",

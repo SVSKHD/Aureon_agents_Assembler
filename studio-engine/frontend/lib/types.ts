@@ -15,7 +15,9 @@ export type Easing = (typeof EASINGS)[number]
 export interface Keyframe { frame: number; prop: string; value: number | string; easing?: Easing; bezier?: [number, number, number, number] }
 export interface Crop { l: number; t: number; r: number; b: number }
 export interface Adjust { brightness: number; contrast: number; saturation: number; blur: number }
-export interface Track { id: string; type: TrackType; name: string; locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number }
+export interface Track { id: string; type: TrackType; name: string; locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number
+  /** -1 left, 0 middle, 1 right */
+  pan?: number }
 export interface Fx { iid: string; id: string; v: number; on: boolean; params: Record<string, number | string | boolean> }
 export const SHAPES = ['rect', 'circle', 'line', 'arrow', 'polygon', 'highlight', 'outline', 'callout', 'progress', 'gauge', 'chart', 'lowerthird', 'comparison', 'code'] as const
 export type ShapeKind = (typeof SHAPES)[number]
@@ -35,6 +37,8 @@ export interface Clip {
   extend: 'none' | 'loop' | 'hold' | 'freeze'
   assetId?: string; text?: string; style?: TextStyle; transform: Transform
   volume: number; speed: number; fadeIn: number; fadeOut: number
+  /** the footage or sound runs backwards; sourceIn is then the end it starts from, exclusive */
+  reverse?: boolean
   keyframes: Keyframe[]; effect?: 'none' | 'mono' | 'warm' | 'cool'; locked: boolean; hidden: boolean
   fit?: 'contain' | 'cover'; crop?: Crop; mask?: 'none' | 'circle' | 'rounded'; adjust?: Adjust; groupId?: string
   effects?: Fx[]; shape?: Shape; blend?: BlendMode; audioFx?: AudioFx; words?: Word[]

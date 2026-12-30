@@ -32,6 +32,9 @@ Optional additions to schema 5; a document without them keeps its hashes and its
 - track `pan`, -1 to 1.
 - effects `colorWheels`, `curves`, `keyer` and `shapeMask`.
 
+FFmpeg reads videos forwards. For backwards footage the engine reads a block (96 MB of pictures, 11 in
+1080 × 1920) and hands it out from its end, so a new start is needed only once per block.
+
 Only the editor's own engine draws and mixes them. The simple compositor refuses each by name.
 
 ### Files of a project made in the browser

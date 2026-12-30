@@ -57,7 +57,7 @@ export function playbackFrame(c: Pick<Clip, 'keyframes' | 'playback' | 'duration
   const mode = c.playback?.mode ?? 'once'
   if (mode === 'once') return local
   let a = Infinity, b = -Infinity
-  for (const k of c.keyframes) { a = Math.min(a, k.frame); b = Math.max(b, k.frame) }
+  for (const k of c.keyframes) if (k.prop !== 'speed') { a = Math.min(a, k.frame); b = Math.max(b, k.frame) }
   const span = b - a
   if (mode === 'reverse') return span > 0 ? a + b - local : local
   if (!(span > 0) || local < a) return local
@@ -97,7 +97,7 @@ export function sliceKeyframes(c: Pick<Clip, 'keyframes'>, from: number, to: num
     const keys = keysOf(c, prop).sort((a, b) => a.frame - b.frame)
     let lo = 0, hi = keys.length - 1
     while (lo < keys.length - 1 && keys[lo + 1]!.frame <= from) lo++
-    while (hi > 0 && keys[hi - 1]!.frame >= to - 1) hi--
+    while (hi > 0 && keys[hi - 1]!.frame >= (prop === 'speed' ? to : to - 1)) hi-- // a speed counts in the middle of a frame, so the last one still needs the key after it
     out.push(...keys.slice(lo, Math.max(lo, hi) + 1).map((k) => ({ ...k, frame: k.frame - from })))
   }
   return out

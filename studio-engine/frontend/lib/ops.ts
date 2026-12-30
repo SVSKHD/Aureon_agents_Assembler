@@ -9,7 +9,7 @@
 import type { Project, Clip, Scene, TrackType, Transform, TextStyle, Asset, Transition, Marker } from './types'
 import { AUDIO_TRACKS } from './types'
 import { uid } from './ids'
-import { sceneStarts, sceneAt, projectFrames, sourceSpan, clipStart } from './frames'
+import { sceneStarts, sceneAt, projectFrames, sourceSpan, sourceTime, clipStart, framesWithin, hasRamp, played, speedAt, MIN_SPEED, MAX_SPEED } from './frames'
 import { sliceKeyframes, joinKeyframes, transformAt, keyValue, PROP_DEFAULT, type TransformProp } from './keyframes'
 import { makeTrack, trackLabel } from './tracks'
 
@@ -18,7 +18,7 @@ const fail = (m: string): never => { throw new EditError(m) }
 
 export const DEFAULT_TRANSFORM: Transform = { x: 50, y: 50, scale: 1, rotation: 0, opacity: 1 }
 export const DEFAULT_STYLE: TextStyle = { font: 'Geist', size: 7, color: '#ffffff', weight: 700, align: 'center' }
-export const MIN_SPEED = 0.25, MAX_SPEED = 4
+export { MIN_SPEED, MAX_SPEED }
 
 /** Deleting a parent leaves its children where their own transform puts them. */
 export function tidyParents(p: Project): Project {
@@ -56,12 +56,28 @@ export const framesIn = (sec: number, fps: number) => Math.max(0, Math.floor((se
 export function maxSourceDuration(p: Project, c: Clip, info?: SourceInfo) {
   const sec = c.assetId ? info?.(c.assetId)?.durationSec : undefined
   if (!sec || c.extend !== 'none') return Infinity
+  // backwards, the footage before the position is what there is; the position itself may be the very end of the file
+  if (c.reverse) return c.sourceIn / c.sourceFps > sec + 0.002 ? 0 : framesWithin(c, (c.sourceIn / c.sourceFps) * p.fps)
+  if (hasRamp(c)) return framesWithin(c, (sec - c.sourceIn / c.sourceFps + 0.0005) * p.fps)
   return framesIn(sec - c.sourceIn / c.sourceFps, p.fps / c.speed)
+}
+/** Timeline frames a clip can grow at its start before its footage runs out. */
+export function roomBefore(p: Project, c: Clip, info?: SourceInfo) {
+  if (!isTimed(c) || !c.assetId || c.extend === 'freeze') return Infinity
+  if (!c.reverse) return hasRamp(c) ? framesWithin(c, (c.sourceIn / c.sourceFps) * p.fps, -1) : Math.floor(c.sourceIn / c.sourceFps * p.fps / c.speed + 1e-6)
+  const sec = info?.(c.assetId)?.durationSec
+  return sec ? framesWithin(c, Math.max(0, sec - c.sourceIn / c.sourceFps + 0.0005) * p.fps, -1) : Infinity
 }
 /** A browser and FFmpeg can measure the same sound a few frames apart. Where the file turns out that much
  * shorter, its last moment is held: nothing on the timeline moves, and the project can be saved. */
 export function holdEnds(p: Project, info: SourceInfo, most = 5): Project {
-  const fix = (c: Clip) => { const over = c.duration - maxSourceDuration(p, c, info); return over > 0 && over <= most ? { ...c, extend: 'hold' as const } : c }
+  const fix = (c: Clip) => {
+    // backwards, the clip may begin a little past the end of the file: then it begins at the end
+    const sec = c.reverse && c.extend === 'none' && c.assetId ? info(c.assetId)?.durationSec : undefined, past = sec ? c.sourceIn / c.sourceFps - sec : 0
+    const d = sec && past > 0.002 && past * p.fps <= most + 1e-6 ? { ...c, sourceIn: round6(sec * c.sourceFps) } : c
+    const over = d.duration - maxSourceDuration(p, d, info)
+    return over <= 0 ? d : over <= most ? { ...d, extend: 'hold' as const } : c
+  }
   const clips = p.clips.map(fix)
   return clips.some((c, i) => c !== p.clips[i]) ? { ...p, clips } : p
 }
@@ -70,6 +86,7 @@ export function validateClip(p: Project, c: Clip, info?: SourceInfo) {
   if (!Number.isInteger(c.duration) || c.duration < 1) fail(`“${c.name}” must last at least one frame.`)
   if (!(c.sourceIn >= 0) || !(c.sourceFps > 0)) fail(`“${c.name}” has an invalid source offset or frame rate.`)
   if (!(c.speed >= MIN_SPEED && c.speed <= MAX_SPEED)) fail(`Speed must be between ${MIN_SPEED}× and ${MAX_SPEED}×.`)
+  if (c.keyframes.some((k) => k.prop === 'speed' && !(typeof k.value === 'number' && k.value >= MIN_SPEED && k.value <= MAX_SPEED))) fail(`Every speed key must be between ${MIN_SPEED}× and ${MAX_SPEED}×.`)
   if (c.sceneId && !p.scenes.some((s) => s.id === c.sceneId)) fail(`“${c.name}” refers to a missing scene.`)
   if (c.start + c.duration > maxEnd(p, c)) fail(`“${c.name}” would run past the end of its ${c.sceneId ? 'scene' : 'project'}.`)
   if (c.duration > maxSourceDuration(p, c, info)) fail(`“${c.name}” would run past the end of its source media. Set loop or freeze to extend it.`)
@@ -87,6 +104,16 @@ export function updateClip(p: Project, id: string, patch: Partial<Clip>, info?: 
   if (patch.fadeOut !== undefined) next.trail = 0
   validateClip(p, next, info)
   return replace(p, id, next)
+}
+/** Turns footage or sound around: the same stretch of the file, from its end to its beginning. */
+export function setReverse(p: Project, id: string, on: boolean, info?: SourceInfo): Project {
+  const c = need(p, id)
+  if (!!c.reverse === on) return p
+  if (!isTimed(c) || !c.assetId) fail(`“${c.name}” has no footage or sound to play backwards.`)
+  if (c.extend === 'freeze') fail(`“${c.name}” is a still frame.`)
+  const sec = info?.(c.assetId!)?.durationSec, far = Math.max(0, round6(c.sourceIn + sourceSpan(p, c, c.duration)))
+  const next: Partial<Clip> = { sourceIn: on && sec ? Math.min(far, round6((sec + 0.0005) * c.sourceFps)) : far, reverse: on || undefined }
+  return updateClip(p, id, next, info)
 }
 export function setClipFlags(p: Project, id: string, flags: { locked?: boolean; hidden?: boolean }): Project {
   return replace(p, id, { ...need(p, id), ...flags })
@@ -111,13 +138,22 @@ export function removeClip(p: Project, id: string): Project {
 }
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6
+/** Where a part of a backwards clip begins. Before the beginning of the file a loop goes on from its end, in (0, end]; anything else stays at the beginning. */
+function settled(c: Clip, sourceIn: number, info?: SourceInfo): number {
+  const at = round6(sourceIn)
+  if (!c.reverse || at > 0) return at
+  const sec = c.extend === 'loop' && c.assetId ? info?.(c.assetId)?.durationSec : undefined
+  if (!sec) return 0
+  const end = sec * c.sourceFps
+  return round6((((sourceIn % end) + end) % end) || end)
+}
 /** Anything that changes over the life of a clip, so cutting it must keep track of position. */
 const isAnimated = (c: Clip) => c.keyframes.length > 0 || !!c.effects?.length || !!c.fadeIn || !!c.fadeOut || !!c.words?.length
 /** The piece [from, to) of a clip, in clip-local frames. Source, keyframes, fades and word timing follow. */
-function piece(p: Project, c: Clip, from: number, to: number, id = c.id): Clip {
+function piece(p: Project, c: Clip, from: number, to: number, info?: SourceInfo, id = c.id): Clip {
   const out: Clip = { ...c, id, start: c.start + from, duration: to - from,
     // fractional source positions are kept, so repeated cuts never drift
-    sourceIn: isTimed(c) && c.extend !== 'freeze' ? round6(c.sourceIn + sourceSpan(p, c, from)) : c.sourceIn,
+    sourceIn: isTimed(c) && c.extend !== 'freeze' ? settled(c, c.sourceIn + sourceSpan(p, c, from), info) : c.sourceIn,
     keyframes: sliceKeyframes(c, from, to) }
   const lead = (c.lead ?? 0) + from, trail = (c.trail ?? 0) + (c.duration - to)
   if (lead) out.lead = lead; else delete out.lead
@@ -126,11 +162,11 @@ function piece(p: Project, c: Clip, from: number, to: number, id = c.id): Clip {
   return out
 }
 /** Split at an absolute timeline frame. */
-export function splitClip(p: Project, id: string, frame: number): Project {
+export function splitClip(p: Project, id: string, frame: number, info?: SourceInfo): Project {
   const c = need(p, id); guard(p, c, 'Split')
   const local = int(frame, 'Frame') - clipStart(p, c)
   if (local <= 0 || local >= c.duration) fail('Move the playhead inside the clip to split it.')
-  return replace(p, id, piece(p, c, 0, local), piece(p, c, local, c.duration, uid('clip')))
+  return replace(p, id, piece(p, c, 0, local, info), piece(p, c, local, c.duration, info, uid('clip')))
 }
 export function trimClip(p: Project, id: string, edge: 'start' | 'end', delta: number, info?: SourceInfo): Project {
   const c = need(p, id); guard(p, c, 'Trim')
@@ -140,10 +176,10 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', delta: n
     return replace(p, id, { ...c, duration })
   }
   // the head may move left only as far as there is unused source before it
-  const back = isTimed(c) && c.assetId && c.extend !== 'freeze' ? Math.floor(c.sourceIn / c.sourceFps * p.fps / c.speed + 1e-6) : c.start
+  const back = roomBefore(p, c, info)
   const shift = Math.max(-Math.min(c.start, back), Math.min(c.duration - 1, d))
   // a still frame has one source position: trimming it must not change the picture
-  const sourceIn = isTimed(c) && c.extend !== 'freeze' ? Math.max(0, round6(c.sourceIn + sourceSpan(p, c, shift))) : c.sourceIn
+  const sourceIn = isTimed(c) && c.extend !== 'freeze' ? Math.max(0, settled(c, c.sourceIn + sourceSpan(p, c, shift), info)) : c.sourceIn
   const next: Clip = { ...c, start: c.start + shift, duration: c.duration - shift, sourceIn, keyframes: c.keyframes.map((k) => ({ ...k, frame: k.frame - shift })) }
   if (c.words) next.words = c.words.map((w) => ({ ...w, from: w.from - shift, to: w.to - shift }))
   return replace(p, id, next)
@@ -151,7 +187,14 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', delta: n
 /** How far the source of a clip can move under it, in timeline frames: [back, on]. */
 export function slipRoom(p: Project, c: Clip, info?: SourceInfo): [number, number] {
   if (!isTimed(c) || !c.assetId || c.extend === 'freeze') return [0, 0]
-  const sec = info?.(c.assetId)?.durationSec, back = Math.floor(c.sourceIn / c.sourceFps * p.fps / c.speed + 1e-6)
+  const sec = info?.(c.assetId)?.durationSec
+  if (c.reverse || hasRamp(c)) {
+    // measured in frames at the speed the clip starts with; what it plays now lies between lo and hi
+    const at = (c.sourceIn / c.sourceFps) * p.fps, used = c.extend === 'none' ? played(c, c.duration) : 1, step = speedAt(c, 0)
+    const lo = c.reverse ? at - used : at, hi = c.reverse ? at : at + used
+    return [-Math.max(0, Math.floor(lo / step + 1e-6)), sec ? Math.max(0, Math.floor(((sec + 0.0005) * p.fps - hi) / step + 1e-6)) : 0]
+  }
+  const back = Math.floor(c.sourceIn / c.sourceFps * p.fps / c.speed + 1e-6)
   if (!sec) return [-back, 0]
   // a layer that ends with its file keeps a full picture; one that loops or holds may start anywhere in it
   const left = framesIn(sec - c.sourceIn / c.sourceFps, p.fps / c.speed)
@@ -164,7 +207,7 @@ export function slipClip(p: Project, id: string, delta: number, info?: SourceInf
   if (!back && !on) fail(`“${c.name}” has no more footage before or after what it shows.`)
   const d = Math.max(back, Math.min(on, int(delta, 'Slip amount')))
   if (!d) return p
-  return replace(p, id, { ...c, sourceIn: Math.max(0, round6(c.sourceIn + sourceSpan(p, c, d))) })
+  return replace(p, id, { ...c, sourceIn: Math.max(0, round6(c.sourceIn + (d * speedAt(c, 0) * c.sourceFps) / p.fps)) })
 }
 /** The layer that begins where this one ends (or ends where it begins), on the same track and in the same scene. */
 export function neighbour(p: Project, c: Clip, edge: 'start' | 'end'): Clip | undefined {
@@ -175,43 +218,44 @@ export function rollEdit(p: Project, id: string, edge: 'start' | 'end', delta: n
   const c = need(p, id), other = neighbour(p, c, edge) ?? fail(`No other layer touches this end of “${c.name}”. Drag it without rolling, or move the layers together first.`)
   const [a, b] = edge === 'end' ? [c, other] : [other, c]
   guard(p, a, 'Roll'); guard(p, b, 'Roll')
-  const back = isTimed(b) && b.assetId && b.extend !== 'freeze' ? Math.floor(b.sourceIn / b.sourceFps * p.fps / b.speed + 1e-6) : Infinity
+  const back = roomBefore(p, b, info)
   const d = Math.max(-(a.duration - 1), -back, Math.min(b.duration - 1, Math.max(0, maxSourceDuration(p, a, info) - a.duration), int(delta, 'Roll amount')))
   if (!d) return p
   // the side that gives way first, so that neither ever covers the other
   return d > 0 ? trimClip(trimClip(p, b.id, 'start', d, info), a.id, 'end', d, info) : trimClip(trimClip(p, a.id, 'end', d, info), b.id, 'start', d, info)
 }
 /** Why two clips cannot be joined without losing something, or null when they can. */
-export function mergeBlocker(p: Project, a: Clip, b: Clip): string | null {
+export function mergeBlocker(p: Project, a: Clip, b: Clip, info?: SourceInfo): string | null {
   if (a.trackId !== b.trackId || a.sceneId !== b.sceneId || a.start + a.duration !== b.start) return 'Only adjacent clips on one track in one scene can be merged.'
   if (a.assetId !== b.assetId || a.text !== b.text) return 'The clips come from different sources.'
   const json = (v: unknown) => JSON.stringify(v ?? null)
-  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
+  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['direction', a.reverse ?? false, b.reverse ?? false], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
     ['audio processing', a.audioFx, b.audioFx], ['position or size', a.transform, b.transform], ['text style', a.style, b.style], ['effects', a.effects?.map((e) => [e.id, e.on, e.params]), b.effects?.map((e) => [e.id, e.on, e.params])],
     ['colour preset', a.effect, b.effect], ['crop, mask or fit', [a.crop, a.mask, a.fit], [b.crop, b.mask, b.fit]], ['adjustments', a.adjust, b.adjust], ['blend mode', a.blend, b.blend], ['shape', a.shape, b.shape], ['visibility', a.hidden, b.hidden]]
   const differ = settings.filter(([, x, y]) => json(x) !== json(y)).map(([n]) => n)
   if (differ.length) return `Merging would lose the separate ${differ.join(', ')} of these clips. Match them first.`
-  if (isTimed(a) && a.assetId && a.extend !== 'freeze' && Math.abs(b.sourceIn - (a.sourceIn + sourceSpan(p, a, a.duration))) > 0.5) return 'The source footage does not continue from one clip to the next.'
+  if (isTimed(a) && a.assetId && a.extend !== 'freeze' && Math.abs(b.sourceIn - settled(a, a.sourceIn + sourceSpan(p, a, a.duration), info)) > 0.5) return 'The source footage does not continue from one clip to the next.'
   if (a.extend === 'freeze' && a.sourceIn !== b.sourceIn) return 'The clips hold different frames.'
   const continues = (b.lead ?? 0) === (a.lead ?? 0) + a.duration && (a.trail ?? 0) === (b.trail ?? 0) + b.duration && a.fadeIn === b.fadeIn && a.fadeOut === b.fadeOut
   if (!continues && (a.fadeOut || b.fadeIn)) return 'A fade at the join would be lost.'
   if (!continues && a.effects?.length) return 'Each clip runs its own effect animation, which merging would change.'
   return null
 }
-export const canMerge = (p: Project, a: Clip, b: Clip) => !mergeBlocker(p, a, b)
-export function mergeClips(p: Project, ids: string[]): Project {
+export const canMerge = (p: Project, a: Clip, b: Clip, info?: SourceInfo) => !mergeBlocker(p, a, b, info)
+export function mergeClips(p: Project, ids: string[], info?: SourceInfo): Project {
   const list = ids.map((i) => need(p, i)).sort((a, b) => a.start - b.start)
   if (list.length < 2) fail('Select two or more adjacent clips to merge.')
   list.forEach((c) => guard(p, c, 'Merge'))
   let acc = list[0]!
   for (const c of list.slice(1)) {
-    const why = mergeBlocker(p, acc, c)
+    const why = mergeBlocker(p, acc, c, info)
     if (why) fail(why)
-    const side = (x: Clip) => ({ keyframes: x.keyframes, duration: x.duration, base: (prop: string) => x.transform[prop as TransformProp] ?? (prop === 'volume' ? x.volume : PROP_DEFAULT[prop as TransformProp]) })
+    const side = (x: Clip) => ({ keyframes: x.keyframes, duration: x.duration, base: (prop: string) => x.transform[prop as TransformProp] ?? (prop === 'volume' ? x.volume : prop === 'speed' ? x.speed : PROP_DEFAULT[prop as TransformProp]) })
     const keys = joinKeyframes(side(acc), side(c)) ?? fail('The two animations cannot be joined into one without changing them.')
     const continues = (c.lead ?? 0) === (acc.lead ?? 0) + acc.duration && acc.fadeIn === c.fadeIn && acc.fadeOut === c.fadeOut
     const words = acc.words || c.words ? [...(acc.words ?? []), ...(c.words ?? []).map((w) => ({ ...w, from: w.from + acc.duration, to: w.to + acc.duration }))] : undefined
     const merged: Clip = { ...acc, duration: acc.duration + c.duration, keyframes: keys!, ...(words ? { words: words.filter((w, i) => words.findIndex((v) => v.t === w.t && v.from === w.from) === i) } : {}) }
+    if (hasRamp(merged) && Math.abs(sourceSpan(p, merged, merged.duration) - sourceSpan(p, acc, acc.duration) - sourceSpan(p, c, c.duration)) > 0.5) fail('The two speed ramps cannot be joined without moving the footage.')
     if (!continues) merged.fadeOut = c.fadeOut
     if (c.trail) merged.trail = c.trail; else delete merged.trail
     acc = merged
@@ -248,6 +292,11 @@ export function replaceSource(p: Project, id: string, assetId: string, info?: So
   const c = need(p, id); guard(p, c, 'Replace')
   guardAsset(p, assetId, info)
   const next: Clip = { ...c, assetId, sourceIn: 0, sourceFps }
+  if (c.reverse && c.extend !== 'freeze') {
+    // backwards, it begins where the footage it plays ends, or at the end of a shorter file
+    const sec = info?.(assetId)?.durationSec, span = -sourceSpan(p, next, c.duration)
+    next.sourceIn = round6(sec ? Math.min(span, sec * sourceFps) : span)
+  }
   const max = maxSourceDuration(p, next, info)
   // shorter footage holds its last frame instead of silently changing the timeline
   if (c.duration > max) next.extend = 'hold'
@@ -261,25 +310,25 @@ export function newScene(fps: number, name = 'New scene'): Scene {
 function guardGlobals(p: Project, from: number, what: string) {
   for (const c of p.clips) if (!c.sceneId && isLocked(p, c) && c.start + c.duration > from) guard(p, c, what)
 }
-export function insertScene(p: Project, index: number, scene: Scene = newScene(p.fps)): Project {
+export function insertScene(p: Project, index: number, scene: Scene = newScene(p.fps), info?: SourceInfo): Project {
   const i = Math.max(0, Math.min(index, p.scenes.length))
   const at = p.scenes.slice(0, i).reduce((n, s) => n + s.duration, 0)
   if (at >= projectFrames(p)) { const scenes = [...p.scenes, scene]; return { ...p, scenes } }
   // content after the insertion point ripples, including global audio
-  return rippleGap(p, at, scene.duration, false, (q) => { const scenes = [...q.scenes]; scenes.splice(i, 0, scene); return { ...q, scenes } })
+  return rippleGap(p, at, scene.duration, false, (q) => { const scenes = [...q.scenes]; scenes.splice(i, 0, scene); return { ...q, scenes } }, info)
 }
-export function deleteScene(p: Project, sceneId: string): Project {
+export function deleteScene(p: Project, sceneId: string, info?: SourceInfo): Project {
   if (p.scenes.length <= 1) fail('A project needs at least one scene.')
   const s = sceneOf(p, sceneId), a = sceneStarts(p)[sceneId]!
-  return removeFrameRange(p, a, a + s.duration)
+  return removeFrameRange(p, a, a + s.duration, info)
 }
-export function duplicateScene(p: Project, sceneId: string): Project {
+export function duplicateScene(p: Project, sceneId: string, info?: SourceInfo): Project {
   const i = p.scenes.findIndex((s) => s.id === sceneId)
   if (i < 0) fail('That scene no longer exists.')
   const copy = { ...p.scenes[i]!, id: uid('scene'), name: `${p.scenes[i]!.name} copy` }
   const originals = p.clips.filter((c) => c.sceneId === sceneId), ids = new Map(originals.map((c) => [c.id, uid('clip')]))
   const clips = originals.map((c) => ({ ...c, id: ids.get(c.id)!, sceneId: copy.id, ...(c.parentId ? { parentId: ids.get(c.parentId) ?? c.parentId } : {}) }))
-  const q = insertScene(p, i + 1, copy)
+  const q = insertScene(p, i + 1, copy, info)
   return { ...q, clips: [...q.clips, ...clips] }
 }
 export function moveScene(p: Project, sceneId: string, to: number): Project {
@@ -294,7 +343,7 @@ export function moveScene(p: Project, sceneId: string, to: number): Project {
   return { ...p, scenes }
 }
 /** Ripple-delete the absolute frame range [from, to). Remaining footage keeps its own source frames. */
-export function removeFrameRange(p: Project, from: number, to: number): Project {
+export function removeFrameRange(p: Project, from: number, to: number, info?: SourceInfo): Project {
   const total = projectFrames(p)
   const a = Math.max(0, Math.min(int(from, 'From'), int(to, 'To'))), b = Math.min(total, Math.max(Math.round(from), Math.round(to)))
   if (b <= a) fail('Choose a range of at least one frame.')
@@ -326,14 +375,14 @@ export function removeFrameRange(p: Project, from: number, to: number): Project 
     // plain static layers stay one clip; timed or animated ones split so each side keeps its own timing
     if ((!isTimed(c) || c.extend === 'freeze') && !isAnimated(c)) return [{ ...c, start: rel(Math.min(s, a)), duration: head + tail }]
     const out: Clip[] = []
-    if (head) out.push({ ...piece(p, c, 0, head), start: rel(s) })
-    if (tail) out.push({ ...piece(p, c, c.duration - tail, c.duration, head ? uid('clip') : c.id), start: rel(a) })
+    if (head) out.push({ ...piece(p, c, 0, head, info), start: rel(s) })
+    if (tail) out.push({ ...piece(p, c, c.duration - tail, c.duration, info, head ? uid('clip') : c.id), start: rel(a) })
     return out
   }).map((c) => (c.sceneId ? c : { ...c, duration: Math.min(c.duration, newTotal - c.start) })).filter((c) => c.duration > 0)
   return { ...next, clips }
 }
 /** Open a gap of n frames at an absolute frame inside `grow`, splitting timed media so source is preserved. */
-function rippleGap(p: Project, at: number, n: number, hostGrows: boolean, grow: (q: Project) => Project): Project {
+function rippleGap(p: Project, at: number, n: number, hostGrows: boolean, grow: (q: Project) => Project, info?: SourceInfo): Project {
   const starts = sceneStarts(p), host = sceneAt(p, at)!
   const clips = p.clips.flatMap((c): Clip[] => {
     const s = clipStart(p, c), e = s + c.duration
@@ -344,12 +393,12 @@ function rippleGap(p: Project, at: number, n: number, hostGrows: boolean, grow: 
     const base = inScene ? starts[c.sceneId!]! : 0
     if (s >= at) return [{ ...c, start: s + n - base }]
     const cut = at - s
-    const after = { ...piece(p, c, cut, c.duration, uid('clip')), start: at + n - base }
-    if (isTimed(c) && c.extend !== 'freeze') return [piece(p, c, 0, cut), after]
+    const after = { ...piece(p, c, cut, c.duration, info, uid('clip')), start: at + n - base }
+    if (isTimed(c) && c.extend !== 'freeze') return [piece(p, c, 0, cut, info), after]
     if (!isAnimated(c)) return [{ ...c, duration: c.duration + n }]
     // the layer holds its pose through the inserted frames, then carries on where it was
     const held: Clip = { ...c, id: uid('clip'), name: `${c.name} (held)`, start: s + cut - base, duration: n, transform: transformAt(c, cut), keyframes: [], fadeIn: 0, fadeOut: 0, words: undefined, lead: undefined, trail: undefined }
-    return [piece(p, c, 0, cut), held, after]
+    return [piece(p, c, 0, cut, info), held, after]
   })
   return grow({ ...p, clips })
 }
@@ -366,19 +415,19 @@ export function insertFrames(p: Project, at: number, n: number, spec: InsertSpec
   if (spec.mode === 'scene') {
     let acc = 0, index = 0
     for (const s of p.scenes) { if (acc >= t) break; acc += s.duration; index++ }
-    return insertScene(p, index, { ...newScene(p.fps, spec.name ?? 'Inserted scene'), duration: d })
+    return insertScene(p, index, { ...newScene(p.fps, spec.name ?? 'Inserted scene'), duration: d }, info)
   }
   const hit = sceneAt(p, Math.min(t, total - 1))!
   const local = t >= total ? hit.scene.duration : t - hit.start
   const frozen = spec.mode === 'freeze' ? p.clips.find((c) => { const s = clipStart(p, c); return c.track === 'video' && c.assetId && s < t && s + c.duration >= t }) : undefined
   if (spec.mode === 'freeze' && !frozen) fail('Freeze frame needs video footage just before the playhead.')
   const grow = (q: Project): Project => ({ ...q, scenes: q.scenes.map((s) => (s.id === hit.scene.id ? { ...s, duration: s.duration + d } : s)) })
-  let q = t >= total ? grow(p) : rippleGap(p, t, d, true, grow)
+  let q = t >= total ? grow(p) : rippleGap(p, t, d, true, grow, info)
   if (spec.mode === 'gap') return q
   const common = { sceneId: hit.scene.id, start: local, duration: d, fit: 'contain' as const }
   if (spec.mode === 'freeze') {
     const f = frozen!, cut = t - clipStart(p, f)
-    q = addClip(q, makeClip({ ...common, track: 'video', trackId: f.trackId, name: 'Freeze frame', assetId: f.assetId, sourceFps: f.sourceFps, sourceIn: Math.max(0, Math.round(f.sourceIn + sourceSpan(p, f, cut) - 1)), extend: 'freeze', transform: { ...f.transform }, fit: f.fit }))
+    q = addClip(q, makeClip({ ...common, track: 'video', trackId: f.trackId, name: 'Freeze frame', assetId: f.assetId, sourceFps: f.sourceFps, sourceIn: f.reverse || hasRamp(f) ? Math.max(0, Math.floor(sourceTime(p, f, cut - 1, info?.(f.assetId!)?.durationSec) * f.sourceFps + 1e-3)) : Math.max(0, Math.round(f.sourceIn + sourceSpan(p, f, cut) - 1)), extend: 'freeze', transform: { ...f.transform }, fit: f.fit }))
   } else if (spec.mode === 'footage') {
     q = addClip(q, makeClip({ ...common, track: 'video', name: 'Inserted footage', assetId: spec.assetId, sourceIn: spec.sourceIn ?? 0, sourceFps: spec.sourceFps ?? p.fps }), info)
   } else q = addClip(q, makeClip({ ...common, track: 'image', name: 'Inserted image', assetId: spec.assetId }))
@@ -389,7 +438,7 @@ export function setSceneDuration(p: Project, sceneId: string, frames: number, in
   if (d < 1) fail('A scene must last at least one frame.')
   if (d === old.duration) return p
   const s0 = sceneStarts(p)[sceneId]!
-  if (d < old.duration) return removeFrameRange(p, s0 + d, s0 + old.duration)
+  if (d < old.duration) return removeFrameRange(p, s0 + d, s0 + old.duration, info)
   const extra = d - old.duration, total = projectFrames(p)
   guardGlobals(p, s0 + old.duration, 'Changing the scene length')
   const stretch = (c: Clip) => Math.min(c.duration + extra, maxSourceDuration(p, c, info))
@@ -431,11 +480,11 @@ export function setTransition(p: Project, sceneId: string, t: Transition): Proje
   return { ...p, scenes: p.scenes.map((s) => (s.id === sceneId ? { ...s, transition: t.type === 'cut' ? { type: 'cut', frames: 0 } : t } : s)) }
 }
 /** Ripple delete several clips' spans, latest first, so earlier positions stay valid. */
-export function rippleDelete(p: Project, ids: string[]): Project {
+export function rippleDelete(p: Project, ids: string[], info?: SourceInfo): Project {
   const spans = ids.map((i) => { const c = need(p, i); guard(p, c, 'Ripple delete'); const a = clipStart(p, c); return [a, a + c.duration] as const }).sort((x, y) => x[0] - y[0])
   const merged: [number, number][] = []
   for (const [a, b] of spans) { const last = merged[merged.length - 1]; if (last && a <= last[1]) last[1] = Math.max(last[1], b); else merged.push([a, b]) }
-  return merged.reverse().reduce((q, [a, b]) => removeFrameRange(q, a, b), p)
+  return merged.reverse().reduce((q, [a, b]) => removeFrameRange(q, a, b, info), p)
 }
 export function groupClips(p: Project, ids: string[]): Project {
   if (ids.length < 2) fail('Select two or more clips to group.')
@@ -480,7 +529,11 @@ export function pasteAttributes(p: Project, from: Clip, ids: string[], what: Att
     if (what.includes('effects')) v.effects = (from.effects ?? []).map((e) => ({ ...e, iid: uid('fx'), params: { ...e.params } }))
     if (what.includes('style') && from.style && c.text !== undefined) v.style = { ...from.style }
     if (what.includes('volume')) v.volume = from.volume
-    if (what.includes('speed')) v.speed = from.speed
+    if (what.includes('speed')) {
+      v.speed = from.speed
+      const own = v.keyframes ?? c.keyframes, ramp = from.keyframes.filter((k) => k.prop === 'speed')
+      if (ramp.length || own.some((k) => k.prop === 'speed')) v.keyframes = [...own.filter((k) => k.prop !== 'speed'), ...ramp.map((k) => ({ ...k }))]
+    }
     if (what.includes('fades')) { v.fadeIn = Math.min(from.fadeIn, c.duration); v.fadeOut = Math.min(from.fadeOut, c.duration) }
     if (what.includes('color')) { v.effect = from.effect ?? 'none'; if (from.adjust) v.adjust = { ...from.adjust } }
     // effect keyframes follow their effects to the new instance ids
@@ -498,6 +551,7 @@ export function propAt(c: Clip, prop: string, local: number): number | string {
   const keys = c.keyframes.filter((k) => k.prop === prop), v = keyValue(keys, local)
   if (v !== undefined) return v
   if (prop === 'volume') return c.volume
+  if (prop === 'speed') return c.speed
   const fx = /^fx:([^:]+):(.+)$/.exec(prop)
   if (fx) return (c.effects?.find((e) => e.iid === fx[1])?.params[fx[2]!] as number | string) ?? 0
   return c.transform[prop as TransformProp] ?? PROP_DEFAULT[prop as TransformProp] ?? 0
@@ -508,7 +562,7 @@ export function removeTrack(p: Project, trackId: string): Project {
   if (p.clips.some((c) => c.trackId === trackId)) fail('Move or delete this track’s clips before removing it.')
   return { ...p, tracks: p.tracks.filter((x) => x.id !== trackId) }
 }
-export function setTrack(p: Project, trackId: string, patch: Partial<{ locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number; name: string }>): Project {
+export function setTrack(p: Project, trackId: string, patch: Partial<{ locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number; name: string; pan: number }>): Project {
   return { ...p, tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) }
 }
 export function toggleTrack(p: Project, trackId: string, key: 'locked' | 'hidden' | 'muted' | 'solo'): Project {

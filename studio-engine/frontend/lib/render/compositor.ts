@@ -11,7 +11,7 @@ import { lookAt, fadeAt } from '../fx/evaluate'
 import { transitionAt, type LayerStyle } from '../fx/transitions'
 import { noise, type Look, type Overlay, type ClipShape } from '../fx/registry'
 import { shapeSvg } from '../shapes'
-import { applyPass, mixFrames } from './gl'
+import { applyPass, applyPasses, mixFrames, type Box } from './gl'
 import { drawParticles } from './particles'
 
 export const VISUAL = ['video', 'image', 'animation', 'model3d', 'shape', 'overlay', 'adjustment', 'mask', 'text', 'subtitle', 'logo']
@@ -305,7 +305,9 @@ function drawLayer(into: CanvasRenderingContext2D, p: Project, frame: number, it
     g.save(); g.globalAlpha = o.opacity ?? 1; g.globalCompositeOperation = blendOf(o.blend); g.drawImage(q.canvas, 0, 0); g.restore()
   }
   if (filter !== 'none') { const q = buffer('filtered', W, H); q.filter = filter; q.drawImage(g.canvas, 0, 0); q.filter = 'none'; g.globalCompositeOperation = 'copy'; g.drawImage(q.canvas, 0, 0); g.globalCompositeOperation = 'source-over' }
-  for (const pass of look.passes) applyPass(g, pass, W / 400, p.luts)
+  let box: Box | undefined
+  if (look.passes.some((x) => x.type === 'mask')) { g.save(); place(g); box = { inverse: g.getTransform().inverse(), w: size.w, h: size.h }; g.restore() }
+  applyPasses(g, look.passes, W / 400, p.luts, box)
   into.save(); into.globalAlpha = alpha; into.globalCompositeOperation = blendOf(c.blend); into.drawImage(g.canvas, 0, 0); into.restore()
 }
 
@@ -331,7 +333,16 @@ function drawScene(into: CanvasRenderingContext2D, p: Project, frame: number, re
       const look = lookAt(c, item.local, p.fps), q = buffer('adjust', W, H)
       q.filter = filterOf(c, look, W); q.drawImage(layers.canvas, 0, 0); q.filter = 'none'
       for (const v of look.overlays) { q.save(); q.translate(W / 2, H / 2); q.globalAlpha = (v.opacity ?? 1) * fadeAt(c, item.local); q.globalCompositeOperation = blendOf(v.blend); paintOverlay(q, v, W, H, W); q.restore() }
-      for (const pass of look.passes) applyPass(q, pass, W / 400, p.luts)
+      applyPasses(q, look.passes.filter((x) => x.type !== 'mask'), W / 400, p.luts)
+      const masks = look.passes.filter((x) => x.type === 'mask')
+      if (masks.length) {
+        // inside the mask the graded picture, outside it the one below, and between them a share of both
+        const m = buffer('adjustmask', W, H); m.fillStyle = '#fff'; m.fillRect(0, 0, W, H)
+        applyPasses(m, masks, W / 400, p.luts, { inverse: new DOMMatrix([1, 0, 0, 1, W / 2, H / 2]).inverse(), w: W, h: H })
+        q.globalCompositeOperation = 'destination-in'; q.drawImage(m.canvas, 0, 0)
+        const under = buffer('underneath', W, H); under.drawImage(layers.canvas, 0, 0); under.globalCompositeOperation = 'destination-out'; under.drawImage(m.canvas, 0, 0)
+        q.globalCompositeOperation = 'lighter'; q.drawImage(under.canvas, 0, 0); q.globalCompositeOperation = 'source-over'
+      }
       layers.save(); layers.setTransform(1, 0, 0, 1, 0, 0)
       if (look.clip) { layers.translate(W / 2, H / 2); clipPathFor(layers, look.clip, W, H); layers.translate(-W / 2, -H / 2) }
       layers.clearRect(0, 0, W, H); layers.drawImage(q.canvas, 0, 0); layers.restore()

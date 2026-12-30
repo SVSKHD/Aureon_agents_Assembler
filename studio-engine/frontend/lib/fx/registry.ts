@@ -4,6 +4,7 @@
  * No effect carries code of its own into a project file.
  */
 import type { ClipKind } from '../ops'
+import { curveTable, FLAT_CURVE, type CurveTable } from './curves'
 
 export type ParamValue = number | string | boolean
 export interface Param { key: string; label: string; type: 'number' | 'color' | 'select' | 'text' | 'bool'; def: ParamValue; min?: number; max?: number; step?: number; options?: string[]; keyframe?: boolean }
@@ -21,6 +22,10 @@ export type ClipShape =
   | { kind: 'polygon'; points: [number, number][] }
   | { kind: 'inset'; t: number; r: number; b: number; l: number; round?: number }
 export type Mask = { kind: 'ellipse'; size: number; feather: number } | { kind: 'band'; size: number; feather: number }
+/** One outline of a mask. Lengths are shares of the layer: across for x, w, round, feather and grow, down for y and h. */
+export interface MaskShape { kind: 'rectangle' | 'ellipse' | 'polygon'; mode: 'add' | 'subtract' | 'intersect'; x: number; y: number; w: number; h: number; rotate: number; round: number; feather: number; grow: number; invert: boolean; points: [number, number][] }
+export const MASKS = 8, MASK_POINTS = 16
+type Rgb = [number, number, number]
 /** Pixel work done by the GPU after the CSS filters. */
 export type Pass =
   | { type: 'sharpen'; amount: number }
@@ -39,6 +44,10 @@ export type Pass =
   | { type: 'grade'; lift: number; gamma: number; gain: number }
   | { type: 'grain'; amount: number; seed: number }
   | { type: 'lut'; id: string; mix: number }
+  | { type: 'wheels'; lift: Rgb; gamma: Rgb; gain: Rgb; saturation: number }
+  | { type: 'curves'; table: CurveTable; mix: number }
+  | { type: 'chroma'; key: Rgb; tolerance: number; softness: number; spill: number; edge: number }
+  | { type: 'mask'; shapes: MaskShape[] }
 export interface Unit { opacity?: number; x?: number; y?: number; scale?: number; blur?: number; rotate?: number; color?: string; caret?: boolean }
 export interface TextLook { gradient?: { a: string; b: string; angle: number }; stroke?: { color: string; width: number }; glow?: { color: string; radius: number }; tracking?: number }
 export interface Look {
@@ -88,6 +97,11 @@ const S = (p: Record<string, ParamValue>, k: string) => String(p[k])
 const prog = (p: Record<string, ParamValue>, c: Ctx) => clamp(c.t / Math.max(1, N(p, 'seconds') * c.fps))
 const DIRS = ['up', 'down', 'left', 'right']
 const offset = (dir: string, d: number) => (dir === 'up' ? { y: d } : dir === 'down' ? { y: -d } : dir === 'left' ? { x: d } : { x: -d })
+/** The point of a colour wheel (red to the right, green and blue a third of a turn further) as an offset that keeps the brightness of grey. */
+const wheel = (x: number, y: number): Rgb => [x, -x / 2 + y * 0.866, -x / 2 - y * 0.866]
+/** Corners of a mask, in per cent of its own box: "x,y x,y". */
+export const readPoints = (text: string): [number, number][] => text.trim().split(/\s+/).slice(0, MASK_POINTS).flatMap((s) => { const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(s); return m ? [[Number(m[1]), Number(m[2])] as [number, number]] : [] })
+export const writePoints = (points: [number, number][]) => points.map((p) => p.map((v) => Math.round(v * 10) / 10).join(',')).join(' ')
 /** per-unit entrance, staggered so the last unit finishes at `seconds` */
 const stagger = (p: Record<string, ParamValue>, c: Ctx, i: number, n: number) => { const total = Math.max(1, N(p, 'seconds') * c.fps), each = total * 0.4, step = n > 1 ? (total - each) / (n - 1) : 0; return clamp((c.t - i * step) / each) }
 
@@ -214,6 +228,26 @@ export const EFFECTS: EffectDef[] = [
   vis('filmDamage', 'Film damage', [num('amount', 'Amount', 0.5, 0, 1, 0.05)], (p, c, o) => { o.passes.push({ type: 'damage', amount: N(p, 'amount'), seed: Math.floor(noise(c.seed, Math.floor(c.t / 2)) * 1000) }) }, { animated: true }),
   vis('colorGrade', 'Colour grade', [num('lift', 'Shadows', 0, -0.3, 0.3, 0.01), num('gamma', 'Midtones', 1, 0.4, 2.5, 0.01), num('gain', 'Highlights', 1, 0.3, 2, 0.01)], (p, _, o) => { o.passes.push({ type: 'grade', lift: N(p, 'lift'), gamma: N(p, 'gamma'), gain: N(p, 'gain') }) }),
   vis('lut', 'LUT', [{ key: 'lut', label: 'LUT id (import a .cube file)', type: 'text', def: '' }, num('mix', 'Mix', 1, 0, 1, 0.05)], (p, _, o) => { if (S(p, 'lut')) o.passes.push({ type: 'lut', id: S(p, 'lut'), mix: N(p, 'mix') }) }),
+
+  vis('colorWheels', 'Colour wheels', [...(['lift', 'gamma', 'gain'] as const).flatMap((k) => { const name = { lift: 'Shadows', gamma: 'Midtones', gain: 'Highlights' }[k]; return [num(`${k}X`, `${name}: towards red`, 0, -1, 1, 0.01), num(`${k}Y`, `${name}: towards green`, 0, -1, 1, 0.01), num(`${k}M`, `${name}: brightness`, 0, -1, 1, 0.01)] }), num('saturation', 'Saturation', 1, 0, 3, 0.01)], (p, _, o) => {
+    if (['liftX', 'liftY', 'liftM', 'gammaX', 'gammaY', 'gammaM', 'gainX', 'gainY', 'gainM'].every((k) => !N(p, k)) && N(p, 'saturation') === 1) return
+    const at = (k: string, f: (off: number, all: number) => number) => wheel(N(p, `${k}X`), N(p, `${k}Y`)).map((v) => f(v, N(p, `${k}M`))) as Rgb
+    o.passes.push({ type: 'wheels', lift: at('lift', (v, m) => 0.25 * v + 0.4 * m), gamma: at('gamma', (v, m) => 2 ** (0.7 * v + 1.3 * m)), gain: at('gain', (v, m) => Math.max(0, 1 + 0.5 * v + m)), saturation: N(p, 'saturation') })
+  }),
+  vis('curves', 'Curves', [...([['master', 'All channels'], ['luma', 'Brightness only'], ['red', 'Red'], ['green', 'Green'], ['blue', 'Blue']] as const).map(([key, label]): Param => ({ key, label, type: 'text', def: FLAT_CURVE })), num('mix', 'Strength', 1, 0, 1, 0.01)], (p, _, o) => {
+    const table = curveTable(S(p, 'master'), S(p, 'red'), S(p, 'green'), S(p, 'blue'), S(p, 'luma'))
+    if (table && N(p, 'mix')) o.passes.push({ type: 'curves', table, mix: N(p, 'mix') })
+  }),
+  def('keyer', { name: 'Chroma key (any colour)', category: 'composite', kinds: ['media'], params: [col('color', 'Colour to remove', '#10c040'), num('tolerance', 'Tolerance', 0.3, 0, 1, 0.01), num('softness', 'Softness', 0.12, 0, 1, 0.01), num('spill', 'Remove colour spill', 0.7, 0, 1, 0.01), num('edge', 'Edge: shrink (-) or grow (+)', 0, -4, 4, 0.1)] }, (p, _, o) => {
+    const n = parseInt(S(p, 'color').slice(1), 16)
+    o.passes.push({ type: 'chroma', key: [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255], tolerance: N(p, 'tolerance'), softness: N(p, 'softness'), spill: N(p, 'spill'), edge: N(p, 'edge') })
+  }),
+  def('shapeMask', { name: 'Mask with a shape', category: 'composite', note: 'Several masks on one layer work together, in their order.', params: [sel('shape', 'Shape', ['rectangle', 'ellipse', 'polygon']), sel('mode', 'With the masks before it', ['add', 'subtract', 'intersect']), num('x', 'Centre X (%)', 50, -100, 200, 0.1), num('y', 'Centre Y (%)', 50, -100, 200, 0.1), num('w', 'Width (%)', 70, 0, 400, 0.1), num('h', 'Height (%)', 50, 0, 400, 0.1), num('rotate', 'Rotation', 0, -720, 720, 0.5), num('round', 'Round corners (%)', 0, 0, 50, 0.5), num('feather', 'Feather (%)', 4, 0, 100, 0.5), num('grow', 'Shrink (-) or grow (+) (%)', 0, -50, 50, 0.5), { key: 'invert', label: 'Invert: keep what is outside', type: 'bool', def: false }, { key: 'points', label: 'Corners (x,y in % of the box)', type: 'text', def: '50,0 100,38 81,100 19,100 0,38' }] }, (p, _, o) => {
+    let m = o.passes.find((x) => x.type === 'mask')
+    if (!m) o.passes.push(m = { type: 'mask', shapes: [] })
+    if (m.shapes.length >= MASKS) return
+    m.shapes.push({ kind: S(p, 'shape') as MaskShape['kind'], mode: S(p, 'mode') as MaskShape['mode'], x: N(p, 'x') / 100, y: N(p, 'y') / 100, w: N(p, 'w') / 100, h: N(p, 'h') / 100, rotate: (N(p, 'rotate') * Math.PI) / 180, round: N(p, 'round') / 100, feather: N(p, 'feather') / 100, grow: N(p, 'grow') / 100, invert: !!p.invert, points: readPoints(S(p, 'points')) })
+  }),
 
   text('tracking', 'Tracking', [num('from', 'From (%)', 40, -10, 100), num('to', 'To (%)', 0, -10, 100), dur(1)], (p, c, o) => { o.textStyle.tracking = (N(p, 'from') + (N(p, 'to') - N(p, 'from')) * outC(prog(p, c))) / 100; o.opacity *= clamp(prog(p, c) * 2) }),
   text('wave', 'Character wave', [num('height', 'Height', 0.18, 0, 1, 0.01), num('speed', 'Cycles per second', 1.5, 0.1, 6, 0.1, false)], (p, c, o) => { o.unit = 'letter'; o.units = (i) => ({ y: Math.sin((c.t / c.fps) * N(p, 'speed') * Math.PI * 2 - i * 0.55) * N(p, 'height') }) }),

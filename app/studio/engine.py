@@ -38,7 +38,7 @@ log = get_logger("studio.engine")
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
 # The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
 # the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
-EDITOR = "7f860d00445305d5"
+EDITOR = "6acf6fa12d1656d5"
 DECODERS = 6  # videos kept open at a time
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
 NOTE = "engine.json"
