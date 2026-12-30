@@ -10,6 +10,7 @@ the editor nor a browser.
 | `golden.json` | 500 random patches with the editor's result or refusal, document and manifest checks, unfolded compositions |
 | `frames.bin` | 5 frames of `demo-svskhd`, 108 x 192 RGBA, zlib |
 | `claude-project.json`, `sample-project.json` | the editor's sample package and what its importer makes of it |
+| `footage.json` | 60 clips with speed keys and backwards footage: places in the file, cuts and trims, made by `make/footage.ts` from the editor of the `spasta_studio` repository |
 | `services.json` | the names in the editor's `services.ts` |
 
 `docs/studio-phase2-mcp-tools.json` and two files in `app/studio/` (`effects-registry.json`,

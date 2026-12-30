@@ -18,7 +18,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
-from app.studio import compose
+from app.studio import compose, footage
 from app.studio.documents import SCHEMA_5_FILE, Manifest, layers, parse_json, validate_timeline
 from app.studio.errors import StudioError
 
@@ -255,8 +255,9 @@ def validate_source_facts(
         seconds = facts.get("seconds")
         if not isinstance(seconds, (int, float)) or seconds <= 0:
             raise _refuse(f"Clip {clip['id']} has an unknown source duration.")
-        end = clip["sourceIn"] / clip["sourceFps"]
-        end += clip["duration"] / timeline["fps"] * clip["speed"]
+        begin = clip["sourceIn"] / clip["sourceFps"]
+        far = begin + footage.span(clip, clip["duration"], timeline["fps"]) / clip["sourceFps"]
+        end = max(begin, far)
         # Probe durations are rounded; allow at most one source frame of discrepancy.
-        if end > seconds + 1 / clip["sourceFps"]:
+        if end > seconds + 1 / clip["sourceFps"] or far < -1 / clip["sourceFps"]:
             raise _refuse(f"Clip {clip['id']} extends past the end of its source media.")

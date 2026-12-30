@@ -3,7 +3,7 @@
 import { expand } from './compose'
 import { get as idbGet } from 'idb-keyval'
 import type { Asset, Project, Clip } from './types'
-import { clipStart } from './frames'
+import { clipStart, hasRamp, played } from './frames'
 import { clipGain, propAt } from './ops'
 import { fadeAt } from './fx/evaluate'
 
@@ -91,7 +91,7 @@ export function peaksOf(b: AudioBuffer): number[] {
   return out
 }
 
-interface Bus { input: AudioNode; bands: BiquadFilterNode[]; analyser: AnalyserNode }
+interface Bus { /** the sum of all tracks, as it is exported: the equaliser of the preview comes after it */ input: AudioNode; bands: BiquadFilterNode[]; analyser: AnalyserNode }
 let bus: Bus | null = null
 /** Master preview bus: three-band EQ, then a level analyser. */
 export function masterBus(): Bus {
@@ -99,8 +99,9 @@ export function masterBus(): Bus {
   const ac = audioContext()
   const bands = ([['lowshelf', 160], ['peaking', 1200], ['highshelf', 5000]] as const).map(([type, f]) => { const n = ac.createBiquadFilter(); n.type = type; n.frequency.value = f; return n })
   const analyser = ac.createAnalyser(); analyser.fftSize = 512
-  bands[0]!.connect(bands[1]!).connect(bands[2]!).connect(analyser).connect(ac.destination)
-  return (bus = { input: bands[0]!, bands, analyser })
+  const input = ac.createGain()
+  input.connect(bands[0]!).connect(bands[1]!).connect(bands[2]!).connect(analyser).connect(ac.destination)
+  return (bus = { input, bands, analyser })
 }
 export const setEq = (band: number, db: number) => { masterBus().bands[band]!.gain.value = db }
 /** Peak of the signal currently being played, 0..1. */
@@ -110,31 +111,85 @@ export function outputLevel() {
   return d.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
 }
 export const audibleClips = (p: Project) => expand(p).clips.filter((c) => c.assetId && ['voiceover', 'music', 'sfx', 'video'].includes(c.track) && clipGain(p, c) > 0 && c.extend !== 'freeze')
-/** Place one clip on a live or offline context. `from` is the timeline second that context time t0 plays. */
-export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c: Clip, buf: AudioBuffer, from: number, t0: number): AudioBufferSourceNode | null {
+/** `seconds` of sound read from where `place` says each timeline frame begins, in seconds of the file. The pitch follows the speed, as on tape. `to`: samples a second of the result. */
+export function warp(data: Float32Array, rate: number, fps: number, from: number, seconds: number, place: (frame: number) => number, loop: boolean, to = rate): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(Math.max(1, Math.ceil(seconds * to - 1e-6))), n = data.length, per = to / fps, first = from * to
+  let frame = Math.floor(first / per + 1e-9), a = place(frame) * rate, b = place(frame + 1) * rate
+  for (let i = 0; i < out.length; i++) {
+    let x = (first + i) / per - frame
+    while (x >= 1) { frame++; x--; a = b; b = place(frame + 1) * rate }
+    let at = a + (b - a) * x
+    if (loop) at = ((at % n) + n) % n
+    const j = Math.floor(at), k = at - j
+    if (j < 0 || j >= n) continue
+    const next = j + 1 < n ? data[j + 1]! : loop ? data[0]! : 0
+    out[i] = data[j]! + (next - data[j]!) * k
+  }
+  return out
+}
+/** Something that plays and can be stopped. */
+export interface Playing { stop(): void; disconnect(): void }
+/** Makes the sound that is due before a second of the context's clock. False when all of it is made. */
+export type Fill = (until: number) => boolean
+/** Seconds of bent sound made at a time: a long clip neither holds up the page nor fills the memory. */
+export const BLOCK = 2
+/** The sound of a clip that changes speed or runs backwards. `when`: the moment on the context's clock that plays `skip` seconds into the clip.
+ *  Every block begins on a whole sample of the context and is read from the exact place of its samples, so the joints cannot be heard. */
+function bent(ac: BaseAudioContext, into: AudioNode, p: Project, c: Clip, buf: AudioBuffer, when: number, skip: number, seconds: number, feed?: (fill: Fill) => void): Playing {
+  const at = c.sourceIn / c.sourceFps, dir = c.reverse ? -1 : 1, place = (f: number) => at + (dir * played(c, f)) / p.fps
+  const rate = ac.sampleRate, end = Math.ceil((when + seconds) * rate - 1e-6), size = Math.round(BLOCK * rate), live = new Set<AudioBufferSourceNode>()
+  let next = Math.ceil(when * rate - 1e-6), stopped = false
+  const make = () => {
+    const from = next, n = Math.min(size, end - from), begin = from / rate; next += n
+    const out = ac.createBuffer(buf.numberOfChannels, n, rate)
+    for (let i = 0; i < buf.numberOfChannels; i++) out.copyToChannel(warp(buf.getChannelData(i), buf.sampleRate, p.fps, skip + begin - when, n / rate, place, c.extend === 'loop', rate), i)
+    const src = ac.createBufferSource(); src.buffer = out; src.connect(into); live.add(src)
+    // the work took time: what should have sounded meanwhile is left out, so that the rest is in its place
+    const late = ac instanceof OfflineAudioContext || ac.currentTime <= begin ? 0 : ac.currentTime + 0.01 - begin
+    src.onended = () => { live.delete(src); src.disconnect(); if (!feed && !stopped) fill(ac.currentTime + 2 * BLOCK) }
+    src.start(begin + late, Math.min(late, n / rate))
+  }
+  const fill: Fill = (until) => { while (!stopped && next < end && next / rate < until) make(); return next < end }
+  if (feed) feed(fill)
+  // two blocks lie ready; the end of each makes the next. Without anyone to ask for more, a file gets everything at once
+  else fill(ac instanceof OfflineAudioContext ? Infinity : when + 2 * BLOCK)
+  return { stop: () => { stopped = true; for (const s of live) s.stop() }, disconnect: () => { for (const s of live) s.disconnect(); live.clear() } }
+}
+/** Place one clip on a live or offline context. `from` is the timeline second that context time t0 plays. `feed` gets the way to ask for more of a bent sound. */
+export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c: Clip, buf: AudioBuffer, from: number, t0: number, feed?: (fill: Fill) => void): Playing | null {
   const start = clipStart(p, c) / p.fps, dur = c.duration / p.fps, gain = clipGain(p, c)
   // decoding may have taken a moment, so measure from the current clock
   const elapsed = from + Math.max(0, ac.currentTime - t0)
   const skip = Math.max(0, elapsed - start), left = dur - skip
   if (left <= 0) return null
   const when = Math.max(ac.currentTime, t0 + start - from)
-  let offset = c.sourceIn / c.sourceFps + skip * c.speed
+  const bend = !!c.reverse || hasRamp(c)
+  let offset = bend ? 0 : c.sourceIn / c.sourceFps + skip * c.speed
   if (c.extend === 'loop') offset %= buf.duration
   if (offset >= buf.duration) return null
-  const src = ac.createBufferSource(), g = ac.createGain()
-  src.buffer = buf; src.playbackRate.value = c.speed; src.loop = c.extend === 'loop'
+  const src = bend ? null : ac.createBufferSource(), g = ac.createGain(), first = src ?? ac.createGain()
+  if (src) { src.buffer = buf; src.playbackRate.value = c.speed; src.loop = c.extend === 'loop' }
   // the same envelope as the picture: fades carried across splits, and volume keyframes, sampled 20 times a second
   const at = (sec: number) => { const local = sec * p.fps; return Math.max(0, (c.keyframes.some((k) => k.prop === 'volume') ? clipGain(p, { ...c, volume: Number(propAt(c, 'volume', local)) }) : gain) * fadeAt(c, Math.min(c.duration - 1, local))) }
   const curve = new Float32Array(Math.max(2, Math.ceil(left * 20) + 1))
   for (let i = 0; i < curve.length; i++) curve[i] = at(skip + (left * i) / (curve.length - 1))
   g.gain.setValueCurveAtTime(curve, when, left)
-  let head: AudioNode = src
+  let head: AudioNode = first
   const fx = c.audioFx
   if (fx) {
     for (const [type, freq, db] of [['lowshelf', 160, fx.low], ['peaking', 1200, fx.mid], ['highshelf', 5000, fx.high]] as const) if (db) { const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.gain.value = db; head = head.connect(f) }
     if (fx.compress > 0 || fx.limit) { const d = ac.createDynamicsCompressor(); d.threshold.value = fx.limit && !fx.compress ? -3 : -12 - fx.compress * 30; d.ratio.value = fx.limit && !fx.compress ? 20 : 2 + fx.compress * 10; d.knee.value = fx.limit ? 0 : 12; d.attack.value = fx.limit ? 0.001 : 0.01; head = head.connect(d) }
   }
-  head.connect(g).connect(out)
+  head = head.connect(g)
+  const pan = p.tracks.find((t) => t.id === c.trackId)?.pan
+  if (pan) {
+    const n = ac.createStereoPanner(); n.pan.value = pan
+    // one channel is panned as two alike: otherwise it would lose 3 dB as soon as it leaves the middle
+    n.channelCount = 2; n.channelCountMode = 'explicit'
+    head = head.connect(n)
+  }
+  head.connect(out)
+  if (!src) return bent(ac, first, p, c, buf, when, skip, left, feed)
   src.start(when, offset); src.stop(when + left)
   return src
 }
@@ -148,15 +203,22 @@ export async function mixdown(p: Project, assets: Asset[], seconds: number, rate
   }
   if (!ready.length) return { buffer: null, missing }
   const ac = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * rate)), rate)
-  for (const [c, buf] of ready) scheduleClip(ac, ac.destination, p, c, buf, 0, 0)
-  return { buffer: await ac.startRendering(), missing }
+  // bent sound is made while the mix goes along, where the browser can wait for it (Firefox cannot)
+  let fills: Fill[] = [], failed: unknown = null
+  const more = (now: number) => { fills = fills.filter((f) => f(now + 2 * BLOCK)) }, waits = typeof ac.suspend === 'function'
+  for (const [c, buf] of ready) scheduleClip(ac, ac.destination, p, c, buf, 0, 0, waits ? (f) => fills.push(f) : undefined)
+  more(0)
+  if (fills.length) for (let t = BLOCK; t < seconds; t += BLOCK) void ac.suspend(t).then(() => { try { more(t) } catch (e) { fills = []; failed = e } return ac.resume() }, () => { /* the last moment of the file: everything is made */ })
+  const buffer = await ac.startRendering()
+  if (failed) throw failed
+  return { buffer, missing }
 }
-/** Schedule every audible clip from `frame`. Returns a stop function. */
-export function playAudio(p: Project, assets: Asset[], frame: number, onMissing?: (names: string[]) => void) {
+/** Schedule every audible clip from `frame`. Returns a stop function. `to`: where a clip is heard, when not directly on the master bus. */
+export function playAudio(p: Project, assets: Asset[], frame: number, onMissing?: (names: string[]) => void, to?: (c: Clip) => AudioNode) {
   const ac = audioContext()
   void ac.resume()
   let stopped = false
-  const nodes: AudioBufferSourceNode[] = []
+  const nodes: Playing[] = []
   const t0 = ac.currentTime + 0.05, from = frame / p.fps
   const audible = audibleClips(p).filter((c) => clipStart(p, c) + c.duration > frame)
   void Promise.all(audible.map(async (c) => {
@@ -164,7 +226,7 @@ export function playAudio(p: Project, assets: Asset[], frame: number, onMissing?
     const buf = a && (await audioBuffer(a, { preview: true }))
     if (!a || (!buf && c.track !== 'video')) return c.name
     if (!buf || stopped) return null
-    const n = scheduleClip(ac, masterBus().input, p, c, buf, from, t0)
+    const n = scheduleClip(ac, to?.(c) ?? masterBus().input, p, c, buf, from, t0)
     if (n) nodes.push(n)
     return null
   })).then((missing) => { const m = missing.filter(Boolean) as string[]; if (m.length && !stopped) onMissing?.(m) })

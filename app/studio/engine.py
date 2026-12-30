@@ -38,8 +38,9 @@ log = get_logger("studio.engine")
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
 # The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
 # the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
-EDITOR = "7f860d00445305d5"
+EDITOR = "93720a38ef2da6c2"
 DECODERS = 6  # videos kept open at a time
+RESTS = 12  # finished pictures without a new one of a video, after which nothing is kept of it
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
 NOTE = "engine.json"
 KINDS = {"video": "video", "image": "image", "audio": "music"}
@@ -151,6 +152,7 @@ class Running:
             raise StudioError(503, "engine_missing", "The engine is not installed here.")
         self.root, self.st = e.page.resolve(), st
         self.videos: dict[str, tuple[str, Frames]] = {}
+        self.turn = 0  # finished pictures asked for
         self.sounding = False
         self.last = b""
         self.size = timeline["width"] * timeline["height"] * 4
@@ -262,6 +264,12 @@ class Running:
                 self.videos.pop(next(iter(self.videos)))[1].close()
             size = src.media["width"], src.media["height"]
             have = asset, Frames(self.st, src, float(Fraction(src.media["fps"])), size)
+        # Pictures kept for footage that runs backwards share one allowance.
+        have[1].used = self.turn
+        for _, v in self.videos.values():
+            if self.turn - v.used > RESTS:  # its clip is over, or stands still
+                v.kept.clear()
+        have[1].share(1 + sum(bool(v.kept) for _, v in self.videos.values()))
         self.videos[clip] = have  # the last one used is the last one closed
         return have[1].get(number(src, second))
 
@@ -274,6 +282,7 @@ class Running:
 
     def frame(self, n: int) -> bytes:
         """Frame n of the whole video as RGBA."""
+        self.turn += 1
         new = self.page.call("engine.frame", n)
         if new is True and self.shared is not None:
             self.last = os.pread(self.shared, self.size, self.room)

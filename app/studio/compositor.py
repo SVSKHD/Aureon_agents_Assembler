@@ -35,6 +35,7 @@ from app.studio.media import _QUIET, _x264
 F32 = NDArray[np.floating[Any]]  # always float32
 RATE = 48_000
 MAX_LAYER = 4096  # pixels a side, for one decoded picture
+KEPT = 96_000_000  # bytes of pictures kept of a video that runs backwards
 CORNER = 1.5  # a rectangle's, in percent of the picture's width
 
 
@@ -174,7 +175,9 @@ def _premultiplied(raw: bytes, w: int, h: int) -> F32:
 
 
 class Frames:
-    """A video's frames by number, read forwards; a smaller number starts it again."""
+    """A video's frames by number, read forwards; a smaller number starts it again. For footage that
+    runs backwards it then starts a little earlier and keeps what it reads, so that not every frame
+    needs its own start."""
 
     def __init__(self, st: Studio, src: Source, rate: float, size: tuple[int, int]) -> None:
         self.st, self.src, self.rate, self.size = st, src, rate, size
@@ -182,6 +185,14 @@ class Frames:
         self.at = -1
         self.last: bytes | None = None
         self.ended = False
+        self.asked = -1  # the number asked for last
+        self.used = 0  # when, as its owner counts
+        self.kept: dict[int, bytes] = {}
+        self.share(1)
+
+    def share(self, readers: int) -> None:
+        """How many readers keep pictures: each may keep its part of KEPT."""
+        self.most = max(2, KEPT // (readers * self.size[0] * self.size[1] * 4))
 
     def _open(self, n: int) -> None:
         self.close()
@@ -204,9 +215,23 @@ class Frames:
         self.at, self.ended = n - 1, False
 
     def get(self, n: int) -> bytes | None:
-        """Frame n as RGBA; the last one after the end. None = the file has no such picture."""
+        """Frame n as RGBA; the last one after the end. None = the file has no picture."""
+        out = self._get(n)
+        for earlier in (n - self.most, 0):  # it may hold fewer pictures than it says
+            if out is None and n > 0:
+                self._open(max(0, earlier))
+                out = self._get(n)
+        return out
+
+    def _get(self, n: int) -> bytes | None:
+        back, self.asked = self.asked - n, n
+        if n in self.kept:
+            return self.kept[n]
+        self.kept.clear()
+        keep = False
         if self.p is None or n < self.at:
-            self._open(n)
+            keep = 0 < back < self.most  # a longer way back is a jump, as where a loop begins again
+            self._open(max(0, n - self.most + 1) if keep else n)
         assert self.p is not None and self.p.stdout is not None
         w, h = self.size
         while self.at < n and not self.ended:
@@ -215,12 +240,15 @@ class Frames:
                 self.ended = True
                 break
             self.last, self.at = piece, self.at + 1
+            if keep:
+                self.kept[self.at] = piece
         return self.last
 
     def close(self) -> None:
         if self.p is not None:
             _kill(self.p)
             self.p = None
+        self.kept.clear()
 
 
 # --- one frame -------------------------------------------------------------------------------

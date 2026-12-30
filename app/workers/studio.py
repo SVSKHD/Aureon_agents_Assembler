@@ -60,6 +60,8 @@ log = get_logger("worker.studio")
 
 STUDIO = AgentSpec("studio", "Spasta Studio worker", "media")
 POLL_SECONDS = 3.0
+# A lane that nobody called looks by itself this often. More would only be work for the database.
+LOOK_SECONDS = 30.0
 LEASE_SECONDS = 180
 # Also the shortest time between two progress writes: the database is on a slow disk.
 BEAT_SECONDS = 15.0
@@ -287,7 +289,21 @@ class StudioWorker:
                     log.exception("studio_lane_error", lane=lane.name, error=type(exc).__name__)
             if not worked:
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(call.wait(), POLL_SECONDS)
+                    await asyncio.wait_for(call.wait(), LOOK_SECONDS)
+
+    async def watch_due(self) -> None:
+        """One question for all lanes every few seconds: is work due that nobody announced (its time
+        has come, or its worker is gone)?"""
+        while not self.stopping.is_set():
+            if not self.paused:
+                try:
+                    async with self.maker() as db:
+                        for kind in await jobs.due(db):
+                            self.call(kind)
+                except Exception as exc:
+                    log.warning("studio_due_check_failed", error=type(exc).__name__)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.stopping.wait(), POLL_SECONDS)
 
     def stop(self) -> None:
         self.stopping.set()
@@ -342,6 +358,7 @@ async def main() -> int:
         for _ in range(lane.total)
     ]
     ear = asyncio.create_task(worker.listen(engine))
+    due = asyncio.create_task(worker.watch_due())
     eye = asyncio.create_task(watch.Watcher(worker.studio, maker).run(worker.stopping))
     try:
         await worker.stopping.wait()
@@ -352,7 +369,8 @@ async def main() -> int:
             t.cancel()
         ear.cancel()
         eye.cancel()
-        await asyncio.gather(*lanes, ear, eye, return_exceptions=True)
+        due.cancel()
+        await asyncio.gather(*lanes, ear, eye, due, return_exceptions=True)
         await beat.stop()
         await redis.aclose()
         await engine.dispose()

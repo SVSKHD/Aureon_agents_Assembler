@@ -21,6 +21,26 @@ interfaces and against the API.
 Rules that are stricter than in the editor: an unknown field and a path such as `a//x.mp4` are refused,
 where the editor drops or accepts them silently.
 
+### Speed, backwards footage and pan
+
+Optional additions to schema 5; a document without them keeps its hashes. Parts that the engine drew are named by
+its page too, so a new version of it draws them once more at the next export; finished videos stay as they are.
+
+- keyframes of `speed` (0.25 to 4): the speed counts in the middle of each frame, and the sums are the
+  place in the file. `app/studio/footage.py` does what the editor's `frames.ts` does; the test compares
+  them on clips the editor worked out (`footage.json`). A project may change speed over at most
+  200,000 frames (almost two hours at 30 fps), because each of them has to be worked out.
+- clip `reverse`: `sourceIn` is the later end, up to 2 ms past the end of the file.
+- track `pan`, -1 to 1.
+- effects `colorWheels`, `curves`, `keyer` and `shapeMask`.
+
+FFmpeg reads videos forwards. For backwards footage the engine reads a block (96 MB of pictures, 11 in
+1080 × 1920, shared when several clips run backwards) and hands it out from its end, so a new start is needed
+only once per block. In 4K, or when each picture lies more than a block before the last, every picture needs a
+start of its own: right, but slow.
+
+Only the editor's own engine draws and mixes them. The simple compositor refuses each by name.
+
 ### Files of a project made in the browser
 
 A timeline may only name files the project has on the server. So: create the project without them (or

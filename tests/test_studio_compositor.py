@@ -92,9 +92,13 @@ def test_a_transition_needs_both_scenes() -> None:
 
 def test_sound_rules() -> None:
     a = clip("a", "music", assetId="m", speed=2, fadeIn=5)
-    assert drawable.sound([a]) == []
+    assert drawable.sound([a], []) == []
     fx = {**a, "audioFx": {"low": 3, "mid": 0, "high": 0, "compress": 0, "limit": False}}
-    assert drawable.sound([fx]) == ["audioFx"]
+    assert drawable.sound([fx], []) == ["audioFx"]
+    ramp = {**a, "reverse": True, "keyframes": [{"prop": "speed", "frame": 0, "value": 2}]}
+    assert drawable.sound([ramp], [{"id": "music", "pan": -1}]) == [
+        "keyframes:speed", "pan", "reverse",
+    ]  # fmt: skip
 
 
 def test_values_between_keyframes() -> None:
@@ -230,6 +234,41 @@ def test_video_frames_by_number(st: Studio, tmp_path: Path) -> None:
     assert shown(5, sourceIn=48) == 49  # ended: its last picture stays
     assert shown(5, sourceIn=48, extend="hold") == 49
     assert shown(5, sourceIn=46, extend="loop") == 1  # from the start of the file
+
+
+@needs_ffmpeg
+def test_backwards_frames_need_few_starts(
+    st: Studio, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = tmp_path / "v.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=2",
+         "-pix_fmt", "yuv420p", "-g", "60", "-crf", "4", str(f)], check=True,
+    )  # fmt: skip
+    src = Source(f, {"kind": "video", "width": 320, "height": 240, "fps": "30", "frames": 60})
+    monkeypatch.setattr(compositor, "KEPT", 10 * 320 * 240 * 4)
+    opened = list[int]()
+    was = compositor.Frames._open
+    monkeypatch.setattr(
+        compositor.Frames, "_open", lambda self, n: (opened.append(n), was(self, n))[1]
+    )
+    there = compositor.Frames(st, src, 30, (320, 240))
+    right = [there.get(n) for n in range(60)]
+    assert len(set(right)) == 60 and opened == [0]
+    for order, starts in (
+        (range(59, -1, -1), 7), (range(59, -1, -3), 7), ([50, 49, 50, 51, 52, 40, 41, 5, 4], 5),
+    ):  # fmt: skip
+        opened.clear()
+        back = compositor.Frames(st, src, 30, (320, 240))
+        for n in order:
+            assert back.get(n) == right[n]
+            assert len(back.kept) <= 10
+        assert len(opened) <= starts, opened
+        back.close()
+    late = compositor.Frames(st, src, 30, (320, 240))  # the file ends before its own number says
+    assert [late.get(n) for n in (62, 61, 59, 58)] == [right[59], right[59], right[59], right[58]]
+    late.close()
+    there.close()
 
 
 @needs_ffmpeg
