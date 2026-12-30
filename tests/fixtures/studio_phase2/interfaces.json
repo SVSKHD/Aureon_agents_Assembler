@@ -1,0 +1,76 @@
+{
+ "patches": [
+  "insert",
+  "update",
+  "delete",
+  "replace",
+  "split",
+  "trim",
+  "reorder",
+  "transform",
+  "removeRange",
+  "insertFrames"
+ ],
+ "services": {
+  "claude": [
+   "start",
+   "command",
+   "events",
+   "propose"
+  ],
+  "projects": [
+   "save",
+   "load"
+  ],
+  "assets": [
+   "reserve",
+   "resolve",
+   "usage"
+  ],
+  "render": [
+   "render",
+   "status",
+   "cancel"
+  ],
+  "voice": [
+   "speak"
+  ],
+  "visuals": [
+   "generate"
+  ],
+  "publishing": [
+   "connection",
+   "publish"
+  ],
+  "calendar": [
+   "push"
+  ],
+  "analytics": [
+   "reel"
+  ],
+  "cleanup": [
+   "run"
+  ],
+  "usage": [
+   "totals"
+  ]
+ },
+ "commands": [
+  "pause",
+  "resume",
+  "cancel",
+  "retry",
+  "approve",
+  "reject",
+  "continue"
+ ],
+ "events": [
+  "state",
+  "log",
+  "plan",
+  "artifact",
+  "usage",
+  "manifest",
+  "error"
+ ]
+}

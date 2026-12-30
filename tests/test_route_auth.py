@@ -27,6 +27,12 @@ PUBLIC = {
     ("GET", "/api/public/profile"),
     ("GET", "/api/public/profile/{handle}"),
     ("GET", "/api/public/profile/{handle}/images/{image_id}"),
+    # One approved file for a platform to download: a random secret in the path, valid only
+    # while its post is being prepared (docs/54-studio.md).
+    ("GET", "/api/public/studio-media/{token}"),
+    # OAuth redirect back from a platform: accepts a code only for the login this browser
+    # started (state = one-time cookie); a signed-in, CSRF-checked request finishes it.
+    ("GET", "/api/v1/studio/oauth/{platform}/callback"),
     # GitHub webhook receiver: authenticated by its HMAC signature instead (docs/20).
     ("POST", "/api/v1/github/webhooks"),
     # MT5 bot push: machine-to-machine, bearer MT5_INGEST_TOKEN instead (docs/12 §3).
@@ -173,6 +179,13 @@ ADMIN = {
     ("GET", "/api/v1/profile/{handle}/preview"),
     ("POST", "/api/v1/profile/{handle}/images"),
     ("GET", "/api/v1/profile/{handle}/images/{image_id}"),
+    # Spasta Studio (docs/54-studio.md)
+    ("GET", "/api/v1/studio/grants"),
+    ("GET", "/api/v1/studio/health"),
+    ("GET", "/api/v1/studio/publishing/setup"),
+    ("PUT", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
+    ("DELETE", "/api/v1/studio/brands/{brand}/grants/{user_id}"),
+    ("PUT", "/api/v1/studio/brands/{brand}/retention"),
     # Storage Manager (docs/52-storage.md)
     ("GET", "/api/v1/storage/overview"),
     ("GET", "/api/v1/storage/items"),

@@ -574,7 +574,81 @@ async def places_cache_cleanup(ctx: TaskContext) -> dict[str, Any]:
     return await places_svc.cleanup(ctx.maker, places_settings())
 
 
+async def studio_publications_watch(ctx: TaskContext) -> dict[str, Any]:
+    """Posts whose time ran out while no Studio worker was running become missed, failed or
+    needs_review, and old media URLs are removed (docs/54-studio.md)."""
+    from app.studio import publications
+
+    async with ctx.maker() as db, db.begin():
+        return await publications.watch(db)
+
+
+async def studio_accounts_refresh(ctx: TaskContext) -> dict[str, Any]:
+    """Daily: renew publishing logins that end within 20 days (docs/54-studio.md)."""
+    from app.services.app_settings import cipher_for
+    from app.studio import accounts
+    from app.studio.platforms.base import Http
+    from app.studio.settings import studio_settings
+
+    return await accounts.refresh_due(
+        ctx.maker, studio_settings(), cipher_for(ctx.settings), Http()
+    )
+
+
+async def studio_insights_pull(ctx: TaskContext) -> dict[str, Any]:
+    """Hourly: read the numbers of published posts and accounts that are due."""
+    from app.services.app_settings import cipher_for
+    from app.studio import insights
+    from app.studio.platforms.base import Http
+    from app.studio.settings import studio_settings
+
+    return await insights.pull(ctx.maker, studio_settings(), cipher_for(ctx.settings), Http())
+
+
+async def studio_weekly_report(ctx: TaskContext) -> dict[str, Any]:
+    """Daily: last week's report per brand, until it is final (docs/54-studio.md)."""
+    from app.services.app_settings import cipher_for
+    from app.studio import weekly
+    from app.studio.platforms.base import Http
+    from app.studio.settings import studio_settings
+
+    return await weekly.run(ctx.maker, studio_settings(), cipher_for(ctx.settings), Http())
+
+
+async def studio_retention(ctx: TaskContext) -> dict[str, Any]:
+    """Nightly: queue Studio's clean-up; the Studio worker carries it out (docs/54-studio.md)."""
+    from app.studio import retention
+    from app.studio.settings import studio_settings
+
+    return await retention.plan_night(ctx.maker, studio_settings())
+
+
+async def studio_content_rules(ctx: TaskContext) -> dict[str, Any]:
+    """Queue the drafts that Studio's content rules ask for today (docs/54-studio.md)."""
+    from app.studio import planner
+    from app.studio.files import StudioFiles
+    from app.studio.settings import studio_settings
+
+    studio = studio_settings()
+    return dict(await planner.tick(ctx.maker, StudioFiles(ctx.settings, studio), studio))
+
+
+async def studio_backup(ctx: TaskContext) -> dict[str, Any]:
+    """Nightly: queue the copies of Studio's media to another disk (docs/54-studio.md)."""
+    from app.studio import backup
+    from app.studio.settings import studio_settings
+
+    return dict(await backup.plan_night(ctx.maker, studio_settings()))
+
+
 TASKS: dict[str, TaskFn] = {
+    "studio_backup": studio_backup,
+    "studio_content_rules": studio_content_rules,
+    "studio_retention": studio_retention,
+    "studio_insights_pull": studio_insights_pull,
+    "studio_weekly_report": studio_weekly_report,
+    "studio_publications_watch": studio_publications_watch,
+    "studio_accounts_refresh": studio_accounts_refresh,
     "purge_agent_history": purge_agent_history,
     "runtime_retention": runtime_retention,
     "purge_expired_sessions": purge_expired_sessions,
@@ -699,6 +773,25 @@ def default_jobs(settings: Settings) -> list[tuple[str, str, str]]:
     places_cron = places_settings().PLACES_CLEANUP_CRON
     if places_cron:  # always: Google content must not outlive 30 days
         jobs.append(("places-cache-cleanup", "places_cache_cleanup", places_cron))
+    from app.studio.settings import studio_settings
+
+    studio = studio_settings()
+    if studio.STUDIO_PUBLISHING_ENABLED:
+        jobs += [
+            ("studio-publications-watch", "studio_publications_watch", "3-59/10 * * * *"),
+            ("studio-accounts-refresh", "studio_accounts_refresh", "41 4 * * *"),
+        ]
+    if studio.STUDIO_CREATIVE_ENABLED and studio.STUDIO_AUTOMATION_ENABLED:
+        jobs.append(("studio-content-rules", "studio_content_rules", "7-59/10 * * * *"))
+    if studio.STUDIO_BACKUP_DIR:  # before the clean-up, which needs the copies
+        jobs.append(("studio-backup", "studio_backup", "37 1 * * *"))
+    if studio.STUDIO_RETENTION_ENABLED:
+        jobs.append(("studio-retention", "studio_retention", "17 3 * * *"))
+    if studio.STUDIO_PUBLISHING_ENABLED and studio.STUDIO_INSIGHTS_ENABLED:
+        jobs += [
+            ("studio-insights-pull", "studio_insights_pull", "23 * * * *"),
+            ("studio-weekly-report", "studio_weekly_report", "52 5 * * *"),
+        ]
     if settings.AUREON_WORKERS_ENABLED:
         jobs += [
             ("aureon-tick", "aureon_tick", settings.AUREON_TICK_CRON),

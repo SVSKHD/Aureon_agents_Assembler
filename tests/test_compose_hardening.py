@@ -3,6 +3,7 @@ with `docker compose config` when the docker CLI is installed."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,6 +24,8 @@ WORKERS = {
     "imaging-worker",
     "github-webhook-worker",
     "music-worker",
+    "studio-worker",
+    "studio-creative",
     "orchestrator-worker",
 }
 
@@ -46,6 +49,8 @@ def test_expected_services_and_profiles_kept(services: dict[str, dict[str, Any]]
     assert profiles["research-worker"] == ("research",)
     assert profiles["github-webhook-worker"] == ("github",)
     assert profiles["music-worker"] == ("music",)
+    assert profiles["studio-worker"] == ("studio",)
+    assert profiles["studio-creative"] == ("studio-creative",)
     assert profiles["orchestrator-worker"] == ("orchestrator",)
     assert profiles["sandbox-launcher"] == ("sandbox",)
     for core in ("api", "redis", "scheduler", "docker-proxy", "migrate", "mount-check"):
@@ -284,3 +289,39 @@ def test_orchestrator_worker_is_opt_in_and_like_the_research_worker(
     assert s["healthcheck"]["test"][-2:] == ["--max-age", "300"]
     src = (ROOT / "app" / "workers" / "orchestrator.py").read_text()
     assert "touch_heartbeat_file" in src  # the healthcheck has a file to read
+
+
+def test_studio_creative_runner_gets_nothing_of_aureon(services: dict[str, dict[str, Any]]) -> None:
+    # A model runs commands in it: no settings, no shared network, no media but its spool folder.
+    s = services["studio-creative"]
+    assert s["env_file"] == [{"path": ".env.creative", "required": False}]
+    assert s["environment"] == {"CREATIVE_DIR": "/creative"}
+    assert s["networks"] == ["aureon-creative"]
+    assert [n for n, x in services.items() if "aureon-creative" in x.get("networks", [])] == [
+        "studio-creative"
+    ]
+    (mount,) = s["volumes"]
+    assert mount["target"] == "/creative" and mount["source"].endswith("/creative")
+    assert mount["bind"] == {"create_host_path": False}
+    assert "ports" not in s and s["pids_limit"] == 512 and s["cpu_shares"] == 128
+    stage = (ROOT / "Dockerfile").read_text().split("FROM music AS studio-creative", 1)[1]
+    assert "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" in stage
+    assert stage.index("USER aureon") > stage.index("npm install")
+
+
+def test_extra_compose_files_keep_the_servers_override() -> None:
+    # With COMPOSE_FILE set, Compose loads only what it names: without the server's override the API
+    # loses the Postgres network (docs/54-studio.md, "Extra compose files").
+    pages = [*(ROOT / "deploy").glob("*.yaml"), *(ROOT / "docs").glob("*.md")]
+    values = [v for p in pages for v in re.findall(r"COMPOSE_FILE=(\S+)", p.read_text())]
+    assert len(values) >= 3
+    for value in values:
+        assert value.split(":")[:2] == ["compose.yaml", "compose.override.yaml"], value
+
+
+def test_studio_workers_cannot_use_swap(services: dict[str, dict[str, Any]]) -> None:
+    # Swap is on the disk that OpenSEO and the databases' logs depend on.
+    low = {n: s for n, s in services.items() if s.get("cpu_shares")}
+    assert "studio-worker" in low
+    for name, s in low.items():
+        assert s["memswap_limit"] == s["mem_limit"], name

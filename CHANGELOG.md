@@ -1,5 +1,98 @@
 # Changelog
 
+## Unreleased: Spasta Studio
+
+- New module [docs/54](docs/54-studio.md), `/api/v1/studio`: MotionDozze, SVSKHD and SevenHills
+  Tirupati as separate brands with permissions per person (view, edit, approve, publish,
+  connect), folder import, immutable revisions with conflict detection, approvals bound to exact
+  media, text and destinations, range streaming without re-hashing, and leased background jobs
+  that survive a crashed worker. Aquakart is refused by a database constraint.
+- Migration **0059**: schema `studio` (8 tables). Nobody has access until an administrator grants
+  it. Downgrade refuses while data exists. `deploy/sql/roles.sql` and the backup list include
+  `studio`; the migration grants the rights itself, so roles.sql need not be run.
+- Publishing to Instagram (reel, image, carousel, story), Threads and YouTube, off by default
+  (`STUDIO_PUBLISHING_ENABLED`): logins bound to person, session and brand; posts bound to their
+  approval; one post per project and account; a lost answer is looked up, never sent again; late
+  posts are missed, not sent. Tested against fakes only. Migration **0060** (3 tables).
+- Editor backend: small edits of one scene, clip or track; frame cuts of flattened videos; render
+  plans whose parts change only with what they show; resumable uploads; 540-pixel proxies with the
+  same frame numbers; exports that reuse every unchanged piece. Imports are probed, so duration,
+  codec, size and frame rate are checked when a post is approved. No migration.
+- Creative Claude jobs in their own container (`--profile studio-creative`), off by default: money
+  is reserved before a job starts, model, turns, time and cost are limited, only missing scenes are
+  made, and every run is stored with its reason, tokens and cost. Suggested titles and captions
+  through the Claude gateway (new `ai.usage` budget `studio`). Migration **0061** (1 table).
+- Calendar per brand and across brands (read from the publications, no second store), weekly posting
+  times per brand, hourly platform insights and weekly reports, off by default
+  (`STUDIO_INSIGHTS_ENABLED`). Unknown numbers stay unknown; failing posts are tried less often.
+  Migration **0062** (4 tables).
+- `settings_key check|rotate` also covers Studio logins, `alerts_dispatch` reports Studio posts and
+  accounts, and OAuth client secrets, upload ids and media URLs are redacted from logs.
+- New opt-in worker `python -m app.workers.studio` (compose profile `studio`).
+- Archive, restore and delayed deletion of published videos, nightly clean-up of leftovers, and a
+  recheck after a restore from backup. Deleting is off by default (`STUDIO_RETENTION_ENABLED`).
+- Spasta Studio: the API contract is `docs/openapi-studio.json`, kept equal to the API by a test;
+  handoff to the frontend (docs/55) and readiness report (docs/56).
+  Migration **0063** (3 columns).
+- Creative jobs show their progress (turns, tool calls, tokens) and whether the runner lives; a
+  spent turn or money limit and a refused login are named as such. `scripts/studio_creative_selftest.py`
+  checks the built image with the real Claude Code and no cost. Migration **0064** (1 column).
+- Pictures by OpenAI for a project, off by default (`STUDIO_IMAGE_BUDGET_USD`): bought once per
+  request, reserved in Studio's and Aureon's budgets, never repeated by itself. Narration in segments
+  with a voice per brand: only changed segments are missing; uploads, or a voice service of the
+  creative runner. Tested against stand-ins only. Migration **0065**.
+- Studio's own compositor for native timelines, off by default (`STUDIO_COMPOSITOR_ENABLED`): draws
+  scenes and mixes sound for a stated part of the editor's features, refuses the others by name, and
+  lists what it assumes. Only changed scenes are drawn again. No model, no cost, no migration.
+- The B8 reference code (`app/studio/b8`, never reachable in production) and its lint and type
+  exemptions are gone; everything in use was ported. It stays in the git history.
+- Settings live in `app/studio/settings.py`, not `app/core/config.py`: core config is in the
+  integrity closure of the released plugin `document.spreadsheet.text@1.0.0`.
+- CI installs ffmpeg/ffprobe and fails if they are missing. The market-data tests no longer
+  depend on the day of the week.
+- Edits for one scene from a wish in words (`.../edit-proposals`), checked, limited to that scene and
+  applied only by a person. Edits can no longer leave a v4 project in a form its editor cannot open.
+  No migration.
+- Library of media and scene templates per brand: kept once by fingerprint, used without a copy, with
+  rights, an expiry date that blocks approval, and sharing between the Studio brands. `.glb`, `.blend`
+  and `.py` files are accepted as sources and never run. Migration **0066** (1 table).
+- Checks of every finished video without AI: damage, length, black, frozen and silent stretches,
+  loudness, captions, safe area, logo and rights. A failed check stops an approval until it is accepted
+  by name. No migration.
+- A stored publishing login can be checked with its platform without posting
+  (`POST .../accounts/{id}/check`), administrators see what each platform still needs
+  (`GET /publishing/setup`), and an Instagram login without the publishing permission is refused
+  when it is connected instead of at the first post. No migration.
+- Content performance (`GET .../performance`): posts compared at the same age with their own peers,
+  what the better ones have in common, and good posts not yet used on another platform. Fixed rules
+  on stored numbers, no AI, no migration.
+- Content plan: rules that ask for a new draft on chosen weekdays inside the creative budgets, with an
+  end, an accountable person and one try a day (`STUDIO_AUTOMATION_ENABLED`, off); planned drafts in
+  the calendar; approved posts can be queued at the next free posting time. Rules never approve or
+  post. Migration **0067** (1 table).
+- Media backup to another disk, off until `STUDIO_BACKUP_DIR` is set: copies named by fingerprint and
+  read back, monthly restore tests, restore of missing, damaged or deleted files, limits on space,
+  amount and speed. Retention deletes nothing without a checked copy and a tested restore
+  (`STUDIO_DELETE_NEEDS_BACKUP`). Migration **0068** (1 table).
+- `scripts/studio_mcp.py`: Studio as MCP tools, as a client of the API with a person's own login.
+  Reading by default; `--allow edit|spend|schedule` adds more; approving is never offered. One test
+  goes the whole way from a brief to the archive through it. No migration.
+- Existing content: scans of production folders outside Studio list videos, covers, scripts, narration,
+  sources, posts and numbers by fingerprint, without copying (`STUDIO_CONTENT_ROOTS`, off). Labels for
+  topic, format and opening; comparisons, openings, best and weakest posts and more recommendations in
+  performance and weekly reports. Migration **0069** (1 table, 1 column).
+- Narration says how many characters are missing, and the MCP bridge can plan and add it. Requests that cost
+  money, start work or talk to a platform are limited per person. `GET /v1/studio/health` for
+  administrators, and an alert when jobs wait for a worker that does not run.
+- Spasta Studio fits the Phase 2 editor ([docs/58](docs/58-studio-phase2.md)): timeline schema 5 with
+  compositions, scene notes, sources, covers and hashtags (3 and 4 still work); the editor's patches on the
+  server (`.../patches`, `.../patches/preview`) and new projects without a folder; Claude's
+  `claude-project.json` packages; 26 of the editor's 36 MCP tool names (`serve --editor`), the others refused
+  with a reason. No migration.
+- The editor's own compositor and sound mix, unmodified, in an opt-in image (`studio-engine`,
+  `STUDIO_ENGINE_DIR`): exports look as in the editor. Studio's small compositor was corrected against it and
+  no longer draws text. Moving a still layer no longer draws every scene again.
+
 ## Unreleased: Places to Visit, trips and the Trip Assistant
 
 - New module [docs/50](docs/50-places.md), `/api/v1/places` and `/api/v1/trips`: saved places

@@ -4,9 +4,9 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
-COPY pyproject.toml README.md ./
+COPY pyproject.toml constraints.txt README.md ./
 COPY app ./app
-RUN pip install .
+RUN pip install -c constraints.txt .
 
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/opt/venv/bin:$PATH
@@ -85,3 +85,37 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 USER aureon
 CMD ["python", "-m", "app.workers.music"]
+
+# --- music worker with the Studio engine (opt-in) -----------------------------------------
+# The editor's own compositor and a headless Chromium to run it (docs/58-studio-phase2.md):
+#   docker build --target studio-engine -t <image> .
+# Only this image has them; the plain music worker stays as it is.
+FROM node:24-slim AS studio-engine-page
+WORKDIR /build
+COPY studio-engine/package.json studio-engine/package-lock.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY studio-engine ./
+RUN npm run build
+
+FROM music AS studio-engine
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=studio-engine-page /build/dist /opt/studio-engine
+USER aureon
+
+# --- studio creative runner (opt-in) -----------------------------------------------------
+# docker compose --profile studio-creative build studio-creative
+# Claude Code for creative Studio jobs (docs/54-studio.md). It gets the spool folder and a Claude
+# login, nothing else of Aureon: no .env, no database, no other media.
+FROM music AS studio-creative
+ARG CLAUDE_CODE_VERSION=2.1.355
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nodejs npm ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+ && npm cache clean --force
+USER aureon
+CMD ["python", "-m", "app.workers.studio_creative"]

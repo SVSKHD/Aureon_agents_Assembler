@@ -199,6 +199,71 @@ services:
     profiles: [music]
     restart: unless-stopped
 
+  # Spasta Studio worker (docs/54-studio.md): leased jobs from studio.jobs. Opt-in:
+  # `docker compose --profile studio up -d`. Same image as the music worker (FFmpeg).
+  studio-worker:
+    build:
+      context: .
+      target: music
+    image: aureon-music:${IMAGE_TAG:-dev}
+    container_name: aureon-studio
+    env_file: .env
+    environment:
+      ENV: ${ENV:-prod}
+    command: ["python", "-m", "app.workers.studio"]
+    volumes: [*data-root]
+    networks: [aureon, private-ai]
+    # NO ports. Half the host's cores at most, and the lowest weight: Postgres, the API and the
+    # other render queues go first when the CPU is busy.
+    cpus: "2.0"
+    cpu_shares: 256
+    mem_limit: 2g
+    memswap_limit: 2g   # no swap: it is on the disk that other services depend on
+    pids_limit: 256
+    <<: *hardened
+    tmpfs: ["/tmp:size=256m"]
+    healthcheck: *worker-health
+    stop_grace_period: 60s   # a job still running then is taken over when its lease expires
+    depends_on: *after-api
+    profiles: [studio]
+    restart: unless-stopped
+
+  # Runs Studio's creative Claude jobs. Opt-in: --profile studio-creative (docs/54-studio.md).
+  # The model can run commands here, so this container has none of Aureon's settings, networks or
+  # media: only the spool folder and the login in .env.creative.
+  studio-creative:
+    build:
+      context: .
+      target: studio-creative
+    image: aureon-studio-creative:${IMAGE_TAG:-dev}
+    container_name: aureon-studio-creative
+    env_file:
+      - path: .env.creative   # exactly one of CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY
+        required: false
+    environment:
+      CREATIVE_DIR: /creative
+    command: ["python", "-m", "app.workers.studio_creative"]
+    volumes:
+      - type: bind
+        source: ${DATA_ROOT:-/mnt/spasta-data}/${STUDIO_DIR:-ai-storage/spasta-studio}/creative
+        target: /creative
+        bind:
+          create_host_path: false
+    networks: [aureon-creative]
+    # NO ports. The lowest CPU weight on the host; one job at a time.
+    cpus: "2.0"
+    cpu_shares: 128
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 512
+    <<: *hardened
+    tmpfs: ["/tmp:size=1g"]
+    healthcheck: *worker-health
+    stop_grace_period: 20s
+    depends_on: *after-api
+    profiles: [studio-creative]
+    restart: unless-stopped
+
   # Scheduler worker (Phase 5): cron jobs from agents.scheduled_jobs, retries + backoff.
   scheduler:
     image: aureon-agentic:${IMAGE_TAG:-dev}
@@ -532,6 +597,8 @@ networks:
   aureon-sandbox:
     name: aureon-sandbox
     internal: true   # no route out; only the orchestrator worker and the sandbox launcher
+  aureon-creative:
+    name: aureon-creative   # a way out to Claude only; no other service is on it
   private-ai:
     external: true
     name: ${PRIVATE_AI_NETWORK:?set PRIVATE_AI_NETWORK in .env (see docs/00-inspection.md)}

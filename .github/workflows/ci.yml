@@ -15,6 +15,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # tests/test_studio_media_tools.py: fail instead of skipping the Studio media tests.
+      STUDIO_REQUIRE_MEDIA_TOOLS: "1"
     permissions:
       contents: read
       pull-requests: read  # migrations step: which revisions other open PRs add
@@ -51,7 +54,20 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
-      - run: pip install -e ".[dev]"
+      # ffmpeg/ffprobe: the Studio media tests (tests/test_studio_media.py)
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # The editor's compositor for tests/test_studio_engine.py, and a headless shell as in the
+      # image `studio-engine`: the runner's full Chrome smooths text differently.
+      - name: Build the Studio engine page
+        working-directory: studio-engine
+        run: npm ci --no-audit --no-fund --ignore-scripts && npm run build
+      - name: Headless shell for the Studio engine
+        run: |
+          npx --yes playwright-core@1.66.1 install --with-deps chromium-headless-shell
+          shell=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1)
+          test -x "$shell"
+          echo "STUDIO_TEST_BROWSER=$shell" >> "$GITHUB_ENV"
+      - run: pip install -c constraints.txt -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
       # Phase 3: built-in plugin closures must match the committed lock (no helper or
@@ -68,7 +84,13 @@ jobs:
           path: openapi.json
           retention-days: 30
 
-  db-test:
+  db-tests:
+    # Three parts with a database each: in one job the suite reached its 60 minutes. Every test
+    # file is in exactly one part. The required check is `db-test` below.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     # Phase 3: the database suite gates every PR too (it was nightly only). Postgres 17 as
     # in production (private-ai-postgres-1 runs postgres:17). The 17 client for the restore
     # drill comes from the PostgreSQL apt repository (PGDG) for Ubuntu 24.04.
@@ -103,7 +125,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -c constraints.txt -e ".[dev]"
       # The restore drill (tests/test_ops_scripts.py) runs pg_dump/pg_restore against the
       # Postgres 17 service; client and server major versions must match (production runs
       # pg_dump inside its postgres:17 container), so install the 17 client from PGDG.
@@ -117,4 +139,23 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
-      - run: pytest -q -m db
+      - name: Database tests, part ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          find tests -name 'test_*.py' | LC_ALL=C sort | awk -v p="$PART" 'NR % 3 == p' > part.txt
+          test -s part.txt
+          xargs -x -n 1000 pytest -q -m db < part.txt
+
+  db-test:
+    # The required check of `main`: green only when every part is. `always()`, because GitHub
+    # counts a skipped required check as passed.
+    needs: db-tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.db-tests.result }}
+        run: test "$RESULT" = success

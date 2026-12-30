@@ -39,7 +39,7 @@ PG_DB="${PG_DB:-spasta}"
 # which nightly backups had missed: aureon devops orch music plugins fitness places learning
 # builder. pg_dump -n skips a schema that does not exist yet (builder before migration 0052).
 OWNED_SCHEMAS=(core audit ai agents trading dhan mt5 github spasta aureon devops orch music
-  plugins fitness places learning builder profile)
+  plugins fitness places learning builder profile studio)
 PUBLIC_TABLES=(trades expenses secured astra_documents portfolio_profiles aureon_alembic_version)
 
 # Status of the last backup run (read by the scheduler's alerts_dispatch task; no secrets).

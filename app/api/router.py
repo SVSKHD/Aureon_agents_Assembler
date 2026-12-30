@@ -49,6 +49,16 @@ from app.api.v1 import (
     runtime,
     stock_signals,
     storage,
+    studio,
+    studio_content,
+    studio_creative,
+    studio_editor,
+    studio_insights,
+    studio_library,
+    studio_planner,
+    studio_publishing,
+    studio_qa,
+    studio_retention,
     system,
     trading,
     transcribe,
@@ -95,6 +105,17 @@ api_router.include_router(ui_manifest.router)  # /api/v1/ui/manifest + /api/open
 api_router.include_router(devops.router)  # /api/v1/devops (DevOps dashboard, docs/32)
 # /api/v1/storage: the Storage Manager (admin; docs/52-storage.md)
 api_router.include_router(storage.router)
+api_router.include_router(studio.router)  # /api/v1/studio (docs/54)
+api_router.include_router(studio_editor.router)  # edits, uploads, render plans and renders
+api_router.include_router(studio_creative.router)  # creative Claude jobs, text suggestions
+api_router.include_router(studio_qa.router)  # checks of a finished video
+api_router.include_router(studio_library.router)  # reusable media and templates
+api_router.include_router(studio_publishing.router)  # accounts, publications, OAuth callback
+api_router.include_router(studio_insights.router)  # calendar, insights, weekly reports
+api_router.include_router(studio_content.router)  # content outside Studio, project labels
+api_router.include_router(studio_planner.router)  # content rules, next free posting time
+api_router.include_router(studio_retention.router)  # archive, restore, recheck
+api_router.include_router(studio_publishing.media_router)  # /api/public/studio-media/{token}
 api_router.include_router(system.router)  # /api/v1/system (Phase 22 integrations card)
 # /api/v1/ingest/* + the V1.6.3 reads (role bearer tokens, docs/34)
 api_router.include_router(aureon_v163.router)

@@ -1,0 +1,286 @@
+"""Spasta Studio worker: python -m app.workers.studio (docs/54-studio.md).
+
+Runs leased jobs from studio.jobs in independent lanes, so slow work of one kind never holds up
+another, and within a lane every brand has its own slot. A handler does its slow work without a
+transaction and returns an `Outcome`; its database changes and the job's end are committed
+together, and only while the lease is still held. A worker that was presumed dead therefore
+cannot write a late result over its successor's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import signal
+import socket
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.agents.registry import AgentRegistry, AgentSpec, Heartbeat
+from app.core.config import Settings
+from app.core.logging import configure_logging, get_logger
+from app.core.procsec import make_non_dumpable
+from app.db.session import build_engine, build_sessionmaker
+from app.models.studio import StudioJob
+from app.services import app_settings
+from app.services.health import check_data_root
+from app.studio import backup, discovery, importer, jobs, library, qa, rendering, renders, retention
+from app.studio import engine as draw
+from app.studio.creative import run_creative
+from app.studio.errors import StudioError
+from app.studio.files import StudioFiles
+from app.studio.images import run_image
+from app.studio.media import MediaTools
+from app.studio.publisher import run_publish
+from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, RetryLater
+from app.studio.settings import StudioSettings, studio_settings
+from app.studio.uploads import run_asset
+
+log = get_logger("worker.studio")
+
+STUDIO = AgentSpec("studio", "Spasta Studio worker", "media")
+POLL_SECONDS = 3.0
+LEASE_SECONDS = 180
+# Also the shortest time between two progress writes: the database is on a slow disk.
+BEAT_SECONDS = 15.0
+
+
+@dataclass(frozen=True, slots=True)
+class Lane:
+    name: str
+    handlers: dict[str, Handler]
+    per_brand: int = 1
+    total: int = 1
+
+
+# --- lanes -------------------------------------------------------------------------------------
+
+
+LANES: tuple[Lane, ...] = (
+    Lane(
+        "library",
+        {
+            "import": importer.run_import,
+            "asset": run_asset,
+            "retention": retention.run_retention,
+            "recheck": retention.run_recheck,
+            "library": library.run_library,
+            "discover": discovery.run_discover,
+        },
+    ),
+    # Slow and limited copies to another disk; nothing else waits for them.
+    Lane("backup", {"backup": backup.run_backup}),
+    # One encoder at a time for all brands together; they take turns.
+    Lane(
+        "media",
+        {
+            "render": rendering.run_render,
+            "part": rendering.run_part,
+            "proxy": rendering.run_proxy,
+            "qa": qa.run_qa,
+        },
+    ),
+    # One Claude job at a time, waited for here and run by the isolated runner.
+    Lane("creative", {"creative": run_creative}),
+    # Pictures by OpenAI: waiting for the network, no work for this server.
+    Lane("image", {"image": run_image}, per_brand=1, total=3),
+    # One slot per brand: MotionDozze, SVSKHD and SevenHills Tirupati never wait for each other.
+    Lane("publish", {"publish": run_publish}, per_brand=1, total=3),
+)
+
+
+# --- running ------------------------------------------------------------------------------------
+
+
+class StudioWorker:
+    def __init__(
+        self,
+        settings: Settings,
+        studio: StudioSettings,
+        maker: async_sessionmaker[AsyncSession],
+        lanes: tuple[Lane, ...] = LANES,
+        transport: httpx.AsyncBaseTransport | None = None,
+        tools: MediaTools | None = None,
+    ) -> None:
+        self.settings, self.studio, self.maker, self.lanes = settings, studio, maker, lanes
+        self.files = StudioFiles(settings, studio)
+        self.transport = transport
+        self.tools = tools or MediaTools(settings)
+        self.worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
+        self.stopping = asyncio.Event()
+        self.paused = False
+        self.running: dict[str, str] = {}
+
+    async def run_once(self, lane: Lane) -> bool:
+        """Run one job of the lane. False when nothing was due."""
+        async with self.maker() as db, db.begin():
+            job = await jobs.claim(
+                db,
+                list(lane.handlers),
+                owner=self.worker_id,
+                lease_s=LEASE_SECONDS,
+                per_brand=lane.per_brand,
+                total=lane.total,
+            )
+        if job is None:
+            return False
+        assert job.lease_token is not None
+        run = JobRun(
+            job, self.settings, self.studio, self.files, self.maker, self.tools, self.transport
+        )
+        self.running[str(job.id)] = job.kind
+        beat = asyncio.create_task(self._beat(run, job.lease_token))
+        try:
+            await self._execute(run, job.lease_token, lane.handlers[job.kind])
+        finally:
+            beat.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await beat
+            self.running.pop(str(job.id), None)
+        return True
+
+    async def _beat(self, run: JobRun, token: uuid.UUID) -> None:
+        while True:
+            await asyncio.sleep(BEAT_SECONDS)
+            try:
+                async with self.maker() as db, db.begin():
+                    state = await jobs.heartbeat(
+                        db, run.job.id, token, lease_s=LEASE_SECONDS, progress=run.progress
+                    )
+            except Exception as exc:  # a database hiccup; the lease outlives several beats
+                log.warning("studio_heartbeat_failed", error=type(exc).__name__)
+                continue
+            if state == "cancel":
+                run.cancel.set()
+                run.stop.set()
+            elif state == "lost":
+                run.lost.set()
+                run.stop.set()
+                return
+
+    async def _execute(self, run: JobRun, token: uuid.UUID, handler: Handler) -> None:
+        job = run.job
+        ctx = {"job": str(job.id), "kind": job.kind, "brand": job.brand_id}
+        try:
+            outcome = await handler(run)
+            async with self.maker() as db, db.begin():
+                result = (await outcome.apply(db) if outcome.apply else None) or outcome.result
+                if not await jobs.finish(
+                    db, job.id, token, outcome.status, result=result,
+                    error_code=outcome.code, error=outcome.message,
+                ):  # fmt: skip
+                    await db.rollback()
+                    log.warning("studio_job_lease_lost", **ctx)
+                    return
+            log.info("studio_job_ended", status=outcome.status, code=outcome.code, **ctx)
+        except Cancelled:
+            await self._end(job, token, "cancelled", "cancelled", "Cancelled.")
+        except NeedsReview as exc:
+            log.warning("studio_job_needs_review", code=exc.code, **ctx)
+            await self._end(job, token, "needs_review", exc.code, exc.message)
+        except RetryLater as exc:
+            log.warning("studio_job_retry", code=exc.code, **ctx)
+            await self._retry(job, exc.code, exc.message, exc.delay_s)
+        except StudioError as exc:
+            log.info("studio_job_failed", code=exc.code, **ctx)
+            if exc.status >= 500:  # the disk or a tool is unavailable right now
+                await self._retry(job, exc.code, exc.message, None)
+            else:
+                await self._end(job, token, "failed", exc.code, exc.message)
+        except Exception as exc:
+            # The traceback goes to the log under the job id; the person sees a safe message.
+            log.exception("studio_job_error", error=type(exc).__name__, **ctx)
+            message = f"Unexpected {type(exc).__name__}; see the log for job {job.id}."
+            if job.on_lease_loss == "review":
+                await self._end(job, token, "needs_review", "outcome_unknown", message)
+            else:
+                await self._retry(job, "internal_error", message, None)
+
+    async def _end(
+        self, job: StudioJob, token: uuid.UUID, status: str, code: str, message: str
+    ) -> None:
+        async with self.maker() as db, db.begin():
+            await jobs.finish(db, job.id, token, status, error_code=code, error=message)
+
+    async def _retry(self, job: StudioJob, code: str, message: str, delay: int | None) -> None:
+        async with self.maker() as db, db.begin():
+            await jobs.retry_later(db, job, code, message, delay_s=delay)
+
+    async def serve_lane(self, lane: Lane) -> None:
+        while not self.stopping.is_set():
+            worked = False
+            if not self.paused:
+                try:
+                    worked = await self.run_once(lane)
+                except Exception as exc:  # e.g. the database restarts: this lane tries again
+                    log.exception("studio_lane_error", lane=lane.name, error=type(exc).__name__)
+            if not worked:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self.stopping.wait(), POLL_SECONDS)
+
+
+async def main() -> int:
+    settings = await app_settings.worker_settings()
+    configure_logging(settings.LOG_LEVEL)
+    # FFmpeg and Chromium read files from outside as our children: they cannot read our memory.
+    if not make_non_dumpable():
+        log.warning("studio_worker_dumpable")
+    check_data_root(settings)  # refuse to run without the HDD
+    engine = build_engine(settings)
+    maker = build_sessionmaker(engine)
+    worker = StudioWorker(settings, studio_settings(), maker)
+    worker.files.require_mount()
+    if (by := await asyncio.to_thread(renders.maker, worker.files, worker.studio)).engine:
+        await asyncio.to_thread(draw.announce, worker.files.root, by.engine)
+    removed = await asyncio.to_thread(worker.files.clean_temp)
+    if removed:
+        log.info("studio_temp_cleaned", removed=removed)
+
+    def state() -> tuple[str, dict[str, Any]]:
+        return "busy" if worker.running else "idle", {
+            "jobs": dict(worker.running),
+            "worker_id": worker.worker_id,
+        }
+
+    def on_paused(p: bool) -> None:
+        worker.paused = p
+
+    beat = Heartbeat(
+        AgentRegistry(maker), STUDIO, settings.AGENT_HEARTBEAT_SECONDS, state, on_paused
+    )
+    beat.start()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, worker.stopping.set)
+    # The OpenAI key and prices come from Aureon's settings; a change restarts this worker.
+    app_settings.start_worker_watch(
+        settings, maker, worker.stopping, ("OPENAI_", "AI_MODEL_PRICES"), None
+    )
+    log.info("studio_worker_started", worker_id=worker.worker_id)
+    # One loop per slot, so one brand's long upload leaves the others their own.
+    lanes = [
+        asyncio.create_task(worker.serve_lane(lane))
+        for lane in worker.lanes
+        for _ in range(lane.total)
+    ]
+    try:
+        await worker.stopping.wait()
+        # A job still running after this is taken over when its lease expires.
+        await asyncio.wait(lanes, timeout=45)
+    finally:
+        for t in lanes:
+            t.cancel()
+        await asyncio.gather(*lanes, return_exceptions=True)
+        await beat.stop()
+        await engine.dispose()
+        log.info("studio_worker_stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    app_settings.run_worker(main, "app.workers.studio")

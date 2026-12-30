@@ -320,6 +320,13 @@ async def _capture(
     return bytes(out)
 
 
+async def tool_output(
+    settings: Settings, argv: list[str], *, cwd: Path, timeout_s: float, cap: int
+) -> bytes:
+    """What a sandboxed tool prints, at most `cap` bytes. Raises like `run_tool`."""
+    return await _capture(settings, argv, cwd=cwd, timeout_s=timeout_s, cap=cap)
+
+
 # --- sniffing and probing ----------------------------------------------------------------
 
 

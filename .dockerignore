@@ -10,3 +10,5 @@ venv
 tests
 docs
 deploy
+studio-engine/node_modules
+studio-engine/dist

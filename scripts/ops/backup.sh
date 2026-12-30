@@ -7,7 +7,8 @@
 # Writes ${BACKUP_DIR}/aureon-<UTC stamp>/ on the HDD:
 #   db-schemas.dump       pg_dump -Fc of the schemas this app owns (OWNED_SCHEMAS in lib.sh:
 #                         core audit ai agents trading dhan mt5 github spasta aureon devops
-#                         orch music plugins fitness places learning builder profile)
+#                         orch music plugins fitness places learning builder profile
+#                         studio)
 #   db-public.dump        pg_dump -Fc of the public finance tables + aureon_alembic_version
 #   public-functions.sql  definitions of the functions those tables use as defaults
 #   data.tar              DATA_ROOT subdirs (BACKUP_DATA_DIRS: images finance-attachments

@@ -11,7 +11,9 @@ Each run collects what needs a human:
 - pending approval requests that expire within ALERTS_APPROVAL_EXPIRY_MINUTES (the approval
   engine already announces the expiry itself);
 - the Dhan session (API key login, or the manual token): expired, or expiring within
-  DHAN_SESSION_ALERT_MINUTES. Keyed by the expiry time, so a new login starts fresh.
+  DHAN_SESSION_ALERT_MINUTES. Keyed by the expiry time, so a new login starts fresh;
+- Spasta Studio posts that need a person, were missed or failed in the last day, and publishing
+  accounts that must be connected again (app/studio/alerts.py).
 
 and sends each through the Phase 20 Discord adapter. Deduplicated: one alert per fingerprint
 per ALERTS_DEDUP_MINUTES (a Redis key; an in-process map without Redis). Each delivery first
@@ -48,6 +50,7 @@ from app.models.repairs import INCIDENT_ACTIVE, Incident
 from app.services import dhan_auth
 from app.services.incidents import stale_threshold
 from app.services.integrations import read_backup_status
+from app.studio import alerts as studio_alerts
 
 log = get_logger("services.alerts")
 
@@ -60,7 +63,7 @@ Sender = Callable[[Settings, Mapping[str, Any]], Awaitable[bool]]
 
 @dataclass(frozen=True, slots=True)
 class Alert:
-    kind: str  # incident | heartbeat | backup | approval | dhan_session
+    kind: str  # incident | heartbeat | backup | approval | dhan_session | studio_*
     fingerprint: str
     severity: str
     title: str
@@ -168,6 +171,10 @@ async def collect(
                 f"{req.target}: {req.summary or ''}"[:400],
                 f"/dev/approvals/{req.id}",
             )
+        )
+    for kind, key, severity, title, detail in await studio_alerts.collect(maker):
+        alerts.append(
+            Alert(kind, _fp(kind, key), severity, title, detail[:400], studio_alerts.PATH)
         )
     return alerts, info
 
