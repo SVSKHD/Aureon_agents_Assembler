@@ -4,12 +4,13 @@ what the server makes of them (docs/58-studio-phase2.md)."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.studio import drawable, footage, patches, renders
+from app.studio import compositor, documents, drawable, footage, patches, renders
 from app.studio.errors import StudioError
 
 CASES = json.loads(
@@ -133,3 +134,63 @@ def test_only_what_is_heard_makes_the_sound_again() -> None:
         key(_clip(keyframes=_speed((0, 2, "linear")))),
     }  # fmt: skip
     assert len(others | {before}) == 4
+
+
+def _apply(doc: dict[str, Any], *rows: dict[str, Any]) -> dict[str, Any]:
+    from pydantic import TypeAdapter
+
+    parsed = TypeAdapter(list[patches.Patch]).validate_python(list(rows))
+    return patches.apply(doc, parsed, patches.Scope(), lambda _: {"seconds": 3600.0})
+
+
+def test_no_request_can_ask_for_endless_work() -> None:
+    far = _speed((-(10**15), 0.25, "bezier"), (0, 4, "linear"))
+    long = _speed((0, 0.25, "bezier"), (1_000_000, 0.26, "linear"))
+    began = time.monotonic()
+    for rows in (
+        [{"op": "update", "clipId": "c",
+          "value": {"sourceIn": 1e15, "extend": "loop", "keyframes": far}},
+         {"op": "trim", "clipId": "c", "edge": "start", "delta": -1}],
+        [{"op": "update", "sceneId": "s", "value": {"duration": 10**13}}],
+        [{"op": "update", "clipId": "c", "value": {"sourceIn": 1e308 * 10}}],
+        [{"op": "update", "clipId": "c", "value": {"keyframes": [
+            {"prop": "speed", "frame": float("nan"), "value": 1}]}}],
+        [{"op": "update", "clipId": "c", "value": {"keyframes": [
+            {"prop": "speed", "frame": 0, "value": 1, "easing": "bezier", "bezier": [1, 2]},
+            {"prop": "speed", "frame": 9, "value": 2}]}},
+         {"op": "split", "clipId": "c", "frame": 5}],
+    ):  # fmt: skip
+        with pytest.raises(StudioError):
+            _apply(_doc(_clip()), *rows)
+    # A short clip on a long ramp is worked out only as far as it goes.
+    new = _apply(_doc(_clip()), {"op": "update", "clipId": "c", "value": {"keyframes": long}})
+    assert footage.changing(new["clips"][0]) == 60
+    assert time.monotonic() - began < 2
+
+
+def test_a_document_with_speeds_the_editor_refuses_is_refused() -> None:
+    def check(*clips: dict[str, Any], inside: dict[str, Any] | None = None) -> None:
+        comps = [{"id": "x", "clips": [inside]}] if inside else []
+        documents._check_speeds({"schema": 5, "clips": list(clips), "compositions": comps})
+
+    check(_clip(keyframes=_speed((0, 0.25, "linear"), (9, 4, "linear"))))
+    for value in (100, 0, 10**400, "#ffffff", True):
+        bad = _clip(keyframes=[{"prop": "speed", "frame": 0, "value": value}])
+        with pytest.raises(StudioError):
+            check(bad)
+        with pytest.raises(StudioError):
+            check(inside=bad)
+    ramp = _speed((0, 1, "linear"), (150_000, 2, "linear"))
+    check(_clip(duration=150_000, keyframes=ramp))
+    with pytest.raises(StudioError):
+        check(*[_clip(duration=150_000, keyframes=ramp)] * 2)
+
+
+def test_the_kept_pictures_share_one_allowance() -> None:
+    st = compositor.Studio("ffmpeg", {}, Path("/nonexistent"))
+    src = compositor.Source(Path("/nonexistent"), {})
+    readers = [compositor.Frames(st, src, 30, (1080, 1920)) for _ in range(6)]
+    for i, r in enumerate(readers):
+        r.share(i + 1)
+    assert readers[0].most == 11
+    assert sum(r.most * 1080 * 1920 * 4 for r in readers) < 260_000_000

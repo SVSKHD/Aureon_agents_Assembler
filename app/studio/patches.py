@@ -9,6 +9,7 @@ locked clip, track or scene, or anything outside the scope it was allowed for, c
 from __future__ import annotations
 
 import math
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
@@ -25,6 +26,8 @@ Id = Annotated[str, Field(pattern=IDENT)]
 Frame = Annotated[int, Field(ge=0, le=1_000_000)]
 
 AUDIO = ("voiceover", "music", "sfx")
+LONGEST = 1_000_000  # frames, as in the schema
+SECONDS = 20.0  # for all patches of one request
 TIMED = (*AUDIO, "video", "animation", "subtitle")
 ACCEPTS = {
     "audio": AUDIO,
@@ -214,11 +217,12 @@ def _end(p: Doc, c: Doc) -> int:
     return int(_find(p, "scenes", c["sceneId"])["duration"]) if c["sceneId"] else total(p)
 
 
-def _source_max(p: Doc, c: Doc, info: Info) -> float:
+def _source_max(p: Doc, c: Doc, info: Info, most: float) -> float:
+    """How long the source of a clip lasts; of a speed ramp only up to `most` frames are looked at."""
     seconds = _seconds(c, info)
     if not seconds or c["extend"] != "none":
         return math.inf
-    return footage.left(c, seconds, p["fps"])
+    return footage.left(c, seconds, p["fps"], most)
 
 
 def _check(p: Doc, c: Doc, info: Info) -> None:
@@ -229,15 +233,18 @@ def _check(p: Doc, c: Doc, info: Info) -> None:
         raise fail(f"“{name}” must last at least one frame.")
     if not (c["sourceIn"] >= 0 and c["sourceFps"] > 0 and 0.25 <= c["speed"] <= 4):
         raise fail(f"“{name}” has an invalid source position or speed.")
+    if c["duration"] > LONGEST or not math.isfinite(c["sourceIn"]):
+        raise fail(f"“{name}” is too long.")
+    if any(type(k["frame"]) is not int or abs(k["frame"]) > LONGEST for k in c["keyframes"]):
+        raise fail(f"“{name}” has a keyframe at an impossible place.")
     if any(
-        k["prop"] == "speed"
-        and not (isinstance(k["value"], (int, float)) and 0.25 <= k["value"] <= 4)
+        k["prop"] == "speed" and not (type(k["value"]) in (int, float) and 0.25 <= k["value"] <= 4)
         for k in c["keyframes"]
     ):
         raise fail(f"“{name}”: every speed key must be between 0.25 and 4.")
     if c["start"] + c["duration"] > _end(p, c):
         raise fail(f"“{name}” would run past its end.")
-    if c["duration"] > _source_max(p, c, info):
+    if c["duration"] > _source_max(p, c, info, c["duration"]):
         raise fail(f"“{name}” would run past the end of its source. Set loop or freeze.")
 
 
@@ -351,11 +358,12 @@ def _trim(p: Doc, x: Trim, info: Info) -> Doc:
     c = _find(p, "clips", x.clipId)
     _guard(p, c)
     if x.edge == "end":
-        most = min(_end(p, c) - c["start"], _source_max(p, c, info), c["duration"] + x.delta)
+        most = min(_end(p, c) - c["start"], c["duration"] + x.delta)
+        most = min(most, _source_max(p, c, info, max(1, most)))
         return _put(p, c["id"], {**c, "duration": int(max(1, most))})
     back = c["start"]  # it may start earlier only as far as there is unused source
     if _moves(c) and c.get("assetId"):
-        room = footage.before(c, _seconds(c, info), p["fps"])
+        room = footage.before(c, _seconds(c, info), p["fps"], back)
         back = int(min(back, room))
     d = max(-back, min(c["duration"] - 1, x.delta))
     new = {
@@ -539,8 +547,8 @@ def _insert_frames(p: Doc, x: InsertFrames, info: Info) -> Doc:
 
 def _length(p: Doc, sid: str, frames: Any, info: Info) -> Doc:
     scene = _find(p, "scenes", sid)
-    if type(frames) is not int or frames < 1:
-        raise fail("A scene must last at least one frame.")
+    if type(frames) is not int or not 1 <= frames <= LONGEST:
+        raise fail(f"A scene must last from one frame to {LONGEST}.")
     was, first = scene["duration"], starts(p)[sid]
     end, more, whole = first + was, frames - was, total(p)
     if not more:
@@ -552,7 +560,8 @@ def _length(p: Doc, sid: str, frames: Any, info: Info) -> Doc:
             _guard(p, c)
 
     def longer(c: Doc) -> Doc:
-        return {**c, "duration": int(min(c["duration"] + more, _source_max(p, c, info)))}
+        most = c["duration"] + more
+        return {**c, "duration": int(min(most, _source_max(p, c, info, most)))}
 
     clips = []
     for c in p["clips"]:
@@ -599,7 +608,7 @@ def _one(p: Doc, x: Patch, info: Info) -> Doc:
                 # backwards it begins as far in as it needs, or at the end of a shorter file
                 need, seconds = -footage.span(new, c["duration"], p["fps"]), _seconds(new, info)
                 new["sourceIn"] = _number(min(need, seconds * p["fps"]) if seconds else need)
-            if c["duration"] > _source_max(p, new, info):
+            if c["duration"] > _source_max(p, new, info, c["duration"]):
                 new["extend"] = "hold"  # shorter footage holds its last frame
             return _put(p, x.clipId, new)
         case Split():
@@ -660,12 +669,19 @@ def outside(old: Doc, new: Doc, scope: Scope) -> list[str]:
 
 def apply(old: Doc, rows: list[Patch], scope: Scope, info: Info) -> Doc:
     """The changed copy, or nothing. It still has to be validated (`projects.revise` does)."""
-    new = old
+    new, until = old, time.monotonic() + SECONDS
     try:
         for x in rows:
+            if time.monotonic() > until:
+                raise fail("That is too much work at once. Send fewer patches.")
             new = _one(new, x, info)
         beyond = outside(old, new, scope)
-    except (KeyError, TypeError) as exc:  # a schema 3 or 4 import, or a clip without its fields
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as exc:  # a schema 3 or 4 import, or a clip without its fields
         raise fail(f"A field is missing or has the wrong type: {exc}.") from None
     # A layer whose parent is gone stays where its own transform puts it.
     ids = {c["id"] for c in new["clips"]}

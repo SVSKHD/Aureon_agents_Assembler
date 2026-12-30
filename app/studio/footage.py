@@ -13,9 +13,11 @@ from itertools import pairwise
 from typing import Any
 
 from app.studio.drawable import ease
+from app.studio.errors import StudioError
 
 Clip = Mapping[str, Any]
 SLOWEST, FASTEST = 0.25, 4.0
+MOST = 200_000  # frames of changing speed that one sum, and one document, may have; each costs time
 
 
 def _keys(c: Clip) -> list[dict[str, Any]]:
@@ -48,11 +50,21 @@ def _runs(
         length = n["frame"] - k["frame"]
         ends.append((k["frame"], n["frame"], k, k["value"], n["value"] - k["value"], length))
     ends.append((last["frame"], math.inf, None, last["value"], 0, 1))
-    return [
+    out = [
         (int(max(a, x)), int(min(b, y)), k, v, by, n)
         for x, y, k, v, by, n in ends
         if max(a, x) < min(b, y)
     ]
+    if sum(y - x for x, y, k, _, by, _ in out if k is not None and by) > MOST:
+        raise StudioError(422, "ramp_too_long", "The speed changes over too long a time.")
+    return out
+
+
+def changing(c: Clip) -> int:
+    """How many frames of a clip run at a changing speed: what working out its places costs."""
+    keys = _keys(c)
+    pairs = [(k["frame"], n["frame"]) for k, n in pairwise(keys) if k["value"] != n["value"]]
+    return sum(max(0, min(c["duration"], b) - max(0, a)) for a, b in pairs)
 
 
 def played(c: Clip, frames: int) -> float:
@@ -73,15 +85,15 @@ def played(c: Clip, frames: int) -> float:
     return out if frames >= 0 else -out
 
 
-def within(c: Clip, room: float, step: int = 1) -> int:
+def within(c: Clip, room: float, step: int = 1, most: float = math.inf) -> int:
     """The most whole frames whose footage fits in `room`, after the start of the clip or, with
-    -1, before it."""
+    -1, before it. A ramp is not looked at beyond `most` frames, which is then the answer."""
     if not (keys := _keys(c)):
         return max(0, math.floor(room / c["speed"] + 1e-6))
-    most, room = math.ceil(max(0.0, room) / SLOWEST) + 1, room + 1e-6
+    far, room = int(min(math.ceil(max(0.0, room) / SLOWEST) + 1, max(0, most))), room + 1e-6
     if room < 0:
         return 0
-    runs = _runs(keys, 0, most) if step > 0 else _runs(keys, -most, 0)[::-1]
+    runs = _runs(keys, 0, far) if step > 0 else _runs(keys, -far, 0)[::-1]
     count, used = 0, 0.0
     for x, y, k, v, by, n in runs:
         if k is None or not by:
@@ -104,21 +116,21 @@ def span(c: Clip, frames: int, fps: float) -> float:
     return played(c, frames) * float(c["sourceFps"]) / fps * (-1 if c.get("reverse") else 1)
 
 
-def left(c: Clip, seconds: float, fps: float) -> int:
+def left(c: Clip, seconds: float, fps: float, most: float = math.inf) -> int:
     """How many project frames of its file a clip has from its source position on. The length is
     stored in whole milliseconds; the last frame may have been rounded away."""
     at = c["sourceIn"] / c["sourceFps"]
     if c.get("reverse"):  # what lies before the position, which may be the very end of the file
-        return 0 if at > seconds + 0.002 else within(c, at * fps)
-    return within(c, (seconds + 0.0005 - at) * fps)
+        return 0 if at > seconds + 0.002 else within(c, at * fps, most=most)
+    return within(c, (seconds + 0.0005 - at) * fps, most=most)
 
 
-def before(c: Clip, seconds: float | None, fps: float) -> float:
+def before(c: Clip, seconds: float | None, fps: float, most: float = math.inf) -> float:
     """How many frames earlier a clip can start before its footage runs out."""
     at = c["sourceIn"] / c["sourceFps"]
     if not c.get("reverse"):
-        return within(c, at * fps, -1)
-    return within(c, max(0.0, seconds - at + 0.0005) * fps, -1) if seconds else math.inf
+        return within(c, at * fps, -1, most)
+    return within(c, max(0.0, seconds - at + 0.0005) * fps, -1, most) if seconds else math.inf
 
 
 def settled(c: Clip, at: float, seconds: float | None) -> float:

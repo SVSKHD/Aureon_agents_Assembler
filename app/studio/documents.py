@@ -253,8 +253,20 @@ def _check_sources(data: dict[str, Any], seconds: Mapping[str, Any]) -> None:
         length = seconds.get(c.get("assetId") or "")
         if not length or c["extend"] != "none":
             continue
-        if c["duration"] > footage.left(c, length, data["fps"]):
+        if c["duration"] > footage.left(c, length, data["fps"], c["duration"]):
             raise _bad(f"Clip {c['id']} runs past the end of its file: loop, hold or shorten it.")
+
+
+def _check_speeds(data: dict[str, Any]) -> None:
+    """Speed keys the editor takes, and no more of them than can be worked out in a moment."""
+    changing = 0
+    for c in layers(data):
+        values = [k["value"] for k in c.get("keyframes") or [] if k["prop"] == "speed"]
+        if any(type(v) not in (int, float) or not 0.25 <= v <= 4 for v in values):
+            raise _bad(f"Clip {c['id']}: every speed key must be between 0.25 and 4.")
+        changing += footage.changing(c) if values else 0
+    if changing > footage.MOST:
+        raise _bad(f"Speed may change over at most {footage.MOST} frames of a project.")
 
 
 def _check_times(data: dict[str, Any], scenes: dict[str, dict[str, Any]]) -> None:
@@ -328,6 +340,7 @@ def validate_timeline(
         _check_compositions(data, tracks, clips)
         _check_times(data, scenes)
         _check_look(clips)
+        _check_speeds(data)
         _check_sources(data, seconds or {})
         if any(r not in asset_ids for r in timeline_assets(data)):
             raise _bad("The timeline uses an asset that is not registered.", "missing_asset")

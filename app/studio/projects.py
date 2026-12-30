@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+import anyio.to_thread
 from sqlalchemy import Date, cast, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -277,7 +278,9 @@ async def revise(
         if cur.timeline is None:
             raise StudioError(422, "flattened_project", "A flattened video has no native timeline.")
         known = await get_assets(db, brand, project_id)
-        validation = validate_timeline(timeline, brand, project_id, set(known), lengths_of(known))
+        validation = await anyio.to_thread.run_sync(  # a long one takes its time
+            validate_timeline, timeline, brand, project_id, set(known), lengths_of(known)
+        )
         compose.check_locks(cur.timeline, timeline)
         if timeline["schema"] == 5:
             # The editor keeps the post's words and cover in the document; they follow from there.

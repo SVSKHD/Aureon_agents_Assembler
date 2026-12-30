@@ -262,6 +262,8 @@ class Running:
                 self.videos.pop(next(iter(self.videos)))[1].close()
             size = src.media["width"], src.media["height"]
             have = asset, Frames(self.st, src, float(Fraction(src.media["fps"])), size)
+        # Pictures kept for footage that runs backwards share one allowance.
+        have[1].share(1 + sum(bool(v.kept) for _, v in self.videos.values()))
         self.videos[clip] = have  # the last one used is the last one closed
         return have[1].get(number(src, second))
 

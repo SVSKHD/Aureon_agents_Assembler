@@ -265,6 +265,9 @@ def test_backwards_frames_need_few_starts(
             assert len(back.kept) <= 10
         assert len(opened) <= starts, opened
         back.close()
+    late = compositor.Frames(st, src, 30, (320, 240))  # the file ends before its own number says
+    assert [late.get(n) for n in (62, 61, 59, 58)] == [right[59], right[59], right[59], right[58]]
+    late.close()
     there.close()
 
 

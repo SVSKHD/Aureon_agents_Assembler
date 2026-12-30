@@ -187,7 +187,11 @@ class Frames:
         self.ended = False
         self.asked = -1  # the number asked for last
         self.kept: dict[int, bytes] = {}
-        self.most = max(2, KEPT // (size[0] * size[1] * 4))
+        self.share(1)
+
+    def share(self, readers: int) -> None:
+        """How many readers keep pictures: each may keep its part of KEPT."""
+        self.most = max(2, KEPT // (readers * self.size[0] * self.size[1] * 4))
 
     def _open(self, n: int) -> None:
         self.close()
@@ -210,7 +214,15 @@ class Frames:
         self.at, self.ended = n - 1, False
 
     def get(self, n: int) -> bytes | None:
-        """Frame n as RGBA; the last one after the end. None = the file has no such picture."""
+        """Frame n as RGBA; the last one after the end. None = the file has no picture."""
+        out = self._get(n)
+        for earlier in (n - self.most, 0):  # it may hold fewer pictures than it says
+            if out is None and n > 0:
+                self._open(max(0, earlier))
+                out = self._get(n)
+        return out
+
+    def _get(self, n: int) -> bytes | None:
         back, self.asked = self.asked - n, n
         if n in self.kept:
             return self.kept[n]
