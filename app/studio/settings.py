@@ -13,8 +13,19 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import Depends
-from pydantic import Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class SyncRule(BaseModel):
+    """How finished videos of one production folder become projects."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The project of the folder `reels/2027-01-01-0600` is `<prefix>2027-01-01-0600`.
+    prefix: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
+    # Noted with every file of a new project. A replaced file keeps the note of the old one.
+    license: str = Field(default="", max_length=500)
 
 
 class StudioSettings(BaseSettings):
@@ -59,6 +70,10 @@ class StudioSettings(BaseSettings):
     # {"campaign": "/studio-content/motiondozze-campaign"}}. The worker needs them mounted
     # (deploy/compose.studio-content.yaml). The name stays when the path changes.
     STUDIO_CONTENT_ROOTS: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # Keep a project of every finished video of these folders, always with the newest video:
+    # {"motiondozze": {"campaign": {"prefix": "mdz-", "license": "..."}}}. Empty = off. Videos are
+    # copied into Studio's own directory; the folder itself is never written to.
+    STUDIO_CONTENT_SYNC: dict[str, dict[str, SyncRule]] = Field(default_factory=dict)
     # How often the worker looks at their schedules and render queue. A changed folder is scanned
     # by itself. 0 = only when somebody asks.
     STUDIO_CONTENT_WATCH_SECONDS: int = Field(default=60, ge=0, le=86400)

@@ -34,7 +34,7 @@ from app.models.studio import (
     StudioProject,
     StudioPublication,
 )
-from app.studio import copies, jobs, projects
+from app.studio import copies, jobs, projects, protection
 from app.studio.errors import StudioError
 from app.studio.files import Identity, StudioFiles
 from app.studio.rendering import record
@@ -131,6 +131,8 @@ async def inspect(db: AsyncSession, brand: str, pid: str, *, lock: bool = False)
     )  # fmt: skip
     if busy is not None:
         s.reasons.append("work_running")
+    if await protection.in_campaign(db, brand, pid):
+        s.reasons.append("campaign")
     if not s.files and not s.archived:
         s.reasons.append("nothing_to_archive")
     return s

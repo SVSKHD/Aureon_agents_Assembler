@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
 from app.models.studio import StudioBrand, StudioContentItem, StudioContentSource
-from app.studio import campaign, discovery, jobs
+from app.studio import campaign, discovery, jobs, sync
 from app.studio.errors import StudioError
 from app.studio.settings import StudioSettings
 
@@ -121,6 +121,8 @@ class Watcher:
                 await _source(db, brand, QUEUE, queue is not None, queue or {})
         if seen:
             await self._scan(brand, seen)
+            async with self.maker() as db, db.begin():  # videos that a scan has read
+                await sync.queue(db, self.studio, brand)
 
     async def _scan(self, brand: str, seen: dict[str, Look]) -> None:
         signs, now = {n: s.sign for n, s in seen.items() if s.available}, time.monotonic()

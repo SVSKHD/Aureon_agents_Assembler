@@ -158,6 +158,16 @@ async def list_revisions(
 # --- revisions -------------------------------------------------------------------------------
 
 
+def visual_of(
+    video: str | None, timeline: dict[str, Any] | None = None,
+    assets: dict[str, str] | None = None, frame_edit: dict[str, Any] | None = None,
+) -> str:  # fmt: skip
+    """The fingerprint of picture and sound. With a video alone: that video, unedited."""
+    return hash_obj(
+        {"video": video, "timeline": timeline, "assets": assets or {}, "frameEdit": frame_edit}
+    )
+
+
 async def new_revision(
     db: AsyncSession,
     *,
@@ -181,14 +191,10 @@ async def new_revision(
     hashes = {k: a.sha256 for k, a in assets.items()}
     shown = compose.shown(timeline) if timeline else None
     seen = {r for c in shown["clips"] for r in asset_refs(c)} if shown else set()
-    visual = hash_obj(
-        {
-            "video": hashes[video_asset_id] if video_asset_id else None,
-            "timeline": shown,
-            "assets": {k: hashes[k] for k in sorted(seen)},
-            "frameEdit": frame_edit,
-        }
-    )
+    visual = visual_of(
+        hashes[video_asset_id] if video_asset_id else None,
+        shown, {k: hashes[k] for k in sorted(seen)}, frame_edit,
+    )  # fmt: skip
     content = hash_obj(
         {
             "title": title,
@@ -235,9 +241,10 @@ async def revise(
     project_id: str,
     *,
     base_revision: int,
-    actor: uuid.UUID,
+    actor: uuid.UUID | None,
     title: str = UNSET,
     caption: str = UNSET,
+    video_asset_id: str = UNSET,
     cover_asset_id: str | None = UNSET,
     timeline: dict[str, Any] | None = UNSET,
     frame_edit: dict[str, Any] | None = UNSET,
@@ -253,8 +260,14 @@ async def revise(
             409, "revision_conflict", f"The project is at revision {p.current_revision}; reload it."
         )
     cur = await get_revision(db, brand, project_id, base_revision)
-    first = cur if base_revision == 1 else await get_revision(db, brand, project_id, 1)
     validation = cur.timeline_validation
+    video = cur.video_asset_id if video_asset_id is UNSET else video_asset_id
+    if cur.timeline is None and video is not None:  # it may have got another video since
+        assets = await get_assets(db, brand, project_id, [video])
+        untouched = visual_of(assets[video].sha256)
+    else:
+        first = cur if base_revision == 1 else await get_revision(db, brand, project_id, 1)
+        untouched = first.visual_hash
     if timeline is UNSET:
         timeline = cur.timeline
     elif timeline is None:
@@ -284,12 +297,12 @@ async def revise(
         number=base_revision + 1,
         title=cur.title if title is UNSET else title,
         caption=cur.caption if caption is UNSET else caption,
-        video_asset_id=cur.video_asset_id,
+        video_asset_id=video,
         cover_asset_id=cur.cover_asset_id if cover_asset_id is UNSET else cover_asset_id,
         timeline=timeline,
         timeline_validation=validation,
         frame_edit=cur.frame_edit if frame_edit is UNSET else frame_edit,
-        original_visual_hash=first.visual_hash,
+        original_visual_hash=untouched,
         note=note,
         actor=actor,
     )
@@ -354,7 +367,7 @@ async def end_approvals(
 async def _release(
     db: AsyncSession,
     ended: list[uuid.UUID],
-    actor: uuid.UUID,
+    actor: uuid.UUID | None,
     replacement: StudioApproval | None = None,
 ) -> None:
     from app.studio import publications  # it builds on this module

@@ -54,20 +54,28 @@ async def _summaries(
         .where(a.brand_id == brand, a.sha256.in_({i.video_sha256 for i in rows if i.video_sha256}))
     )  # fmt: skip
     project: dict[str, tuple[str, str | None]] = {}
-    # The first project by name, but one that still has the video before one that does not.
-    for sha, pid, aid, usable in sorted(own.tuples(), key=lambda r: (r[0], not r[3], r[1], r[2])):
+    follows = {i.video_sha256: i.project_id for i in rows if i.project_id}
+    # The project that follows this content, then the first one by name; but one that still has
+    # the video before one that does not.
+    for sha, pid, aid, usable in sorted(
+        own.tuples(), key=lambda r: (r[0], not r[3], follows.get(r[0]) != r[1], r[1], r[2])
+    ):
         project.setdefault(sha, (pid, aid if usable else None))
     out = []
     for i in rows:
         source, _, path = i.source_key.partition(":")
         there = {f["role"] for f in i.files if f["available"]}
+        own_id: str | None
+        own_id, asset = project.get(i.video_sha256 or "", (None, None))
+        if i.project_id is not None and own_id != i.project_id:  # its own project goes first
+            own_id, asset = i.project_id, None
         out.append(
             StudioContentSummary(
                 id=i.id, source=source, path=path, title=i.title, labels=StudioLabels(**i.labels),
                 seconds=i.seconds, video_sha256=i.video_sha256, video_available="video" in there,
                 cover_available="cover" in there, posts=i.posts, readings=len(i.readings),
-                project_id=project.get(i.video_sha256 or "", (None, None))[0],
-                project_asset_id=project.get(i.video_sha256 or "", (None, None))[1],
+                project_id=own_id, project_asset_id=asset,
+                project_waiting=bool(i.synced.get("waiting")),
                 video_path=calendar.file_path(i, "video"),
                 cover_path=calendar.file_path(i, "cover") or calendar.file_path(i, "image"),
                 stage=i.stage, scheduled_at=i.scheduled_at, schedule=i.schedule,

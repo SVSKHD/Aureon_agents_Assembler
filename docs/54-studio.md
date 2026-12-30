@@ -46,6 +46,18 @@ then the export.
 
 Lists never contain timelines; `GET .../revisions/{n}` returns the full one.
 
+`POST .../projects/{id}/archive` puts a project away: it is read-only and leaves the list
+(`GET .../projects?state=archived` shows it). `POST .../restore` brings it back as it was. No file, revision,
+approval or post is deleted or moved, and **Studio has no way to delete a project**. It is refused
+(`project_in_use`) while something counts on the project; `in_use` of a project says what:
+
+- `approved`: an approval of which nothing was posted yet;
+- `posts_open`: a post that is waiting, on its way or of unknown outcome;
+- `campaign`: a production folder outside Studio plans or posts its video;
+- `work_running`: a job is waiting or running.
+
+Freeing disk space (below) leaves the videos of such a campaign alone too.
+
 ## Editing
 
 | | |
@@ -127,6 +139,11 @@ there is one for exactly this picture and sound, else 202 with a job.
 - `native`: one picture part per scene and one sound part. A part comes from the editor's compositor
   (register the file, then `POST .../parts {revision, part, key, asset_id}`), from a creative job, or
   from Studio's own compositor.
+
+`POST .../versions {asset_id, side, quality, codec}` makes a finished video smaller or gives it another
+quality (`high`, `standard`, `small`) or codec (`h264`, `hevc`). `side` is the shorter side in pixels: 480,
+720, 1080, 1440 or 2160, never more than the video has. It is a file to download: it cannot be approved in
+place of the export, and its `version_of` names the video it was made of.
 
 A job reads and compares the content of each file it uses once. Before every later use, and again
 before its result is kept, it looks at the file's size, time and number; a file that changed in
@@ -422,8 +439,27 @@ platform is asked and no login is opened.
 - Such posts are in `performance` with `discovered=true` and in the weekly report. One that Studio published
   itself counts once.
 
-**To edit such a video in Studio**, a person puts its folder into `projects/<brand>/` on the media disk and
-imports it. Studio plays and edits only files below its own directory.
+Studio edits only files below its own directory. A person can put a folder into `projects/<brand>/` on the
+media disk and import it, or Studio follows the folder by itself:
+
+### Projects that follow a folder
+
+`STUDIO_CONTENT_SYNC` names the folders whose finished videos become projects (`app/studio/sync.py`), for any
+brand: `{"motiondozze": {"campaign": {"prefix": "mdz-", "license": "..."}}}`. Empty = off.
+
+- A video whose stage is `completed`, `scheduled` or `published` gets the project `<prefix><its folder's
+  name>`: one flat video with cover, title, caption, narration and script. The lines of the caption that name
+  somebody else's work become the attribution. An imported project of that name, or else with that video, is
+  used instead of a new one. One project follows one content.
+- When the folder replaces the video, the cover, the title or the caption, the project gets a new revision.
+  **Older revisions and their files stay.**
+- What a person changed stays. A title, caption or cover follows only while it is still the one that came
+  from the folder. A project with a timeline or cuts, with an approval that was not posted, or with a waiting
+  post keeps its video; the new one is added to its files and named in `campaign.waiting_asset_id`. `POST
+  .../projects/{id}/campaign-version {base_revision, expect_approval}` continues with it.
+- The videos are copied at 2 MB/s, because the folder may replace them at any time and approved bytes must
+  stay what they were. A copy that is not the scanned file is refused. The folder is never written to.
+- An archived project is not followed; a restored one is again. A job that failed is tried again the next day.
 
 Set it up with `STUDIO_CONTENT_ROOTS` and, for folders that are not on the media disk,
 `deploy/compose.studio-content.yaml` (its header has an example). Without them there is nothing to scan.

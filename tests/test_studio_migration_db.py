@@ -271,3 +271,18 @@ async def test_schedules_outside_studio_can_be_forgotten(scratch: str) -> None:
     for args in (("upgrade", "0070"), ("downgrade", "0069"), ("upgrade", "0070")):
         r = await asyncio.to_thread(_alembic, scratch, *args)
         assert r.returncode == 0, r.stderr[-2000:]
+
+
+async def test_a_project_follows_one_content_of_its_own_brand(scratch: str) -> None:
+    for args in (("upgrade", "0071"), ("downgrade", "0070"), ("upgrade", "0071")):
+        r = await asyncio.to_thread(_alembic, scratch, *args)
+        assert r.returncode == 0, r.stderr[-2000:]
+    await _sql(scratch, "INSERT INTO studio.projects (brand_id, id) VALUES ('svskhd', 'p')")
+    row = "INSERT INTO studio.content_items (brand_id, source_key, title, project_id) VALUES "
+    await _sql(scratch, row + "('svskhd', 'a:1', 't', 'p'), ('svskhd', 'a:2', 't', NULL)")
+    with pytest.raises(Exception, match="uq_content_items_project"):
+        await _sql(scratch, row + "('svskhd', 'a:3', 't', 'p')")
+    with pytest.raises(Exception, match="fk_content_items_project"):
+        await _sql(scratch, row + "('motiondozze', 'a:4', 't', 'p')")
+    r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0070")
+    assert r.returncode == 0, r.stderr[-2000:]

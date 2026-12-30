@@ -31,6 +31,7 @@ from app.studio.run import Cancelled, JobRun, Outcome
 
 PIECE_TIMEOUT_S = 1800.0
 FILE_TIMEOUT_S = 3600.0
+VERSION_RENDERER = "version-1"
 
 
 def _remove(path: Path) -> None:
@@ -77,7 +78,7 @@ def record(run: JobRun, event: str, **details: Any) -> Any:
 
 async def store(
     run: JobRun, file: Path, *, asset_id: str, role: str, facts: dict[str, Any],
-    meta: dict[str, Any], visual_hash: str | None = None,
+    meta: dict[str, Any], visual_hash: str | None = None, check: bool = True,
 ) -> Outcome:  # fmt: skip
     """Move a finished video to its place; the asset is registered with the job's end."""
     job, pid = run.job, str(run.job.project_id)
@@ -97,11 +98,12 @@ async def store(
         )  # fmt: skip
         await db.flush()
         record(run, f"{role}_made", asset=asset_id, sha256=found.sha256)(db)
-        if role == "export":  # what is going to be approved is checked without being asked
-            check = {"asset_id": asset_id}  # the key a person's request for it has too
+        # What is going to be approved is checked without being asked.
+        if role == "export" and check:
+            ask = {"asset_id": asset_id}  # the key a person's request for it has too
             await jobs.submit(
-                db, brand=job.brand_id, project_id=pid, kind="qa", payload=check,
-                idempotency_key=hash_obj([pid, check]), created_by=job.created_by,
+                db, brand=job.brand_id, project_id=pid, kind="qa", payload=ask,
+                idempotency_key=hash_obj([pid, ask]), created_by=job.created_by,
             )  # fmt: skip
         return {"asset_id": asset_id, "reused": False}
 
@@ -395,4 +397,58 @@ async def run_proxy(run: JobRun) -> Outcome:
         return await store(
             run, out, asset_id=_free_id(assets, base), role="proxy", facts=got,
             meta={"proxyOf": source.id},
+        )  # fmt: skip
+
+
+# --- versions of a finished video ----------------------------------------------------------------
+
+
+def short_side(source: StudioAsset) -> int:
+    m = (source.meta or {}).get("media") or {}
+    return min(int(m.get("width") or 0), int(m.get("height") or 0)) // 2 * 2
+
+
+async def run_version(run: JobRun) -> Outcome:
+    """The finished video in another size, quality or codec. It is a file to download: what is
+    approved and posted stays the export itself."""
+    brand, pid, p = run.job.brand_id, str(run.job.project_id), run.job.payload
+    async with run.maker() as db:
+        assets = await projects.get_assets(db, brand, pid)
+        db.expunge_all()
+    source = assets[p["asset_id"]]
+    wish = {k: p[k] for k in ("side", "quality", "codec")}
+    base = f"version-{hash_obj([VERSION_RENDERER, source.sha256, wish])[:24]}"
+    for a in assets.values():
+        if a.id.startswith(base) and run.files.present(a):
+            return Outcome({"asset_id": a.id, "reused": True})
+    await run.verify(source)
+    src = run.files.path(source.path)
+    facts = await run.tools.probe(src, source.media_type)
+    fps = frame_rate(facts.get("fps"))
+    if fps is None:
+        raise StudioError(422, "not_a_video", "A version is made of a video.")
+
+    def share(done: float) -> None:
+        run.progress = int(95 * done)
+
+    async with work_dir(run) as work:
+        out = work / "version.mp4"
+        await run.tools.run(
+            media.version_args(
+                src, out, side=wish["side"], quality=wish["quality"], codec=wish["codec"],
+                fps=fps, constant=facts["constantRate"], copy_sound=facts["audio"] == "aac",
+                threads=run.tools.threads,
+            ),
+            cwd=work, timeout_s=FILE_TIMEOUT_S, stop=run.stop, seconds=facts["seconds"],
+            on_part=share,
+        )  # fmt: skip
+        got = await run.tools.probe(out, "video/mp4")
+        if facts["constantRate"]:
+            _expect(got["frames"] == facts["frames"], "its frames")
+        _expect(got["codec"] == wish["codec"], "its codec")
+        _expect(bool(got["audio"]) == bool(facts["audio"]), "its sound")
+        await run.unchanged()
+        return await store(
+            run, out, asset_id=_free_id(assets, base), role="export", facts=got,
+            meta={"versionOf": source.id, "settings": wish}, check=False,
         )  # fmt: skip
