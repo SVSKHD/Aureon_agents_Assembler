@@ -121,13 +121,31 @@ def before(c: Clip, seconds: float | None, fps: float) -> float:
     return within(c, max(0.0, seconds - at + 0.0005) * fps, -1) if seconds else math.inf
 
 
-def still(c: Clip, frame: int, fps: float) -> int:
+def settled(c: Clip, at: float, seconds: float | None) -> float:
+    """Where a part of a backwards clip begins. Before the beginning of the file a loop goes on from
+    its end, in (0, end]; anything else stays at the beginning."""
+    if not c.get("reverse") or round(at, 6) > 0:
+        return at
+    if c["extend"] != "loop" or not seconds:
+        return 0
+    end = seconds * c["sourceFps"]
+    return float(at % end or end)
+
+
+def still(c: Clip, frame: int, fps: float, seconds: float | None) -> int:
     """The source frame that a clip shows at one of its frames, to hold it."""
     at, rate = c["sourceIn"] / c["sourceFps"], c["sourceFps"]
+    if c["extend"] == "freeze" and (c.get("reverse") or ramped(c)):
+        return max(0, math.floor(c["sourceIn"] + 1e-3))
     if not (c.get("reverse") or ramped(c)):
         return max(0, math.floor(c["sourceIn"] + span(c, frame + 1, fps) - 1 + 0.5))
+    loop = c["extend"] == "loop"
     if c.get("reverse"):
-        t = max(0.0, at - played(c, frame + 1) / fps + 0.001)
+        t = at - played(c, frame + 1) / fps + 0.001
+        if t < 0:
+            t = t % seconds if loop and seconds else 0
     else:
         t = at + played(c, frame) / fps
+    if seconds and t >= seconds:
+        t = t % seconds if loop else max(0, seconds - 1 / rate)
     return max(0, math.floor(t * rate + 1e-3))

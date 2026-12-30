@@ -21,6 +21,19 @@ interfaces and against the API.
 Rules that are stricter than in the editor: an unknown field and a path such as `a//x.mp4` are refused,
 where the editor drops or accepts them silently.
 
+### Speed, backwards footage and pan
+
+Optional additions to schema 5; a document without them keeps its hashes and its finished parts.
+
+- keyframes of `speed` (0.25 to 4): the speed counts in the middle of each frame, and the sums are the
+  place in the file. `app/studio/footage.py` does what the editor's `frames.ts` does; the test compares
+  them on clips the editor worked out (`footage.json`).
+- clip `reverse`: `sourceIn` is the later end, up to 2 ms past the end of the file.
+- track `pan`, -1 to 1.
+- effects `colorWheels`, `curves`, `keyer` and `shapeMask`.
+
+Only the editor's own engine draws and mixes them. The simple compositor refuses each by name.
+
 ### Files of a project made in the browser
 
 A timeline may only name files the project has on the server. So: create the project without them (or

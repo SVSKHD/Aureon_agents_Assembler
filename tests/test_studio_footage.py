@@ -47,23 +47,33 @@ def test_the_same_places_as_in_the_editor() -> None:
         assert footage.played(c, r["at"]) == near(r["played"], abs=1e-6)
         assert footage.played(c, -r["at"]) == near(r["back"], abs=1e-6)
         assert footage.span(c, c["duration"], fps) == near(r["span"], abs=1e-6)
-        assert footage.left(c, r["seconds"], fps) == r["left"]
+        if c["extend"] == "none":  # else it never runs out
+            assert footage.left(c, r["seconds"], fps) == r["left"]
         assert footage.before(c, r["seconds"], fps) == r["before"]
-        if c.get("reverse") or footage.ramped(c):
-            assert footage.still(c, r["at"], fps) == r["still"]
+        assert footage.still(c, r["at"] - 1, fps, r["seconds"]) == r["still"]
     assert sum(bool(r["clip"].get("reverse")) for r in CASES) > 10
     assert sum(footage.ramped(r["clip"]) for r in CASES) > 30
 
 
 def test_cuts_and_trims_as_in_the_editor() -> None:
     for r in CASES:
-        p = _doc(r["clip"], r["fps"])
-        rows = patches._split(p, "c", r["clip"]["start"] + r["at"])["clips"]
-        if all(c["sourceIn"] >= 0 for c in r["split"]):  # else it had run out of footage before
-            assert [_where(c) for c in rows] == [_where(c) for c in r["split"]]
+        p, at = _doc(r["clip"], r["fps"]), r["clip"]["start"] + r["at"]
+
+        def info(asset: str, r: dict[str, Any] = r) -> dict[str, Any] | None:
+            seconds = r["seconds"] if asset == "a" else r.get("other")
+            return {"seconds": seconds} if seconds else None
+
+        rows = patches._split(p, "c", at, info)["clips"]
+        assert [_where(c) for c in rows] == [_where(c) for c in r["split"]]
+        rows = patches._remove(p, at, at + 1, info)["clips"]
+        assert [_where(c) for c in rows] == [_where(c) for c in r["cut"]]
         trim = patches.Trim(op="trim", clipId="c", edge="start", delta=r["delta"])
-        cut = patches._trim(p, trim, lambda _: {"seconds": r["seconds"]})
-        assert _where(cut["clips"][0]) == _where(r["trim"])
+        assert _where(patches._trim(p, trim, info)["clips"][0]) == _where(r["trim"])
+        x = patches.Replace(op="replace", clipId="c", assetId="b")
+        new = patches._one(p, x, info)["clips"][0]
+        assert new["sourceIn"] == near(r["replaced"]["sourceIn"], abs=2e-6)
+        assert new["extend"] == r["replaced"]["extend"]
+    assert sum(r["clip"]["extend"] == "loop" for r in CASES) > 10
 
 
 def test_footage_that_runs_out_is_refused() -> None:

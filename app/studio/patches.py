@@ -215,7 +215,7 @@ def _end(p: Doc, c: Doc) -> int:
 
 
 def _source_max(p: Doc, c: Doc, info: Info) -> float:
-    seconds = (info(c["assetId"]) or {}).get("seconds") if c.get("assetId") else None
+    seconds = _seconds(c, info)
     if not seconds or c["extend"] != "none":
         return math.inf
     return footage.left(c, seconds, p["fps"])
@@ -260,18 +260,24 @@ def _slice_keys(c: Doc, a: int, b: int) -> list[Doc]:
     return out
 
 
-def _shifted(p: Doc, c: Doc, frames: int) -> float | int:
+def _seconds(c: Doc, info: Info) -> float | None:
+    """How long the file of a clip is, where that is known."""
+    return (info(c["assetId"]) or {}).get("seconds") if c.get("assetId") else None
+
+
+def _shifted(p: Doc, c: Doc, frames: int, info: Info) -> float | int:
     """The source position of a clip that begins this many frames later."""
     if not _moves(c):
         return c["sourceIn"]  # type: ignore[no-any-return]
-    return max(0, _number(c["sourceIn"] + footage.span(c, frames, p["fps"])))
+    at = c["sourceIn"] + footage.span(c, frames, p["fps"])
+    return max(0, _number(footage.settled(c, at, _seconds(c, info))))
 
 
-def _piece(p: Doc, c: Doc, a: int, b: int, cid: str | None = None) -> Doc:
+def _piece(p: Doc, c: Doc, a: int, b: int, info: Info, cid: str | None = None) -> Doc:
     """The frames [a, b) of a clip: source, keyframes, fades and word times go with them."""
     out = {
         **c, "id": cid or c["id"], "start": c["start"] + a, "duration": b - a,
-        "sourceIn": _shifted(p, c, a),
+        "sourceIn": _shifted(p, c, a, info),
         "keyframes": _slice_keys(c, a, b),
     }  # fmt: skip
     for name, more in (("lead", a), ("trail", c["duration"] - b)):
@@ -331,13 +337,14 @@ def _update(p: Doc, cid: str, value: Doc, info: Info) -> Doc:
     return _put(p, cid, new)
 
 
-def _split(p: Doc, cid: str, frame: int) -> Doc:
+def _split(p: Doc, cid: str, frame: int, info: Info) -> Doc:
     c = _find(p, "clips", cid)
     _guard(p, c)
     at = frame - begin(p, c)
     if not 0 < at < c["duration"]:
         raise fail("The frame must be inside the clip.")
-    return _put(p, cid, _piece(p, c, 0, at), _piece(p, c, at, c["duration"], new_id("clip")))
+    after = _piece(p, c, at, c["duration"], info, new_id("clip"))
+    return _put(p, cid, _piece(p, c, 0, at, info), after)
 
 
 def _trim(p: Doc, x: Trim, info: Info) -> Doc:
@@ -348,14 +355,14 @@ def _trim(p: Doc, x: Trim, info: Info) -> Doc:
         return _put(p, c["id"], {**c, "duration": int(max(1, most))})
     back = c["start"]  # it may start earlier only as far as there is unused source
     if _moves(c) and c.get("assetId"):
-        room = footage.before(c, (info(c["assetId"]) or {}).get("seconds"), p["fps"])
+        room = footage.before(c, _seconds(c, info), p["fps"])
         back = int(min(back, room))
     d = max(-back, min(c["duration"] - 1, x.delta))
     new = {
         **c, "start": c["start"] + d, "duration": c["duration"] - d,
         "keyframes": [{**k, "frame": k["frame"] - d} for k in c["keyframes"]],
     }  # fmt: skip
-    new["sourceIn"] = _shifted(p, c, d)
+    new["sourceIn"] = _shifted(p, c, d, info)
     if c.get("words") is not None:
         new["words"] = [{**w, "from": w["from"] - d, "to": w["to"] - d} for w in c["words"]]
     return _put(p, c["id"], new)
@@ -378,7 +385,7 @@ def _animated(c: Doc) -> bool:
     return any(c.get(k) for k in ("keyframes", "effects", "fadeIn", "fadeOut", "words"))
 
 
-def _remove(p: Doc, a: int, b: int) -> Doc:
+def _remove(p: Doc, a: int, b: int, info: Info) -> Doc:
     whole = total(p)
     a, b = max(0, min(a, b)), min(whole, max(a, b))
     if b <= a:
@@ -420,10 +427,10 @@ def _remove(p: Doc, a: int, b: int) -> Doc:
             clips.append({**c, "start": min(first, a) - base, "duration": head + tail})
             continue
         if head:
-            clips.append({**_piece(p, c, 0, head), "start": first - base})
+            clips.append({**_piece(p, c, 0, head, info), "start": first - base})
         if tail:
             n = c["duration"]
-            part = _piece(p, c, n - tail, n, new_id("clip") if head else c["id"])
+            part = _piece(p, c, n - tail, n, info, new_id("clip") if head else c["id"])
             clips.append({**part, "start": a - base})
     rows = [
         c if c["sceneId"] else {**c, "duration": min(c["duration"], left - c["start"])}
@@ -432,7 +439,7 @@ def _remove(p: Doc, a: int, b: int) -> Doc:
     return {**q, "clips": [c for c in rows if c["duration"] > 0]}
 
 
-def _gap(p: Doc, at: int, n: int, host: str | None) -> Doc:
+def _gap(p: Doc, at: int, n: int, host: str | None, info: Info) -> Doc:
     """Move everything from frame `at` on by n frames. `host`: the scene that grows, if one does."""
     old, clips = starts(p), []
     for c in p["clips"]:
@@ -446,8 +453,9 @@ def _gap(p: Doc, at: int, n: int, host: str | None) -> Doc:
             clips.append({**c, "start": first + n - base})
             continue
         cut = at - first
-        before = _piece(p, c, 0, cut)
-        after = {**_piece(p, c, cut, c["duration"], new_id("clip")), "start": at + n - base}
+        before = _piece(p, c, 0, cut, info)
+        after = _piece(p, c, cut, c["duration"], info, new_id("clip"))
+        after["start"] = at + n - base
         if _moves(c):
             clips += [before, after]
         elif not _animated(c):
@@ -477,7 +485,7 @@ def _insert_frames(p: Doc, x: InsertFrames, info: Info) -> Doc:
             "id": new_id("scene"), "name": spec.name or "Inserted scene", "duration": n,
             "background": "#101013", "transition": {"type": "cut", "frames": 0},
         }  # fmt: skip
-        q = p if done >= whole else _gap(p, done, n, None)
+        q = p if done >= whole else _gap(p, done, n, None, info)
         return {**q, "scenes": [*q["scenes"][:index], scene, *q["scenes"][index:]]}
     host, first = scene_at(p, min(at, whole - 1))
     local = host["duration"] if at >= whole else at - first
@@ -490,7 +498,7 @@ def _insert_frames(p: Doc, x: InsertFrames, info: Info) -> Doc:
                 break
         if frozen is None:
             raise fail("A freeze frame needs video footage just before that frame.")
-    q = p if at >= whole else _gap(p, at, n, host["id"])
+    q = p if at >= whole else _gap(p, at, n, host["id"], info)
     q = {
         **q,
         "scenes": [
@@ -511,7 +519,7 @@ def _insert_frames(p: Doc, x: InsertFrames, info: Info) -> Doc:
         "fit": "contain", "assetId": spec.assetId, "name": f"Inserted {kind}",
     }  # fmt: skip
     if frozen is not None:
-        source = footage.still(frozen, at - begin(p, frozen) - 1, p["fps"])
+        source = footage.still(frozen, at - begin(p, frozen) - 1, p["fps"], _seconds(frozen, info))
         new |= {
             "trackId": frozen["trackId"], "name": "Freeze frame", "assetId": frozen["assetId"],
             "sourceFps": frozen["sourceFps"], "sourceIn": source,
@@ -538,7 +546,7 @@ def _length(p: Doc, sid: str, frames: Any, info: Info) -> Doc:
     if not more:
         return p
     if more < 0:
-        return _remove(p, first + frames, end)
+        return _remove(p, first + frames, end, info)
     for c in p["clips"]:
         if not c["sceneId"] and c["start"] + c["duration"] > end:
             _guard(p, c)
@@ -587,15 +595,15 @@ def _one(p: Doc, x: Patch, info: Info) -> Doc:
             c = _find(p, "clips", x.clipId)
             _guard(p, c)
             new = {**c, "assetId": x.assetId, "sourceIn": 0, "sourceFps": p["fps"]}
-            if c.get("reverse") and (seconds := (info(x.assetId) or {}).get("seconds")):
+            if c.get("reverse") and c["extend"] != "freeze":
                 # backwards it begins as far in as it needs, or at the end of a shorter file
-                need = -footage.span(new, c["duration"], p["fps"])
-                new["sourceIn"] = _number(min(need, seconds * p["fps"]))
+                need, seconds = -footage.span(new, c["duration"], p["fps"]), _seconds(new, info)
+                new["sourceIn"] = _number(min(need, seconds * p["fps"]) if seconds else need)
             if c["duration"] > _source_max(p, new, info):
                 new["extend"] = "hold"  # shorter footage holds its last frame
             return _put(p, x.clipId, new)
         case Split():
-            return _split(p, x.clipId, x.frame)
+            return _split(p, x.clipId, x.frame, info)
         case Trim():
             return _trim(p, x, info)
         case Reorder():
@@ -605,7 +613,7 @@ def _one(p: Doc, x: Patch, info: Info) -> Doc:
             value = {k: _plain(v) for k, v in x.value.items()}
             return _update(p, x.clipId, {"transform": {**pose, **value}}, info)
         case RemoveRange():
-            return _remove(p, x.from_, x.to)
+            return _remove(p, x.from_, x.to, info)
         case InsertFrames():
             return _insert_frames(p, x, info)
 
