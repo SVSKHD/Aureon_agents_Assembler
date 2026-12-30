@@ -108,12 +108,20 @@ async def create_project(
 
 
 async def _revised(
-    db: AsyncSession, ctx: BrandContext, project_id: str, base: int, note: str, what: str,
-    **changes: Any,
+    db: AsyncSession, ctx: BrandContext, project_id: str,
+    body: StudioEditsIn | StudioPatchesIn | StudioCutIn, what: str, **changes: Any,
 ) -> StudioEditOut:  # fmt: skip
+    base = body.base_revision
     old = await projects.get_revision(db, ctx.brand, project_id, base)
     rev, created, ended = await projects.revise(
-        db, ctx.brand, project_id, base_revision=base, actor=ctx.user_id, note=note, **changes
+        db,
+        ctx.brand,
+        project_id,
+        base_revision=base,
+        actor=ctx.user_id,
+        note=body.note,
+        expect_approval=projects.said(body),
+        **changes,
     )
     changed: list[str] = []
     if created:
@@ -152,9 +160,7 @@ async def edit_timeline(
     old = await _timeline(db, ctx.brand, project_id, body.base_revision)
     new = await anyio.to_thread.run_sync(edits.apply, old, body.edits)
     await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
-    return await _revised(
-        db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
-    )
+    return await _revised(db, ctx, project_id, body, "timeline", timeline=new)
 
 
 async def _patched(
@@ -180,9 +186,7 @@ async def patch_timeline(
     approval."""
     old, new, _ = await _patched(db, ctx.brand, project_id, body)
     await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
-    out = await _revised(
-        db, ctx, project_id, body.base_revision, body.note, "timeline", timeline=new
-    )
+    out = await _revised(db, ctx, project_id, body, "timeline", timeline=new)
     known = {row["id"] for field in ("scenes", "clips") for row in old[field]}
     return StudioPatchOut(
         **out.model_dump(),
@@ -234,9 +238,7 @@ async def cut_video(
         rev.video_asset_id
     ]
     edit = renders.frame_edit(source, body.segments, studio.STUDIO_RENDER_MAX_SECONDS)
-    return await _revised(
-        db, ctx, project_id, body.base_revision, body.note, "cuts", frame_edit=edit
-    )
+    return await _revised(db, ctx, project_id, body, "cuts", frame_edit=edit)
 
 
 @router.get(

@@ -402,6 +402,7 @@ async def create_revision(
         base_revision=body.base_revision,
         actor=ctx.user_id,
         note=body.note,
+        expect_approval=projects.said(body),
         **changes,
     )
     if created:
@@ -497,7 +498,7 @@ async def create_approval(
     await db.commit()  # no transaction is open while the files are read
     for a in media:
         await anyio.to_thread.run_sync(files.verify, a)
-    approval, ended = await projects.approve(db, artifact, ctx.user_id)
+    approval, ended = await projects.approve(db, artifact, ctx.user_id, projects.said(body))
     ctx.record(
         db,
         "approved",

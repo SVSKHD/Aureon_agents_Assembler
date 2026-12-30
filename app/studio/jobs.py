@@ -16,10 +16,21 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import CursorResult, func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    String,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.studio import StudioJob
+from app.models.studio import StudioJob, StudioPublication
 from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 
@@ -132,19 +143,29 @@ async def claim(
     lease_s: int,
     per_brand: int = 1,
     total: int = 1,
+    platform: str | None = None,
 ) -> StudioJob | None:
     """Lease the next due job, or None. The caller commits; brands take turns: the one whose
-    last job of these kinds started longest ago goes first."""
+    last job of these kinds started longest ago goes first. With `platform` only posts to that
+    platform exist for this call: they are counted, limited and take turns by themselves."""
+    mine: list[ColumnElement[bool]] = [StudioJob.kind.in_(kinds)]
+    if platform is not None:
+        mine.append(
+            exists().where(
+                cast(StudioPublication.id, String) == StudioJob.payload["publication"].astext,
+                StudioPublication.platform == platform,
+            )
+        )
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtext('studio.claim'), hashtext(:k))"),
-        {"k": ",".join(sorted(kinds))},
+        {"k": ",".join([*sorted(kinds), *([platform] if platform else [])])},
     )
     await recover(db, kinds)
     running: dict[str, int] = {
         b: n
         for b, n in await db.execute(
             select(StudioJob.brand_id, func.count())
-            .where(StudioJob.kind.in_(kinds), StudioJob.status == "running")
+            .where(*mine, StudioJob.status == "running")
             .group_by(StudioJob.brand_id)
         )
     }
@@ -153,7 +174,7 @@ async def claim(
     busy = [b for b, n in running.items() if n >= per_brand]
     turns = (
         select(StudioJob.brand_id, func.max(StudioJob.started_at).label("last"))
-        .where(StudioJob.kind.in_(kinds))
+        .where(*mine)
         .group_by(StudioJob.brand_id)
         .subquery()
     )
@@ -161,7 +182,7 @@ async def claim(
         select(StudioJob)
         .join(turns, turns.c.brand_id == StudioJob.brand_id)
         .where(
-            StudioJob.kind.in_(kinds),
+            *mine,
             StudioJob.status == "queued",
             StudioJob.run_after <= func.now(),
             StudioJob.brand_id.not_in(busy),

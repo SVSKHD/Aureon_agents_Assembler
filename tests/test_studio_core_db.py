@@ -253,6 +253,99 @@ async def test_two_editors_cannot_both_save_the_same_base(
         assert sorted(r.status_code for r in rs) == [200, 409, 409, 409, 409, 409]
 
 
+async def test_an_edit_never_ends_an_approval_the_person_did_not_see(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+) -> None:
+    make_folder(settings)
+    async with make_env() as env:
+        await grant(env, "a")
+        await grant(env, "b")
+        p = await import_project(env, settings)
+        acc = await add_account(env)
+        url = f"{API}/{BRAND}/projects/reel-1"
+
+        async def edit(base: int, title: str, **kw: Any) -> Any:
+            return await env.send(
+                "a", "POST", f"{url}/revisions", json={"base_revision": base, "title": title, **kw}
+            )
+
+        async def approvals() -> list[tuple[Any, ...]]:
+            return await env.sql(
+                "SELECT revision, status FROM studio.approvals ORDER BY approved_at"
+            )
+
+        first = (await approve(env, p, acc, who="b")).json()["id"]
+        r = await edit(1, "one", expect_approval=None)
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "approval_changed")
+        r = await edit(1, "one", expect_approval=str(uuid.uuid4()))
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "approval_changed")
+        assert await approvals() == [(1, "active")]
+        assert (await env.get("a", url)).json()["current_revision"] == 1
+        # Saving what is there already changes nothing, so there is nothing to refuse.
+        same = (await env.get("a", f"{url}/revisions/1")).json()["title"]
+        assert (await edit(1, same, expect_approval=None)).json()["number"] == 1
+
+        # A second approval does not replace one the person did not see either.
+        body = {"revision": 1, "destinations": [{"account_id": str(acc), "post_type": "reel"}]}
+        r = await env.send("a", "POST", f"{url}/approvals", json={**body, "expect_approval": None})
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "approval_changed")
+        r = await env.send("a", "POST", f"{url}/approvals", json={**body, "expect_approval": first})
+        assert r.status_code == 201
+        second = r.json()["id"]
+        r = await edit(1, "one", expect_approval=first)
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "approval_changed")
+
+        r = await edit(1, "one", expect_approval=second)
+        assert (r.status_code, r.json()["number"]) == (200, 2)
+        assert await approvals() == [(1, "invalidated"), (1, "invalidated")]
+        # The approval that was seen is gone: also a change the person should look at.
+        r = await edit(2, "two", expect_approval=second)
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "approval_changed")
+        assert (await edit(2, "two", expect_approval=None)).status_code == 200
+        # A client that says nothing keeps the behaviour of the first contract.
+        assert (await edit(3, "three")).status_code == 200
+
+
+async def test_an_approval_and_an_edit_at_the_same_moment_have_one_winner(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+) -> None:
+    make_folder(settings)
+    async with make_env() as env:
+        await grant(env, "a")
+        await grant(env, "b")
+        p = await import_project(env, settings)
+        acc = await add_account(env)
+        url = f"{API}/{BRAND}/projects/reel-1"
+        winners = set()
+        for i in range(12):
+            n = (await env.get("a", url)).json()["current_revision"]
+
+            async def change(wait: float, n: int = n, i: int = i) -> Any:
+                await asyncio.sleep(wait)
+                return await env.send(
+                    "a", "POST", f"{url}/revisions",
+                    json={"base_revision": n, "title": f"t{i}", "expect_approval": None},
+                )  # fmt: skip
+
+            e, a = await asyncio.gather(
+                change(0.004 * (i % 6)), approve(env, {**p, "current_revision": n}, acc, who="b")
+            )
+            active = await env.sql("SELECT revision FROM studio.approvals WHERE status = 'active'")
+            assert sorted((e.status_code == 200, a.status_code == 201)) == [False, True]
+            if a.status_code == 201:
+                winners.add("approval")
+                assert (e.json()["detail"]["code"], active) == ("approval_changed", [(n,)])
+                await env.sql("UPDATE studio.approvals SET status = 'withdrawn', "
+                              "ended_at = now(), ended_reason = 'test' "
+                              "WHERE status = 'active'")  # fmt: skip
+            else:
+                winners.add("edit")
+                assert (a.json()["detail"]["code"], active) == ("revision_conflict", [])
+        assert winners
+
+
 # --- the job queue -------------------------------------------------------------------------
 
 

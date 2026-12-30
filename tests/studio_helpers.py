@@ -150,7 +150,7 @@ async def drain(w: StudioWorker) -> int:
     """Run every due job, except posts: those need a fake platform."""
     n = 0
     for lane in LANES:
-        if lane.name == "publish":
+        if lane.name.startswith("publish-"):
             continue
         while await w.run_once(lane):
             n += 1

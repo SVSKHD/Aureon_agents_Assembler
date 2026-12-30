@@ -881,6 +881,17 @@
       "minItems": 1,
       "type": "array"
      },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "revision": {
       "minimum": 1.0,
       "type": "integer"
@@ -2346,6 +2357,17 @@
       "minimum": 1.0,
       "type": "integer"
      },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "note": {
       "default": "",
       "maxLength": 300,
@@ -2580,6 +2602,17 @@
       "maxItems": 200,
       "minItems": 1,
       "type": "array"
+     },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "note": {
       "default": "",
@@ -4230,6 +4263,17 @@
      "base_revision": {
       "minimum": 1.0,
       "type": "integer"
+     },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "note": {
       "default": "",
@@ -6483,6 +6527,17 @@
       "anyOf": [
        {
         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
         "type": "string"
        },
        {
