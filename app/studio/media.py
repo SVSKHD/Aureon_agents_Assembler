@@ -339,6 +339,38 @@ def pcm_args(src: Path, out: Path, *, rate: int, seconds: float, threads: int) -
     ]  # fmt: skip
 
 
+# Constant quality of each codec; both look about the same in one row.
+QUALITY = {
+    "h264": {"high": 17, "standard": 21, "small": 26},
+    "hevc": {"high": 20, "standard": 24, "small": 29},
+}
+
+
+def version_args(
+    src: Path, out: Path, *, side: int, quality: str, codec: str, fps: Fraction, constant: bool,
+    copy_sound: bool, threads: int,
+) -> list[str]:  # fmt: skip
+    """A finished video in another size, quality or codec. `side`: its shorter side in pixels."""
+    crf = str(QUALITY[codec][quality])
+    if codec == "hevc":  # hvc1: Apple's players want this name for it
+        limits = f"pools={threads}:frame-threads=1:log-level=error"
+        video = ["-c:v", "libx265", "-preset", "fast", "-crf", crf, "-x265-params", limits,
+                 "-tag:v", "hvc1"]  # fmt: skip
+    else:
+        video = ["-c:v", "libx264", "-preset", "fast", "-crf", crf, "-profile:v", "high",
+                 "-threads", str(threads)]  # fmt: skip
+    rate = ["-r", str(fps), "-fps_mode", "cfr", "-video_track_timescale", str(timescale(fps))]
+    sound = ["-c:a", "copy"] if copy_sound else ["-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+    scale = f"scale=w='if(gt(iw,ih),-2,{side})':h='if(gt(iw,ih),{side},-2)':flags=lanczos"
+    return [
+        *_QUIET, *_input(src, threads), "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", f"{scale},setsar=1,format=yuv420p", "-filter_threads", "1", *video,
+        "-g", str(max(1, round(2 * fps))), *(rate if constant else ["-fps_mode", "passthrough"]),
+        *sound, "-map_metadata", "-1", "-movflags", "+faststart", *_PROGRESS,
+        "-f", "mp4", file_arg(out),
+    ]  # fmt: skip
+
+
 def proxy_args(src: Path, out: Path, *, fps: Fraction, threads: int) -> list[str]:
     """A small copy with the same frame numbers and a key frame every second, for editing."""
     short = f"trunc(min({PROXY_SIDE},{{}})/2)*2"

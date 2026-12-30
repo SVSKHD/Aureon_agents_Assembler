@@ -41,6 +41,7 @@ from app.studio import (
     rendering,
     renders,
     retention,
+    sync,
     watch,
 )
 from app.studio import engine as draw
@@ -93,6 +94,7 @@ LANES: tuple[Lane, ...] = (
             "recheck": retention.run_recheck,
             "library": library.run_library,
             "discover": discovery.run_discover,
+            "sync": sync.run_sync,
         },
     ),
     # Slow and limited copies to another disk; nothing else waits for them.
@@ -103,6 +105,7 @@ LANES: tuple[Lane, ...] = (
         {
             "render": rendering.run_render,
             "part": rendering.run_part,
+            "version": rendering.run_version,
             "qa": qa.run_qa,
         },
     ),

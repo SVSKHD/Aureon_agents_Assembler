@@ -26,6 +26,7 @@ from app.models.studio import (
     StudioAsset,
     StudioBrand,
     StudioBrandGrant,
+    StudioContentItem,
     StudioProject,
     StudioRevision,
     StudioSocialAccount,
@@ -36,11 +37,13 @@ from app.schemas.studio import (
     StudioApprovalOut,
     StudioAssetOut,
     StudioBrandOut,
+    StudioCampaignVersionIn,
     StudioGrantIn,
     StudioGrantOut,
     StudioHealthOut,
     StudioImportIn,
     StudioJobOut,
+    StudioProjectCampaign,
     StudioProjectOut,
     StudioProjectPage,
     StudioProjectSummary,
@@ -50,8 +53,8 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, events, health, jobs, projects, qa
-from app.studio.access import BrandPath, CanApprove, CanEdit, CanView
+from app.studio import creative_delivery, events, health, jobs, projects, protection, qa, sync
+from app.studio.access import BrandContext, BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
@@ -325,10 +328,22 @@ def asset_out(a: StudioAsset) -> StudioAssetOut:
         media=a.meta.get("media"),
         visual_hash=a.visual_hash,
         proxy_of=a.meta.get("proxyOf"),
+        version_of=a.meta.get("versionOf"),
+        version=a.meta.get("settings") if a.meta.get("versionOf") else None,
         url=None
         if gone
         else f"/api/v1/studio/brands/{a.brand_id}/projects/{a.project_id}/assets/{a.id}/content",
     )
+
+
+def _campaign(i: StudioContentItem) -> StudioProjectCampaign:
+    source, _, path = i.source_key.partition(":")
+    waiting = i.synced.get("waiting")
+    return StudioProjectCampaign(
+        content_id=i.id, source=source, path=path, stage=i.stage, scheduled_at=i.scheduled_at,
+        waiting_asset_id=waiting,
+        current=waiting is None and i.synced.get("from", {}).get("video") == i.video_sha256,
+    )  # fmt: skip
 
 
 @router.get("/brands/{brand}/projects", response_model=StudioProjectPage, openapi_extra=HIDDEN)
@@ -361,14 +376,76 @@ async def get_project(project_id: ProjectId, ctx: CanView, db: DbSession) -> Stu
             StudioApproval.status == "active",
         )
     )
+    item = await db.scalar(
+        select(StudioContentItem).where(
+            StudioContentItem.brand_id == ctx.brand, StudioContentItem.project_id == project_id
+        )
+    )
     return StudioProjectOut(
         **_summary(p, r),
         labels=p.labels,
+        campaign=_campaign(item) if item else None,
+        in_use=[] if p.state == "archived" else await protection.reasons(db, ctx.brand, project_id),
         caption=r.caption,
         content_hash=r.content_hash,
         assets=[asset_out(a) for a in assets.values()],
         approval=StudioApprovalOut.model_validate(approval) if approval else None,
     )
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/archive", response_model=StudioProjectSummary,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def archive_project(project_id: ProjectId, ctx: CanEdit, db: DbSession) -> Any:
+    """Put a project away: it becomes read-only and leaves the list. Nothing is deleted. Refused
+    (409 `project_in_use`) while an approval, a waiting post, a running campaign or a job needs
+    it."""
+    p, changed = await protection.archive(db, ctx.brand, project_id)
+    return await _put(ctx, db, p, "project_archived" if changed else None)
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/restore", response_model=StudioProjectSummary,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def restore_project(project_id: ProjectId, ctx: CanEdit, db: DbSession) -> Any:
+    """Bring an archived project back, as it was."""
+    p, changed = await protection.restore(db, ctx.brand, project_id)
+    return await _put(ctx, db, p, "project_restored" if changed else None)
+
+
+async def _put(
+    ctx: BrandContext, db: DbSession, p: StudioProject, event: str | None
+) -> StudioProjectSummary:
+    if event:
+        ctx.record(db, event, project=p.id)
+    r = await projects.get_revision(db, ctx.brand, p.id, p.current_revision)
+    out = StudioProjectSummary(**_summary(p, r))
+    await db.commit()
+    return out
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/campaign-version", response_model=StudioRevisionOut,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def take_campaign_version(
+    project_id: ProjectId, body: StudioCampaignVersionIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Continue with the campaign's newer video. Cuts of the older one end; your own title,
+    caption and cover stay, and so does every older revision. Ends the active approval."""
+    rev, created, ended = await sync.take(
+        db, ctx.brand, project_id, base_revision=body.base_revision, actor=ctx.user_id,
+        expect_approval=projects.said(body),
+    )  # fmt: skip
+    if created:
+        ctx.record(
+            db, "campaign_version_taken", project=project_id, revision=rev.number,
+            approvals_ended=[str(a) for a in ended],
+        )  # fmt: skip
+    await db.commit()
+    return rev
 
 
 @router.get(

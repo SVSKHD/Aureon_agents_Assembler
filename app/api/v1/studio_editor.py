@@ -5,7 +5,7 @@ POST   .../projects/{id}/edits | patches | cuts           a new revision from sm
 POST   .../projects/{id}/patches/preview                  what patches would change
 GET    .../projects/{id}/revisions/{n}/outline | clips    parts of a timeline
 GET    .../projects/{id}/revisions/{n}/render-plan        what exists, what has to be made
-POST   .../projects/{id}/parts | renders | proxies | overviews   background jobs
+POST   .../projects/{id}/parts | renders | proxies | overviews | versions   background jobs
 GET    .../projects/{id}/assets/{aid}/overview | strip | wave    what a timeline draws of a file
 POST   .../projects/{id}/uploads, PUT .../{uid}, POST .../{uid}/complete
 POST   .../projects/{id}/assets                           a file already in the folder
@@ -57,6 +57,8 @@ from app.schemas.studio import (
     StudioUploadDone,
     StudioUploadIn,
     StudioUploadOut,
+    StudioVersionIn,
+    StudioVersionSettings,
 )
 from app.studio import (
     creative_delivery,
@@ -66,6 +68,7 @@ from app.studio import (
     overview,
     patches,
     projects,
+    rendering,
     renders,
     uploads,
 )
@@ -401,13 +404,16 @@ async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
     priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
+    active: bool = True,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
     `repeat`: the result may have been removed since, so a finished job may run again; it
     returns at once when the result is still there. `key`: names work that must happen once,
     whatever the request says. `rest`: how long failed work is left alone; until then its failed
-    job is the answer."""
+    job is the answer. The project is locked, so that nobody archives it in between;
+    `active` False: this work may be done for an archived one too."""
+    await projects.get_project(db, ctx.brand, project_id, lock=True, active=active)
     job, created = await jobs.submit(
         db,
         brand=ctx.brand,
@@ -491,6 +497,40 @@ async def make_proxy(
         "proxy",
         body.model_dump(),
         repeat=True,
+    )
+
+
+@router.post(
+    PROJECT + "/versions",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
+)
+async def make_version(
+    project_id: ProjectId, body: StudioVersionIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Make a finished video smaller, or give it another quality or codec, to download it. What is
+    approved and posted stays the export."""
+    await projects.get_project(db, ctx.brand, project_id, active=True)
+    source = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]
+    if source.role not in ("original_video", "export") or (source.meta or {}).get("versionOf"):
+        raise StudioError(422, "not_an_export", "Choose the project's video or an export of it.")
+    require_available(source)
+    most = rendering.short_side(source)
+    if not most:
+        raise StudioError(422, "unreadable_media", "The size of this video is not known.")
+    if most < 240:
+        raise StudioError(422, "video_too_small", "This video is too small for another version.")
+    if not source.meta["media"].get("squarePixels", True):
+        raise StudioError(422, "unusual_pixels", "This video's pixels are not square.")
+    if body.side is not None and body.side > most:
+        raise StudioError(422, "larger_than_video", f"The video has {most} pixels on that side.")
+    wish = StudioVersionSettings(
+        side=body.side or min(most, 2160), quality=body.quality, codec=body.codec
+    )
+    return await queue_work(
+        db, ctx, project_id, "version", {"asset_id": source.id, **wish.model_dump()}, repeat=True
     )
 
 

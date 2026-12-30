@@ -240,6 +240,41 @@ async def test_a_large_video_gets_a_540_pixel_proxy(settings: Settings, tmp_path
         assert facts["audio"] is None
 
 
+@pytest.mark.parametrize("codec", ["h264", "hevc"])
+async def test_a_version_keeps_every_frame_and_the_sound_in_step(
+    settings: Settings, source: Path, tmp_path: Path, codec: str
+) -> None:
+    out, tone = tmp_path / "v.mp4", tmp_path / "tone.mp4"
+
+    def args(src: Path, side: int, quality: str = "high") -> list[str]:
+        return media.version_args(
+            src, out, side=side, quality=quality, codec=codec, fps=Fraction(25), constant=True,
+            copy_sound=True, threads=1,
+        )  # fmt: skip
+
+    await _run(settings, args(source, W), tmp_path, seconds=4)
+    facts = await media.MediaTools(settings).probe(out, "video/mp4")
+    assert (facts["codec"], facts["width"], facts["height"], facts["frames"]) == (codec, W, H, 100)
+    assert facts["constantRate"] and facts["faststart"] and facts["audio"] == "aac"
+    got = frame_numbers(out)
+    assert all(abs(a - b) <= 1 for a, b in zip(got, range(100), strict=True))
+    tag = b"hvc1" if codec == "hevc" else b"avc1"  # what Apple's players look for
+    assert tag in out.read_bytes()
+    ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=25:d=2",
+        "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=2",
+        "-af", "volume=0:enable='lt(t,1)'", "-c:v", "libx264", "-c:a", "aac", str(tone),
+    )  # fmt: skip
+    sizes = []
+    for quality in ("high", "small"):
+        await _run(settings, args(tone, 480, quality), tmp_path)
+        facts = await media.MediaTools(settings).probe(out, "video/mp4")
+        assert (facts["width"], facts["height"], facts["frames"]) == (480, 854, 50)
+        assert _sound_starts(out) == pytest.approx(1.0, abs=0.005)
+        sizes.append(out.stat().st_size)
+    assert sizes[1] < sizes[0]
+
+
 async def test_a_stop_ends_ffmpeg_and_a_failure_names_itself(
     settings: Settings, source: Path, tmp_path: Path
 ) -> None:

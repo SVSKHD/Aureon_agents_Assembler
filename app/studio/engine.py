@@ -61,7 +61,10 @@ class Engine:
 
 def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine | None:
     """The engine installed here, or else what the worker wrote down about its own (the API runs in
-    another image but has to know what the worker can draw). None = nothing known yet."""
+    another image but has to know what the worker can draw). None = nothing known yet. `page` is
+    the built page, or a folder with one page per version of the editor's code, named EDITOR."""
+    if (Path(page) / EDITOR / "index.html").is_file():
+        page = str(Path(page) / EDITOR)
     if (Path(page) / "index.html").is_file() and Path(chrome).is_file():
         version, fonts = _built(page, chrome)
         return Engine(f"{VERSION}:{version}", fonts, Path(page), chrome, sandbox, EDITOR)
@@ -83,7 +86,10 @@ def announce(root: Path, e: Engine) -> None:
 def _built(page: str, chrome: str) -> tuple[str, dict[str, list[list[int]]]]:
     """(a hash of the page and the browser, {font family: its characters})."""
     files = sorted(p for p in Path(page).rglob("*") if p.is_file())
-    h = hashlib.sha256(str(Path(chrome).stat().st_size).encode())
+    size = Path(chrome).stat().st_size
+    h = hashlib.sha256(str(size).encode())
+    if size < 65536:  # a script that starts the browser and names its version
+        h.update(Path(chrome).read_bytes())
     for p in files:
         h.update(p.relative_to(page).as_posix().encode() + b"\0" + p.read_bytes())
     css = "".join(p.read_text() for p in files if p.suffix == ".css")

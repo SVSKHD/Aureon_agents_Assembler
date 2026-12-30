@@ -91,6 +91,13 @@ class StudioJobOut(Out):
     finished_at: datetime | None
 
 
+class StudioVersionSettings(In):
+    # The shorter side in pixels.
+    side: int = Field(ge=240, le=2160)
+    quality: Literal["high", "standard", "small"] = "standard"
+    codec: Literal["h264", "hevc"] = "h264"
+
+
 class StudioAssetOut(Out):
     id: str
     role: str
@@ -111,6 +118,9 @@ class StudioAssetOut(Out):
     visual_hash: str | None
     # Proxies: the video this is a small copy of, with the same frame numbers.
     proxy_of: str | None
+    # Versions: the finished video this is a copy of, in another size, quality or codec.
+    version_of: str | None = None
+    version: StudioVersionSettings | None = None
 
 
 class StudioRevisionSummary(Out):
@@ -177,8 +187,30 @@ class StudioLabels(In):
     _text = field_validator("topic", "format", "hook")(_no_nul)
 
 
+class StudioProjectCampaign(BaseModel):
+    """The content of a production folder outside Studio that this project follows."""
+
+    content_id: uuid.UUID
+    source: str
+    path: str
+    stage: str | None
+    scheduled_at: datetime | None
+    # The project shows the campaign's present video.
+    current: bool
+    # A newer video of the campaign, among the project's files, that a person has to decide about.
+    waiting_asset_id: str | None
+
+
+class StudioCampaignVersionIn(ExpectsApproval):
+    base_revision: int = Field(ge=1)
+
+
 class StudioProjectOut(StudioProjectSummary):
     labels: StudioLabels
+    # Null: it follows no campaign.
+    campaign: StudioProjectCampaign | None = None
+    # Why it cannot be archived: approved, posts_open, campaign, work_running. Empty: it can.
+    in_use: list[str] = Field(default_factory=list)
     caption: str
     content_hash: str
     assets: list[StudioAssetOut]
@@ -528,6 +560,14 @@ class StudioPartIn(In):
     # The key the plan showed; an edit made meanwhile refuses the delivery.
     key: str = Field(pattern=SHA256)
     asset_id: AssetId
+
+
+class StudioVersionIn(In):
+    asset_id: AssetId
+    # Left out: the size of the video. A video is never made larger.
+    side: Literal[480, 720, 1080, 1440, 2160] | None = None
+    quality: Literal["high", "standard", "small"] = "standard"
+    codec: Literal["h264", "hevc"] = "h264"
 
 
 class StudioProxyIn(In):
@@ -1280,7 +1320,8 @@ class StudioMediaState(BaseModel):
 
     keep: bool
     can_archive: bool
-    # Why not: kept, not_published, posts_open, edited_since, work_running, nothing_to_archive.
+    # Why not: kept, not_published, posts_open, edited_since, work_running, campaign (a production
+    # folder outside Studio still uses the video), nothing_to_archive.
     reasons: list[str]
     files: int
     bytes: int
@@ -1602,9 +1643,11 @@ class StudioContentSummary(BaseModel):
     video_sha256: str | None
     video_available: bool
     cover_available: bool
-    # A Studio project of this brand that has the same video, and the video in it.
+    # The Studio project of this content, or another one with the same video; and the video in it.
     project_id: str | None
     project_asset_id: str | None
+    # A newer video of this content waits in that project for a person's decision.
+    project_waiting: bool = False
     # For .../content/{id}/file, while the file is there.
     video_path: str | None
     cover_path: str | None

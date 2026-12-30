@@ -426,7 +426,7 @@ async def submit(
     by: Maker | None = None,
 ) -> tuple[StudioAsset | None, StudioJob | None, bool]:
     """(finished video, job, job is new). A finished video means that nothing has to be made."""
-    await projects.get_project(db, brand, project_id, active=True)
+    await projects.get_project(db, brand, project_id, lock=True, active=True)
     rev = await projects.get_revision(db, brand, project_id, revision)
     assets = await projects.get_assets(db, brand, project_id)
     p = plan(rev, assets)

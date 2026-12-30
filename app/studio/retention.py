@@ -34,7 +34,7 @@ from app.models.studio import (
     StudioProject,
     StudioPublication,
 )
-from app.studio import copies, jobs, projects
+from app.studio import copies, jobs, projects, protection
 from app.studio.errors import StudioError
 from app.studio.files import Identity, StudioFiles
 from app.studio.rendering import record
@@ -131,6 +131,8 @@ async def inspect(db: AsyncSession, brand: str, pid: str, *, lock: bool = False)
     )  # fmt: skip
     if busy is not None:
         s.reasons.append("work_running")
+    if await protection.in_campaign(db, brand, pid):
+        s.reasons.append("campaign")
     if not s.files and not s.archived:
         s.reasons.append("nothing_to_archive")
     return s
@@ -148,7 +150,8 @@ def purge_at(s: State, studio: StudioSettings) -> datetime | None:
 
 def settle(files: StudioFiles, assets: list[StudioAsset]) -> dict[str, list[str]]:
     """Move files to where the database says they belong. Safe to repeat at any time; a file
-    that is not the registered one is never moved or deleted."""
+    that is not the registered one is never moved or deleted. One that cannot go to its place,
+    because another file is there, does not hold up the others."""
     out: dict[str, list[str]] = {"moved": [], "deleted": [], "missing": []}
     for a in assets:
         want = Identity(a.bytes, a.mtime_ns, a.inode)
@@ -161,7 +164,13 @@ def settle(files: StudioFiles, assets: list[StudioAsset]) -> dict[str, list[str]
         if a.quarantined_at is None:
             here, there = there, here
         if files.identity(here) == want:
-            files.move(here, there)
+            try:
+                files.move(here, there)
+            except StudioError as exc:
+                if exc.code != "file_exists":
+                    raise
+                out["missing"].append(a.id)
+                continue
             out["moved"].append(a.id)
         elif files.identity(there) != want:
             out["missing"].append(a.id)

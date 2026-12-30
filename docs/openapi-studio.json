@@ -1123,6 +1123,26 @@
        }
       ]
      },
+     "version": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioVersionSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "version_of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "visual_hash": {
       "anyOf": [
        {
@@ -1443,6 +1463,30 @@
      "at",
      "published_at",
      "permalink"
+    ],
+    "type": "object"
+   },
+   "StudioCampaignVersionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "base_revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "expect_approval": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "base_revision"
     ],
     "type": "object"
    },
@@ -2128,6 +2172,10 @@
         "type": "null"
        }
       ]
+     },
+     "project_waiting": {
+      "default": false,
+      "type": "boolean"
      },
      "readings": {
       "type": "integer"
@@ -5704,6 +5752,65 @@
     ],
     "type": "object"
    },
+   "StudioProjectCampaign": {
+    "description": "The content of a production folder outside Studio that this project follows.",
+    "properties": {
+     "content_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "current": {
+      "type": "boolean"
+     },
+     "path": {
+      "type": "string"
+     },
+     "scheduled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "source": {
+      "type": "string"
+     },
+     "stage": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "waiting_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "content_id",
+     "source",
+     "path",
+     "stage",
+     "scheduled_at",
+     "current",
+     "waiting_asset_id"
+    ],
+    "type": "object"
+   },
    "StudioProjectNewIn": {
     "additionalProperties": false,
     "description": "Either a title and a format, or the whole timeline of a project made in the browser.",
@@ -5795,6 +5902,16 @@
      "brand_id": {
       "type": "string"
      },
+     "campaign": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioProjectCampaign"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "caption": {
       "type": "string"
      },
@@ -5820,6 +5937,12 @@
      },
      "id": {
       "type": "string"
+     },
+     "in_use": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
      },
      "labels": {
       "$ref": "#/components/schemas/StudioLabels"
@@ -8387,6 +8510,84 @@
      "offset",
      "bytes",
      "max_piece_bytes"
+    ],
+    "type": "object"
+   },
+   "StudioVersionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+      "type": "string"
+     },
+     "codec": {
+      "default": "h264",
+      "enum": [
+       "h264",
+       "hevc"
+      ],
+      "type": "string"
+     },
+     "quality": {
+      "default": "standard",
+      "enum": [
+       "high",
+       "standard",
+       "small"
+      ],
+      "type": "string"
+     },
+     "side": {
+      "anyOf": [
+       {
+        "enum": [
+         480,
+         720,
+         1080,
+         1440,
+         2160
+        ],
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "asset_id"
+    ],
+    "type": "object"
+   },
+   "StudioVersionSettings": {
+    "additionalProperties": false,
+    "properties": {
+     "codec": {
+      "default": "h264",
+      "enum": [
+       "h264",
+       "hevc"
+      ],
+      "type": "string"
+     },
+     "quality": {
+      "default": "standard",
+      "enum": [
+       "high",
+       "standard",
+       "small"
+      ],
+      "type": "string"
+     },
+     "side": {
+      "maximum": 2160.0,
+      "minimum": 240.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "side"
     ],
     "type": "object"
    },
@@ -11506,6 +11707,68 @@
     "x-permission": "approve"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/archive": {
+   "post": {
+    "description": "Put a project away: it becomes read-only and leaves the list. Nothing is deleted. Refused\n(409 `project_in_use`) while an approval, a waiting post, a running campaign or a job needs\nit.",
+    "operationId": "archive_project_api_v1_studio_brands__brand__projects__project_id__archive_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProjectSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Archive Project",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/assets": {
    "post": {
     "description": "Register a file that was put into the project's folder after the import.",
@@ -11869,6 +12132,78 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/campaign-version": {
+   "post": {
+    "description": "Continue with the campaign's newer video. Cuts of the older one end; your own title,\ncaption and cover stay, and so does every older revision. Ends the active approval.",
+    "operationId": "take_campaign_version_api_v1_studio_brands__brand__projects__project_id__campaign_version_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioCampaignVersionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioRevisionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Take Campaign Version",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/cuts": {
@@ -13376,6 +13711,68 @@
     "x-permission": "edit"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/restore": {
+   "post": {
+    "description": "Bring an archived project back, as it was.",
+    "operationId": "restore_project_api_v1_studio_brands__brand__projects__project_id__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProjectSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Restore Project",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/revisions": {
    "get": {
     "description": "The revision history, newest first.",
@@ -14411,6 +14808,78 @@
      }
     },
     "summary": "Complete Upload",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/versions": {
+   "post": {
+    "description": "Make a finished video smaller, or give it another quality or codec, to download it. What is\napproved and posted stays the export.",
+    "operationId": "make_version_api_v1_studio_brands__brand__projects__project_id__versions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioVersionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Make Version",
     "tags": [
      "studio"
     ],

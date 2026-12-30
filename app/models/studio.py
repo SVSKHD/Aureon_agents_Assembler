@@ -17,7 +17,8 @@
 - library_items    media and templates a brand uses again, with their rights (migration 0066).
 - content_rules    standing orders for new drafts, each with an end (migration 0067).
 - content_items    videos found in production folders outside Studio (migration 0069), with the
-                   schedule and the stage those folders give them (0070).
+                   schedule and the stage those folders give them (0070) and the project that
+                   follows them (0071).
 - content_sources  the last look at each production folder and render queue (migration 0070).
 - media_copies     which file contents have a checked copy on another disk (migration 0068).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
@@ -642,6 +643,15 @@ class StudioContentItem(Base):
         UniqueConstraint("brand_id", "source_key", name="uq_content_items_brand_id_source_key"),
         Index("ix_content_items_video", "brand_id", "video_sha256"),
         Index("ix_content_items_scheduled", "brand_id", "scheduled_at"),
+        _project_fk("fk_content_items_project"),
+        # A project follows one content at most.
+        Index(
+            "uq_content_items_project",
+            "brand_id",
+            "project_id",
+            unique=True,
+            postgresql_where=text("project_id IS NOT NULL"),
+        ),
         {"schema": S},
     )
 
@@ -675,6 +685,9 @@ class StudioContentItem(Base):
     schedule: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     # {series, brief, note, work, quality, youtube, backup, picture}
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    # The project that follows this content (app/studio/sync.py), and what it last took from it.
+    project_id: Mapped[str | None] = mapped_column(String(120))
+    synced: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
 
 
 class StudioContentSource(Base):
