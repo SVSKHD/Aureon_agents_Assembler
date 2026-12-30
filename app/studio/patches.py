@@ -217,8 +217,8 @@ def _end(p: Doc, c: Doc) -> int:
     return int(_find(p, "scenes", c["sceneId"])["duration"]) if c["sceneId"] else total(p)
 
 
-def _source_max(p: Doc, c: Doc, info: Info, most: float) -> float:
-    """How long the source of a clip lasts; of a speed ramp only up to `most` frames are looked at."""
+def _source_max(p: Doc, c: Doc, info: Info, most: float = math.inf) -> float:
+    """How long the source of a clip lasts. Of a speed ramp only `most` frames are looked at."""
     seconds = _seconds(c, info)
     if not seconds or c["extend"] != "none":
         return math.inf
