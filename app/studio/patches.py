@@ -31,6 +31,7 @@ Frame = Annotated[int, Field(ge=0, le=1_000_000)]
 AUDIO = ("voiceover", "music", "sfx")
 LONGEST = 1_000_000  # frames, as in the schema
 SECONDS = 20.0  # for all patches of one request
+TOO_FAST = f"Speed may change over at most {footage.MOST} frames of a project."
 TIMED = (*AUDIO, "video", "animation", "subtitle")
 ACCEPTS = {
     "audio": AUDIO,
@@ -564,8 +565,14 @@ def _length(p: Doc, sid: str, frames: Any, info: Info) -> Doc:
         if not c["sceneId"] and c["start"] + c["duration"] > end:
             _guard(p, c)
 
+    changing = 0
+
     def longer(c: Doc) -> Doc:
+        nonlocal changing
         most = c["duration"] + more
+        changing += footage.changing({**c, "duration": most})
+        if changing > footage.MOST:
+            raise fail(TOO_FAST)
         return {**c, "duration": int(min(most, _source_max(p, c, info, most)))}
 
     clips = []
@@ -681,7 +688,7 @@ def apply(old: Doc, rows: list[Patch], scope: Scope, info: Info) -> Doc:
                 raise fail("That is too much work at once. Send fewer patches.")
             new = _one(new, x, info)
             if footage.all_changing(new) > footage.MOST:  # the next patch may have to add it all up
-                raise fail(f"Speed may change over at most {footage.MOST} frames of a project.")
+                raise fail(TOO_FAST)
         beyond = outside(old, new, scope)
     except (
         KeyError,
