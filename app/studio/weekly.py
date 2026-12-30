@@ -34,7 +34,7 @@ from app.models.studio import (
 )
 from app.services.app_settings import Cipher
 from app.studio import calendar
-from app.studio.calendar import IST, TIMEZONE, midnight
+from app.studio.calendar import IST, TIMEZONE, Sources, midnight
 from app.studio.errors import StudioError
 from app.studio.history import LABELS, MIN_POSTS, Post, comparisons, load, part_of_day
 from app.studio.insights import KEEP_READING, Reader, save_account
@@ -397,8 +397,9 @@ async def _accounts(
 
 
 async def build(
-    db: AsyncSession, brand: str, start_on: date, failed: dict[uuid.UUID, str] | None = None
-) -> dict[str, Any]:
+    db: AsyncSession, brand: str, start_on: date, failed: dict[uuid.UUID, str] | None = None,
+    sources: Sources | None = None,
+) -> dict[str, Any]:  # fmt: skip
     p = StudioPublication
     start, end = midnight(start_on), midnight(start_on + WEEK)
     rows = list(
@@ -426,7 +427,7 @@ async def build(
     posts = [post_result(x, start, end, before.get(x.id), last.get(x.id)) for x in rows]
     accounts = await _accounts(db, brand, start_on, failed or {})
     ahead = await calendar.entries(
-        db, [brand], start_on + WEEK, start_on + WEEK + timedelta(days=6)
+        db, [brand], start_on + WEEK, start_on + WEEK + timedelta(days=6), sources or {}
     )
     seen, _ = await load(db, brand, end - HISTORY, end - timedelta(microseconds=1), scanned=True)
     numbers: Numbers = {k: v.metrics for k, v in last.items()}
@@ -513,7 +514,7 @@ async def run(
             failed = await _read_week(reader, accounts, start_on)
             final = now >= midnight(start_on + WEEK) + FINAL_AFTER
             async with maker() as db, db.begin():
-                report = await build(db, brand, start_on, failed)
+                report = await build(db, brand, start_on, failed, studio.STUDIO_CONTENT_ROOTS)
                 if not (report["posts"] or report["accounts"] or report["posts_elsewhere"]):
                     continue
                 row = insert(r).values(

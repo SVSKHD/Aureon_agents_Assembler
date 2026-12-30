@@ -280,9 +280,8 @@ async def queue(
             raise StudioError(409, "idempotency_conflict", "This key was used for another request.")
         return before, False
     today = (await pubs.db_now(db)).astimezone(IST).date()
-    free = (
-        await calendar.entries(db, [brand], today, today + timedelta(days=SEARCH_DAYS - 1))
-    )["free_slots"]  # fmt: skip
+    until, sources = today + timedelta(days=SEARCH_DAYS - 1), studio.STUDIO_CONTENT_ROOTS
+    free = (await calendar.entries(db, [brand], today, until, sources))["free_slots"]
     slots: list[tuple[uuid.UUID, datetime]] = []
     for account_id in dict.fromkeys(accounts):
         a = await pubs.get_account(db, brand, account_id)

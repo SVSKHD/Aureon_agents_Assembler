@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
@@ -38,10 +39,21 @@ class Look:
     sign: str = ""
 
 
-def sign_of(root: Path) -> str:
+def sign_of(root: Path, campaign_here: bool = True) -> str:
     """Changes when a file directly in a reel's folder, the plan or a stored
     result changed."""
     h = hashlib.sha256()
+
+    def note(path: Path) -> None:
+        with contextlib.suppress(OSError):
+            st = path.stat(follow_symlinks=False)
+            h.update(f"{path.name} {st.st_size} {st.st_mtime_ns}\n".encode())
+
+    if not campaign_here:  # plain folders: which there are, and their records
+        for name in campaign.names(root):
+            for path in (root / name, *(root / name / m for m in discovery.MARKERS)):
+                note(path)
+        return h.hexdigest()
     for part in ("reels", "images"):
         for name in campaign.names(root / part):
             with contextlib.suppress(OSError), os.scandir(root / part / name) as it:
@@ -51,16 +63,19 @@ def sign_of(root: Path) -> str:
                         st = e.stat(follow_symlinks=False)
                         h.update(f"{part}/{name}/{e.name} {st.st_size} {st.st_mtime_ns}\n".encode())
     for rest in ("analytics", "plan.json"):
-        with contextlib.suppress(OSError):
-            h.update(f"{rest} {(root / rest).stat().st_mtime_ns}\n".encode())
+        note(root / rest)
     return h.hexdigest()
 
 
-def look(root: Path) -> Look:
+def look(root: Path, brand: str) -> Look:
     if root.is_symlink() or not root.is_dir():
         return Look()
-    said = campaign.read(root)
-    return Look(True, said, sign_of(root) if said else "")
+    try:
+        said = campaign.read(root, brand)
+    except campaign.Unreadable as exc:
+        log.info("studio_watch_unreadable", brand=brand, file=str(exc))
+        return Look()
+    return Look(True, said, sign_of(root, said is not None))
 
 
 @dataclass(slots=True)
@@ -72,9 +87,12 @@ class Watcher:
 
     async def once(self) -> None:
         """Look at every brand. A brand that fails does not hold up another one."""
-        for brand, roots in sorted(self.studio.STUDIO_CONTENT_ROOTS.items()):
+        roots = self.studio.STUDIO_CONTENT_ROOTS
+        shop = self.studio.STUDIO_RENDER_QUEUE_DIR
+        queues = await asyncio.to_thread(campaign.names, Path(shop, "queues")) if shop else []
+        for brand in sorted({*roots, *(q for q in queues if "aqua" not in q.lower())}):
             try:
-                await self.brand(brand, roots)
+                await self.brand(brand, roots.get(brand, {}))
             except Exception as exc:
                 log.warning("studio_watch_failed", brand=brand, error=type(exc).__name__)
 
@@ -82,19 +100,27 @@ class Watcher:
         def read() -> tuple[dict[str, Look], dict[str, Any] | None]:
             shop = self.studio.STUDIO_RENDER_QUEUE_DIR
             queue = campaign.queue(Path(shop), brand) if shop else None
-            return {name: look(Path(path)) for name, path in roots.items()}, queue
+            return {name: look(Path(path), brand) for name, path in roots.items()}, queue
 
         seen, queue = await asyncio.to_thread(read)
         async with self.maker() as db, db.begin():
             if not await db.scalar(select(StudioBrand.enabled).where(StudioBrand.id == brand)):
                 return
+            await discovery.lock(db, brand)
             for name, one in seen.items():
-                await _source(db, brand, name, one.available, one.said.status if one.said else {})
-                if one.said:
-                    await _records(db, brand, name, one.said)
+                try:
+                    async with db.begin_nested():
+                        status = one.said.status if one.said else {}
+                        await _source(db, brand, name, one.available, status)
+                        if one.said:
+                            await _records(db, brand, name, one.said)
+                except SQLAlchemyError as exc:  # another folder is not held up by it
+                    log.warning("studio_watch_failed", brand=brand, source=name,
+                                error=type(exc).__name__)  # fmt: skip
             if self.studio.STUDIO_RENDER_QUEUE_DIR:
                 await _source(db, brand, QUEUE, queue is not None, queue or {})
-        await self._scan(brand, seen)
+        if seen:
+            await self._scan(brand, seen)
 
     async def _scan(self, brand: str, seen: dict[str, Look]) -> None:
         signs, now = {n: s.sign for n, s in seen.items() if s.available}, time.monotonic()
@@ -116,7 +142,8 @@ class Watcher:
 
     async def run(self, stopping: asyncio.Event) -> None:
         every = self.studio.STUDIO_CONTENT_WATCH_SECONDS
-        while every and self.studio.STUDIO_CONTENT_ROOTS and not stopping.is_set():
+        asked = self.studio.STUDIO_CONTENT_ROOTS or self.studio.STUDIO_RENDER_QUEUE_DIR
+        while every and asked and not stopping.is_set():
             await self.once()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stopping.wait(), every)
@@ -140,9 +167,7 @@ async def _records(db: AsyncSession, brand: str, name: str, said: campaign.Campa
     keys = {f"{name}:{path}": rec for path, rec in said.records.items()}
     rows = {
         r.source_key: r
-        for r in await db.scalars(
-            select(i).where(i.brand_id == brand, i.source_key.in_(keys)).with_for_update()
-        )
+        for r in await db.scalars(select(i).where(i.brand_id == brand, i.source_key.in_(keys)))
     }
     for key, rec in keys.items():
         if (row := rows.get(key)) is None:
@@ -153,7 +178,8 @@ async def _records(db: AsyncSession, brand: str, name: str, said: campaign.Campa
             )  # fmt: skip
             continue
         new = {
-            "stage": rec.stage, "scheduled_at": rec.at, "schedule": rec.posts,
+            "stage": rec.stage, "scheduled_at": rec.at,
+            "schedule": discovery.merge_schedule(row.schedule, rec.posts),
             "details": discovery.merge_details(row.details, rec.details),
             "posts": discovery.merge_posts(row.posts, discovery.posts_of(rec.said)),
         }  # fmt: skip

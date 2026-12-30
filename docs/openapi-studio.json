@@ -1675,6 +1675,16 @@
       ]
      }
     },
+    "required": [
+     "series",
+     "brief",
+     "note",
+     "backup",
+     "picture",
+     "work",
+     "quality",
+     "youtube"
+    ],
     "type": "object"
    },
    "StudioContentFile": {
@@ -1968,6 +1978,7 @@
      "state": {
       "enum": [
        "waiting",
+       "sending",
        "uploaded",
        "scheduled",
        "confirming",
@@ -3199,6 +3210,7 @@
      "state": {
       "enum": [
        "waiting",
+       "sending",
        "uploaded",
        "scheduled",
        "confirming",
@@ -3309,6 +3321,15 @@
       ]
      }
     },
+    "required": [
+     "updated_at",
+     "paused",
+     "plan_outdated",
+     "buffer_hours",
+     "buffer_target",
+     "first_gap",
+     "timezone"
+    ],
     "type": "object"
    },
    "StudioFollowerPoint": {
@@ -7072,6 +7093,14 @@
       "type": "string"
      }
     },
+    "required": [
+     "state",
+     "seen_at",
+     "active",
+     "pending",
+     "failed",
+     "pictures_left"
+    ],
     "type": "object"
    },
    "StudioReportOut": {

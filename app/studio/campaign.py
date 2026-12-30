@@ -13,6 +13,7 @@ layout:
     state/images/<slot>.json the same for a picture, for Instagram alone
     state/times.json         {"<slot>": {"youtube": {"at": "2027-01-02T07:30"}}} for other times
     state/production.json    {"at", "buffer_hours", ..., "reels": {"<name>": "rendering"}}
+    state/backup-used.json   {"<slot>": "backup-1"}: this reel is posted in that slot's place
     state/PAUSED             nothing new is posted while this file is there
 
 A render queue is `<dir>/queues/<brand>/{active,pending,done,failed}/<time>-<id>.json` with the
@@ -28,7 +29,7 @@ import re
 import stat
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -39,21 +40,35 @@ STAGES = (
     "planned", "approved", "queued", "rendering", "retry", "completed", "scheduled", "published",
     "replaced",
 )  # fmt: skip
-# waiting: the publisher has not begun. uploaded: the platform has it, without a time.
-# scheduled: the platform has it and posts it by itself. confirming: sent, not seen online yet.
+# waiting: the publisher has not begun. sending: it has, and the outcome is open.
+# uploaded: the platform has it, without a time. scheduled: the platform posts it by itself.
+# confirming: sent, not seen online yet.
 POST_STATES = (
-    "waiting", "uploaded", "scheduled", "confirming", "published", "failed", "missed", "unverified",
+    "waiting", "sending", "uploaded", "scheduled", "confirming", "published", "failed", "missed",
+    "unverified",
 )  # fmt: skip
 SLOT = re.compile(r"^(20\d\d-\d\d-\d\d)-(\d\d)(\d\d)$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _IN_JOB = re.compile(r"(?:^|/)reels/([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:/|$|\s)")
 _JOB_FILE = re.compile(r"^(\d{9,11}(?:\.\d+)?)-([A-Za-z0-9][A-Za-z0-9._-]{0,99})\.json$")
-# Reasons are written for people, but may hold a path, an address or a key.
-_PRIVATE = re.compile(r"(?:[a-z]+:/)?/[^\s,;)]+|\b[\w-]{32,}\b")
-_STATUS_PREFIX = re.compile(r"^\[[A-Za-z ]{1,20}\]\s*")
+# Texts are written for people, but may hold a path, an address or a key.
+_PRIVATE = re.compile(
+    r"[a-z][a-z0-9+.-]*://\S+"
+    r"|(?<![\w./])/[^\s,;)]+"
+    r"|\b[\w-]*(?:token|secret|password|passwd|api_?key)\b[\"']?\s*[=:]\s*\S+"
+    r"|\b(?:AIza|IGQ|IGAA|EAA|ya29|GOCSPX|sk-|ghp_)[\w.-]{8,}"
+    r"|\b[\w-]{32,}\b",
+    re.I,
+)
+_STATUS_PREFIX = re.compile(r"^\[[A-Za-z0-9 -]{1,40}\]\s*")
 DEFAULT_PLATFORMS = ("instagram", "youtube")
+LATE = timedelta(minutes=45)
 SILENT_AFTER = 300  # seconds without a sign of life
 MAX_NAMES, MAX_JOBS, JSON_BYTES = 1000, 100, 1024 * 1024
+
+
+class Unreadable(Exception):
+    """A file is there but cannot be read or understood, perhaps because it is being written."""
 
 
 @dataclass(slots=True)
@@ -69,11 +84,15 @@ class Record:
     details: dict[str, Any] = field(default_factory=dict)
     # The publisher's own words by platform.
     said: dict[str, Any] = field(default_factory=dict)
+    # Whose posts and numbers are this reel's: its own time, or the one it stands in for.
+    slot: str | None = None
 
 
 @dataclass(slots=True)
 class Campaign:
     records: dict[str, Record] = field(default_factory=dict)  # by path below the folder
+    # Paths left out because their state could not be read: what was known of them stays.
+    unread: set[str] = field(default_factory=set)
     status: dict[str, Any] = field(default_factory=dict)
 
 
@@ -84,6 +103,15 @@ def open_file(path: Path) -> int:
         os.close(fd)
         raise OSError("not a regular file")
     return fd
+
+
+def _clean(v: Any) -> Any:
+    """JSON can spell characters that PostgreSQL refuses."""
+    if isinstance(v, str):
+        return v.replace("\x00", "").encode("utf-8", "replace").decode()
+    if isinstance(v, dict):
+        return {_clean(k): _clean(x) for k, x in v.items()}
+    return [_clean(x) for x in v] if isinstance(v, list) else v
 
 
 def read_text(path: Path, limit: int) -> str | None:
@@ -97,11 +125,32 @@ def read_text(path: Path, limit: int) -> str | None:
 
 
 def read_dict(path: Path) -> dict[str, Any]:
+    """What a small file says; nothing when it is not there or makes no sense."""
+    try:
+        return read_record(path)
+    except Unreadable:
+        return {}
+
+
+def read_record(path: Path) -> dict[str, Any]:
+    """As `read_dict`, for a file whose silence must not be taken for an answer."""
+    if not os.path.lexists(path):
+        return {}
     try:
         doc = json.loads(read_text(path, JSON_BYTES) or "")
+        if isinstance(doc, dict):
+            return {_clean(k): _clean(v) for k, v in doc.items()}
     except (ValueError, RecursionError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
+        pass
+    raise Unreadable(path.name)
+
+
+def brand_named(*docs: dict[str, Any]) -> str | None:
+    for d in docs:
+        for k in ("brand_id", "brandId", "brand"):
+            if isinstance(d.get(k), str) and d[k]:
+                return re.sub(r"[^a-z0-9]", "", d[k].lower())
+    return None
 
 
 def as_dict(v: Any) -> dict[str, Any]:
@@ -112,8 +161,8 @@ def words(v: Any, limit: int) -> str:
     return " ".join(v.split())[:limit] if isinstance(v, str) else ""
 
 
-def reason(v: Any) -> str | None:
-    return _PRIVATE.sub("…", words(v, 300)) or None
+def reason(v: Any, limit: int = 300) -> str | None:
+    return _PRIVATE.sub("…", words(v, limit)) or None
 
 
 def title(v: Any) -> str:
@@ -162,13 +211,21 @@ def post(platform: str, said: dict[str, Any], at: datetime | None) -> dict[str, 
         state = "published" if seen else "unverified"
     elif raw == "published" or (said.get("publish_sent") and raw in ("pending", "ready")):
         state = "confirming"
+    elif raw == "ready" or (
+        raw == "pending" and (said.get("upload_sent") or said.get("container"))
+    ):
+        state = "sending"
     elif raw == "uploaded":
         state = "scheduled" if own else "uploaded"
     elif raw in ("failed", "missed", "unverified"):
         state = raw
+    due = own or at or seen
+    # Sent late: it belongs to the day on which it was seen.
+    if state == "published" and seen and due and abs(seen - due) > LATE:
+        due = seen
     note = said.get("blocked") if state == "waiting" else said.get("error")
     return {
-        "platform": platform, "state": state, "at": _iso(own or at or seen),
+        "platform": platform, "state": state, "at": _iso(due),
         "url": _https(said.get("url")),
         "published_at": _iso(seen) if state == "published" else None,
         "note": None if state in ("published", "scheduled") else reason(note),
@@ -206,38 +263,66 @@ def names(folder: Path) -> list[str]:
     return sorted(found)[:MAX_NAMES]
 
 
-def read(root: Path) -> Campaign | None:
-    """Everything a campaign folder says, or None when this folder is not one. Small files only."""
+def _made(posts: list[dict[str, Any]]) -> str:
+    """The stage of a backup that took a reel's place, from what became of its posts."""
+    states = {p["state"] for p in posts}
+    if states == {"published"}:
+        return "published"
+    return "scheduled" if states & {"published", "scheduled", "uploaded"} else "completed"
+
+
+def read(root: Path, brand: str) -> Campaign | None:
+    """Everything a campaign folder says, or None when this folder is not one. Small files only.
+    Raises Unreadable when it cannot be told."""
     plan_file = root / "plan.json"
-    plan, made = read_dict(plan_file), read_dict(root / "state" / "production.json")
+    plan, made = read_record(plan_file), read_record(root / "state" / "production.json")
     slots, stages = as_dict(plan.get("slots")), as_dict(made.get("reels"))
     if not slots and not stages:
         return None
     zone = _zone(plan.get("timezone"))
-    times = read_dict(root / "state" / "times.json")
+    times = read_record(root / "state" / "times.json")
+    swapped = read_record(root / "state" / "backup-used.json")
+    stands_for = {b: s for s, b in swapped.items() if isinstance(b, str)}
     out = Campaign()
     for name in sorted({*slots, *stages})[:MAX_NAMES]:
         if not NAME.match(name) or "aqua" in name.lower():
             continue
         p, stage = as_dict(slots.get(name)), stages.get(name)
+        folder = root / "reels" / name
+        own_plan = read_dict(folder / "project.json")
+        named = brand_named(own_plan, read_dict(folder / "manifest.json"))
+        if named is not None and named != brand:
+            continue
         rec = Record(f"reels/{name}", title(p.get("topic")), stage if stage in STAGES else None)
-        rec.at = slot_time(name, zone)
+        rec.at, replaced = slot_time(name, zone), name in swapped
+        rec.slot = None if replaced else stands_for.get(name, name)
         if series := words(p.get("series"), 120):
             rec.details["series"] = {
                 "name": series, "part": _part(p.get("part")), "of": _part(p.get("parts")),
             }  # fmt: skip
         for key, own in (("brief", "angle"), ("note", "note")):
-            if text := words(p.get(own), 1000):
+            if text := reason(p.get(own), 1000):
                 rec.details[key] = text
-        if rec.at is not None:
-            said, moved = read_dict(root / "state" / f"{name}.json"), as_dict(times.get(name))
-            rec.said = said
+        if replaced:
+            rec.stage = "replaced"
+        elif rec.slot and (rec.at or name in stands_for):
+            rec.at = slot_time(rec.slot, zone)
+            try:
+                rec.said = read_record(root / "state" / f"{rec.slot}.json")
+            except Unreadable:
+                out.unread.add(rec.path)
+                continue
+            moved = as_dict(times.get(rec.slot))
             for k in DEFAULT_PLATFORMS:
                 at = moment(as_dict(moved.get(k)).get("at"), zone) or rec.at
-                rec.posts.append(post(k, as_dict(said.get(k)), at))
+                rec.posts.append(post(k, as_dict(rec.said.get(k)), at))
+            if name in stands_for:
+                rec.stage = _made(rec.posts)
         else:
             rec.details["backup"] = name.startswith("backup")
-        from_project(read_dict(root / "reels" / name / "project.json"), rec)
+        # A reel that was replaced, or a backup, has no time of its own.
+        timeless = replaced or rec.at is None
+        from_project({**own_plan, "scheduled_at": None} if timeless else own_plan, rec)
         work = read_dict(root / "state" / "production" / f"{name}.json")
         if step := words(work.get("stage"), 40):
             fails = number(work.get("fails"))
@@ -250,12 +335,18 @@ def read(root: Path) -> Campaign | None:
     for name in names(root / "images"):
         if (day := slot_time(name, zone)) is None:
             continue
-        said = read_dict(root / "state" / "images" / f"{name}.json")
+        try:
+            said = read_record(root / "state" / "images" / f"{name}.json")
+        except Unreadable:
+            out.unread.add(f"images/{name}")
+            continue
         one = post("instagram", said, day)
-        stage = "published" if one["state"] == "published" else "completed"
+        stage = "published" if one["state"] == "published" else None
+        if stage is None and one["state"] not in ("failed", "missed", "unverified"):
+            stage = "completed" if (root / "images" / name / "image.jpg").is_file() else "planned"
         label = f"Picture for {day.astimezone(zone):%d %b %Y}"
         rec = Record(f"images/{name}", label, stage, day, [one], {"picture": True},
-                     {"instagram": said})  # fmt: skip
+                     {"instagram": said}, name)  # fmt: skip
         out.records[rec.path] = rec
     hours, goal = number(made.get("buffer_hours")), number(made.get("buffer_target"))
     gap = made.get("first_gap")
@@ -290,11 +381,7 @@ def quality(folder: Path) -> dict[str, Any] | None:
     if not isinstance(passed, bool):
         passed = all(checks.values()) if checks else None
     return {"score": score, "passed": passed, "checks": checks, "scores": marks,
-            "notes": reason_long(notes)}  # fmt: skip
-
-
-def reason_long(v: Any) -> str | None:
-    return _PRIVATE.sub("…", words(v, 3000)) or None
+            "notes": reason(notes, 3000)}  # fmt: skip
 
 
 # --- the render queue ----------------------------------------------------------------------------
@@ -330,6 +417,8 @@ def queue(root: Path, brand: str, now: float | None = None) -> dict[str, Any] | 
     active, pending = _jobs(base / "active"), _jobs(base / "pending")
     beat = read_dict(root / "run" / f"{brand}.json")
     seen, raw = number(beat.get("beat")), beat.get("state")
+    if seen is not None and not 0 < seen < now + 86400:
+        seen = None
     alive = seen is not None and now - seen < SILENT_AFTER
     if not active:
         state = "waiting" if pending else "idle"

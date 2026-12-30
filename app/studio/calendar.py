@@ -8,7 +8,7 @@ plan: a post still needs an approval and a schedule request of its own.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -32,6 +32,7 @@ NEAR = timedelta(minutes=45)
 # These did not fill it: nothing was posted.
 EMPTY = ("cancelled", "failed", "missed")
 Slot = tuple[str, int, time]
+Sources = Mapping[str, Container[str]]
 
 
 def midnight(d: date) -> datetime:
@@ -105,18 +106,23 @@ def file_path(item: StudioContentItem, role: str) -> str | None:
 
 
 async def external(
-    db: AsyncSession, brands: Sequence[str], start: datetime, end: datetime
+    db: AsyncSession, brands: Sequence[str], start: datetime, end: datetime, sources: Sources
 ) -> list[dict[str, Any]]:
     """Posts from `start` to `end` that production folders outside Studio plan or have sent."""
-    i, day = StudioContentItem, timedelta(days=2)  # a platform can have its own time
+    # One platform's post can be moved, within its campaign.
+    i, away = StudioContentItem, timedelta(days=60)
     rows = await db.scalars(
         select(i).where(
-            i.brand_id.in_(brands), i.scheduled_at >= start - day, i.scheduled_at < end + day
+            i.brand_id.in_(brands), i.scheduled_at >= start - away, i.scheduled_at < end + away
         )
     )
     out = []
     for x in rows:
+        known = x.source_key.partition(":")[0] in sources.get(x.brand_id, ())
         for p in x.schedule:
+            # After a hand-over the folder is not read any more; only what was posted stays.
+            if not known and p["state"] != "published":
+                continue
             at = datetime.fromisoformat(p["at"]) if p["at"] else x.scheduled_at
             if at is None or not start <= at < end:
                 continue
@@ -132,7 +138,7 @@ async def external(
 
 
 async def entries(
-    db: AsyncSession, brands: Sequence[str], first: date, last: date
+    db: AsyncSession, brands: Sequence[str], first: date, last: date, sources: Sources
 ) -> dict[str, Any]:
     if last < first or (last - first).days >= MAX_DAYS:
         raise StudioError(422, "bad_range", f"Ask for 1 to {MAX_DAYS} days.")
@@ -156,7 +162,7 @@ async def entries(
         if start <= x.publish_at < end
     ]  # fmt: skip
     taken = [(x.brand_id, x.platform, x.publish_at) for x, _ in rows if x.status not in EMPTY]
-    others = await external(db, brands, start - NEAR, end + NEAR)
+    others = await external(db, brands, start - NEAR, end + NEAR, sources)
     taken += [
         (x["brand_id"], x["platform"], x["at"]) for x in others
         if x["state"] not in ("failed", "missed")

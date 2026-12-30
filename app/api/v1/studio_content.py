@@ -18,7 +18,7 @@ from typing import Annotated, Any
 
 import anyio
 from fastapi import APIRouter, Header, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.api.v1.studio import HIDDEN, Heavy, ProjectId, StudioRoute
 from app.auth.deps import DbSession
@@ -49,12 +49,14 @@ async def _summaries(
 ) -> list[StudioContentSummary]:
     a = StudioAsset
     own = await db.execute(
-        select(a.sha256, a.project_id, a.id)
-        .where(a.brand_id == brand, a.sha256.in_({i.video_sha256 for i in rows if i.video_sha256}),
-               a.purged_at.is_(None), a.quarantined_at.is_(None))
-        .order_by(a.sha256, a.project_id.desc(), a.id.desc())
+        select(a.sha256, a.project_id, a.id,
+               and_(a.purged_at.is_(None), a.quarantined_at.is_(None)))
+        .where(a.brand_id == brand, a.sha256.in_({i.video_sha256 for i in rows if i.video_sha256}))
     )  # fmt: skip
-    project = {sha: (pid, aid) for sha, pid, aid in own}
+    project: dict[str, tuple[str, str | None]] = {}
+    # The first project by name, but one that still has the video before one that does not.
+    for sha, pid, aid, usable in sorted(own.tuples(), key=lambda r: (r[0], not r[3], r[1], r[2])):
+        project.setdefault(sha, (pid, aid if usable else None))
     out = []
     for i in rows:
         source, _, path = i.source_key.partition(":")

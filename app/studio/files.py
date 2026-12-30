@@ -407,7 +407,10 @@ def stream(
     wanted = range_header if if_range is None or if_range.strip() == etag else None
     start, end, status = 0, size - 1, 200
     if wanted:
-        rng = parse_range(wanted, size)
+        try:
+            rng = parse_range(wanted, size)
+        except ValueError:  # more digits than Python reads
+            rng = None
         if rng is None:
             os.close(fd)
             return Response(

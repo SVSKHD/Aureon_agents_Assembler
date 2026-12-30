@@ -442,11 +442,15 @@ or stored numbers changed, it asks for a scan by itself, at most every ten minut
 - The calendar gives these posts as `external`, each platform with its own time and state. They have no
   endpoint that moves, cancels or posts them. A free posting time close to one counts as taken.
 - `scheduled` means that the platform itself has the post and its time; `waiting` that its publisher has not
-  begun; `confirming` that it was sent and not seen online yet. `published` needs a time seen online.
+  begun; `sending` that it has begun and the outcome is open; `confirming` that it was sent and not seen online yet. `published` needs a time seen online.
 - The render queue is shown as its program wrote it. Progress is not estimated: `pictures_left` is null when
   the program does not say. No sign of life for five minutes is `silent`.
 - Reasons are shortened and lose every path, address and long key. Commands never leave the server.
-- A folder that is away keeps what was known, with the time it was last read and `available: false`.
+- A folder that is away, or whose plan is being written, keeps what was known, with the time it was last
+  read and `available: false`. The same holds for one reel whose state file cannot be read.
+- `state/backup-used.json` names the backup that is posted in a reel's place. The posts, times and numbers
+  are then the backup's; the reel itself is `replaced` and has none.
+- When a folder is taken out of `STUDIO_CONTENT_ROOTS` its plans leave the calendar; what was posted stays.
 - `plan.json` is mounted as one file: after it was replaced the worker reads the old one until it restarts.
   `plan_outdated` says so. Times, stages and the state of posts do not depend on it.
 

@@ -186,6 +186,28 @@ async def test_a_campaign_is_watched_and_played_but_never_changed(
             assert not state["sources"][0]["available"]
             assert state["sources"][0]["status"]["buffer_hours"] == 12.5
             assert len((await env.get("a", cal)).json()["external"]) == 4
+
+            # Nor does a file that is being written; and a post that was online stays online.
+            (tmp_path / "away").rename(root)
+            sent = root / f"state/{SLOT}.json"
+            sent.write_bytes(b"{")
+            await eye.once()
+            assert (await env.get("a", cal)).json()["external"][0]["state"] == "published"
+            sent.unlink()
+            await eye.once()
+            states = [p["state"] for p in (await env.get("a", cal)).json()["external"]]
+            assert states == ["published", "waiting", "waiting", "waiting"]
+
+            # One post was moved far away, on one platform only.
+            write(root / "state/times.json", {later: {"youtube": {"at": "2027-01-20T07:30"}}})
+            await eye.once()
+            r = await env.get("a", f"{base}/calendar?from=2027-01-19&to=2027-01-21")
+            assert [p["platform"] for p in r.json()["external"]] == ["youtube"]
+
+            # After a hand-over only what was posted stays.
+            set_studio_settings(studio.model_copy(update={"STUDIO_CONTENT_ROOTS": {}}))
+            left = (await env.get("a", cal)).json()["external"]
+            assert [p["state"] for p in left] == ["published"]
         finally:
             set_studio_settings(None)
 

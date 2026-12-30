@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,6 +74,7 @@ class Found:
     posts: list[dict[str, Any]] = field(default_factory=list)
     readings: list[dict[str, Any]] = field(default_factory=list)
     plan: campaign.Record | None = None
+    unread: bool = False  # its state could not be read; the known one stays
     details: dict[str, Any] = field(default_factory=dict)
 
 
@@ -174,14 +175,6 @@ def readings_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _brand_named(*docs: dict[str, Any]) -> str | None:
-    for d in docs:
-        for k in ("brand_id", "brandId", "brand"):
-            if isinstance(d.get(k), str) and d[k]:
-                return re.sub(r"[^a-z0-9]", "", d[k].lower())
-    return None
-
-
 # --- walking -------------------------------------------------------------------------------------
 
 
@@ -215,8 +208,8 @@ class Walker:
         self.brand, self.name, self.root, self.check = brand, name, root, check
         self.scan = Scan()
         self.slots = _dict(_json(root / "plan.json").get("slots"))
-        said = campaign.read(root)
-        self.records = said.records if said else {}
+        self.said = campaign.read(root, brand)
+        self.records = self.said.records if self.said else {}
 
     def run(self) -> Scan:
         if self.root.is_symlink() or not self.root.is_dir():
@@ -263,7 +256,7 @@ class Walker:
         return f"{self.name}:{path.relative_to(self.root).as_posix()}"
 
     def _add(self, item: Found, *docs: dict[str, Any]) -> None:
-        named = _brand_named(*docs)
+        named = campaign.brand_named(*docs)
         if named is not None and named != self.brand:
             self.scan.other_brands += 1
         elif len(item.key) <= 700:
@@ -293,8 +286,11 @@ class Walker:
             folder.name.replace("_", " ")[:300],
         )  # fmt: skip
         item = Found(self._key(folder), campaign.title(title) or title, folder)
-        item.plan = self.records.get(folder.relative_to(self.root).as_posix())
-        if item.plan is None:
+        path = folder.relative_to(self.root).as_posix()
+        item.plan = self.records.get(path)
+        item.unread = bool(self.said and path in self.said.unread)
+        # In a campaign, a reel that left the plan has no time any more.
+        if item.plan is None and not (self.said and folder.parent == self.root / "reels"):
             rec = campaign.Record("")
             campaign.from_project(_json(folder / "project.json"), rec)
             if rec.at is not None or rec.stage is not None:
@@ -326,11 +322,11 @@ class Walker:
             if not self._is(f, folder, master):
                 f["role"] = "other_video"
         self._caption(item)
-        if folder.name in self.slots:  # a campaign keeps results next to its folders
-            item.posts = posts_of(_json(self.root / "state" / f"{folder.name}.json"))
+        if item.plan and (slot := item.plan.slot):  # results are kept next to the folders
+            item.posts = posts_of(item.plan.said)
             _, results = _entries(self.root / "analytics")
             for r in results:
-                if r.startswith(folder.name + "-") and r.endswith(".json"):
+                if r.startswith(slot + "-") and r.endswith(".json"):
                     item.readings += readings_of(_json(self.root / "analytics" / r))
         self._add(item, *docs)
 
@@ -419,6 +415,13 @@ def merge_posts(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[di
     return [posts[k] for k in sorted(posts)]
 
 
+def merge_schedule(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A post that was seen online is not planned again because its record went missing."""
+    seen = {p["platform"]: p for p in old if p["state"] == "published"}
+    return [seen[p["platform"]] if p["state"] == "waiting" and p["platform"] in seen else p
+            for p in new]  # fmt: skip
+
+
 def merge_details(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """What was read from a finished reel outlives its files; the plan is always the present one."""
     return {**{k: v for k, v in old.items() if k in ("quality", "youtube")}, **new}
@@ -431,6 +434,14 @@ def merge(found: Found, old: Item | None) -> dict[str, Any]:
     readings = {(r["platform"], r["observed_at"]): r for r in (old.readings if old else [])}
     readings |= {(r["platform"], r["observed_at"]): r for r in found.readings}
     video = next((f["sha256"] for f in found.files if f["role"] == "video"), None)
+    plan = found.plan
+    if found.unread and old:
+        timed = {"stage": old.stage, "scheduled_at": old.scheduled_at, "schedule": old.schedule}
+    else:
+        timed = {
+            "stage": plan.stage if plan else None, "scheduled_at": plan.at if plan else None,
+            "schedule": merge_schedule(old.schedule if old else [], plan.posts) if plan else [],
+        }  # fmt: skip
     return {
         "title": found.title,
         "caption": found.caption or (old.caption if old else ""),
@@ -444,11 +455,17 @@ def merge(found: Found, old: Item | None) -> dict[str, Any]:
         "readings": [readings[k] for k in sorted(readings)],
         # A campaign can still name a reel whose folder is gone.
         "missing": not found.files and bool(old and old.files),
-        "stage": found.plan.stage if found.plan else None,
-        "scheduled_at": found.plan.at if found.plan else None,
-        "schedule": found.plan.posts if found.plan else [],
         "details": merge_details(old.details if old else {}, found.details),
+        **timed,
     }
+
+
+async def lock(db: AsyncSession, brand: str) -> None:
+    """The scan and the look of every minute write the same rows."""
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('studio.content'), hashtext(:b))"),
+        {"b": brand},
+    )
 
 
 async def run_discover(run: JobRun) -> Outcome:
@@ -462,12 +479,22 @@ async def run_discover(run: JobRun) -> Outcome:
         db.expunge_all()
     old = {k: {f["path"]: f for f in i.files} for k, i in rows.items()}
 
+    unread: set[str] = set()
+
     def look() -> tuple[list[Found], list[str], dict[str, int]]:
         items: list[Found] = []
         complete: list[str] = []
         count = {"folders": 0, "bytes_read": 0, "other_brands": 0}
         for name, path in sorted(roots.items()):
-            s = Walker(brand, name, Path(path), run.check).run()
+            try:
+                walker = Walker(brand, name, Path(path), run.check)
+            except campaign.Unreadable as exc:
+                raise StudioError(
+                    503, "content_unreadable", f"{exc} in “{name}” cannot be read right now."
+                ) from None
+            s = walker.run()
+            if walker.said:
+                unread.update(f"{name}:{p}" for p in walker.said.unread)
             count["bytes_read"] += _fill(Path(path), s.items, old, run)
             count["folders"] += s.folders
             count["other_brands"] += s.other_brands
@@ -477,17 +504,37 @@ async def run_discover(run: JobRun) -> Outcome:
         return items, complete, count
 
     items, complete, count = await asyncio.to_thread(look)
-    keys = {i.key for i in items}
+    keys = {i.key for i in items} | unread
     lost = [
         r.id for k, r in rows.items()
         if k not in keys and not r.missing and k.partition(":")[0] in complete
     ]  # fmt: skip
 
+    def again() -> dict[str, campaign.Record]:
+        """Reading the videos can take minutes; the schedule went on meanwhile."""
+        now: dict[str, campaign.Record] = {}
+        for name, path in roots.items():
+            with contextlib.suppress(campaign.Unreadable):
+                said = campaign.read(Path(path), brand)
+                now |= {f"{name}:{r.path}": r for r in (said.records.values() if said else ())}
+        return now
+
     async def apply(db: AsyncSession) -> dict[str, Any]:
-        gone = len(lost)
-        for i in items:
-            new = merge(i, rows.get(i.key))
+        await lock(db, brand)
+        gone, same, now = len(lost), [], await asyncio.to_thread(again)
+        have = {
+            i.source_key: i for i in await db.scalars(select(Item).where(Item.brand_id == brand))
+        }
+        for i in sorted(items, key=lambda i: i.key):
+            if (rec := now.get(i.key)) is not None:
+                i.plan, i.unread, i.details = rec, False, merge_details(i.details, rec.details)
+                i.posts = posts_of(rec.said) if rec.slot else []
+            had = have.get(i.key)
+            new = merge(i, had)
             gone += new["missing"]
+            if had is not None and all(getattr(had, k) == v for k, v in new.items()):
+                same.append(had.id)
+                continue
             row = insert(Item).values(brand_id=brand, source_key=i.key, **new)
             await db.execute(
                 row.on_conflict_do_update(
@@ -495,6 +542,11 @@ async def run_discover(run: JobRun) -> Outcome:
                     set_={**{k: row.excluded[k] for k in new}, "last_seen_at": func.now()},
                 )
             )
+        if same:
+            await db.execute(
+                update(Item).where(Item.id.in_(same)).values(last_seen_at=func.now())
+                .execution_options(synchronize_session=False)
+            )  # fmt: skip
         if lost:
             await db.execute(update(Item).where(Item.id.in_(lost)).values(missing=True))
             # No longer planned either. A post that was sent stays where it was.
@@ -504,7 +556,7 @@ async def run_discover(run: JobRun) -> Outcome:
                 .values(stage=None, scheduled_at=None, schedule=[])
             )  # fmt: skip
         return {
-            "items": len(items), "new": len(keys - rows.keys()), "missing": gone,
+            "items": len(items), "new": len({i.key for i in items} - rows.keys()), "missing": gone,
             "complete": len(complete) == len(roots), **count,
         }  # fmt: skip
 

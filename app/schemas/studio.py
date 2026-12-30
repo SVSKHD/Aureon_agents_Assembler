@@ -903,8 +903,9 @@ class StudioPlannedDraft(BaseModel):
 
 
 ExternalPostState = Literal[
-    "waiting", "uploaded", "scheduled", "confirming", "published", "failed", "missed", "unverified"
-]
+    "waiting", "sending", "uploaded", "scheduled", "confirming", "published", "failed", "missed",
+    "unverified",
+]  # fmt: skip
 ProductionStage = Literal[
     "planned", "approved", "queued", "rendering", "retry", "completed", "scheduled", "published",
     "replaced",
@@ -1532,10 +1533,15 @@ class StudioContentReading(BaseModel):
     metrics: dict[str, Number]
 
 
+# Every field is always in the answer, also where a folder said nothing.
+_ALL_SAID = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 class StudioContentSchedule(BaseModel):
     platform: PlatformName
-    # waiting: its publisher has not begun. uploaded: the platform has it, without a time.
-    # scheduled: the platform posts it at that time by itself. confirming: sent, not seen yet.
+    # waiting: its publisher has not begun. sending: it has, the outcome is open.
+    # uploaded: the platform has it, without a time. scheduled: the platform posts it at that
+    # time by itself. confirming: sent, not seen yet.
     state: ExternalPostState
     at: datetime | None
     url: str | None
@@ -1573,6 +1579,7 @@ class StudioContentYouTube(BaseModel):
 
 
 class StudioContentDetails(BaseModel):
+    model_config = _ALL_SAID
     series: StudioContentSeries | None = None
     brief: str | None = None
     note: str | None = None
@@ -1633,6 +1640,7 @@ class StudioContentOut(BaseModel):
 class StudioFolderStatus(BaseModel):
     """What a campaign folder says about itself."""
 
+    model_config = _ALL_SAID
     updated_at: datetime | None = None
     # Its publisher starts nothing new.
     paused: bool = False
@@ -1652,6 +1660,7 @@ class StudioRenderJob(BaseModel):
 
 
 class StudioRenderQueue(BaseModel):
+    model_config = _ALL_SAID
     # silent: a job is open, but its program gave no sign of life for five minutes.
     state: Literal["idle", "waiting", "working", "paused", "silent"] = "idle"
     seen_at: datetime | None = None
