@@ -2,15 +2,17 @@
  * The editor's own compositor on the server. frontend/ holds the Phase 2 source, unmodified: this
  * file only gives it its project, its files and its video frames (app/studio/engine.py answers).
  */
+import './cpu-canvas'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import '@fontsource-variable/noto-sans-telugu'
 import { expand } from './frontend/lib/compose'
 import { sourceTime } from './frontend/lib/frames'
-import { mixdown } from './frontend/lib/media'
+import { mixdown } from './frontend/lib/sound'
 import { fontSpecs, renderFrame, type Sized } from './frontend/lib/render/compositor'
 import { Loader } from './frontend/lib/render/resources'
 import type { Asset, Clip, Project } from './frontend/lib/types'
+import { Exchange } from './exchange'
 
 const at = (...parts: unknown[]) => `/${parts.map((x) => encodeURIComponent(String(x))).join('/')}`
 const base64 = (raw: ArrayBufferLike) => {
@@ -21,6 +23,12 @@ const base64 = (raw: ArrayBufferLike) => {
   return btoa(out)
 }
 
+/** The file for pictures, with the place of the finished one; without it they travel as text. */
+let shared: { file: Exchange; out: number } | null = null
+/** Every picture arrives at the same place, so the next is asked for when this one has been taken. */
+let line: Promise<unknown> = Promise.resolve()
+const one = <T>(f: () => Promise<T>): Promise<T> => { const next = line.then(f); line = next.catch(() => {}); return next }
+
 class Files extends Loader {
   private shown = new Map<string, Sized & { time: number }>()
   constructor(list: Asset[]) { super(() => list) }
@@ -30,9 +38,12 @@ class Files extends Loader {
     const have = this.shown.get(c.id)
     if (have?.time === time) return have
     this.track((async () => {
-      const r = await fetch(at('frame', c.id, a.id, time))
-      if (!r.ok) { this.failed.push(a.id); return }
-      const raw = new Uint8ClampedArray(await r.arrayBuffer()), w = a.width!, h = a.height!
+      const w = a.width!, h = a.height!, raw = await one(async () => {
+        const r = await fetch(at('frame', c.id, a.id, time))
+        if (!r.ok) return null
+        return new Uint8ClampedArray(await (shared ? shared.file.read(0, w * h * 4) : r.arrayBuffer()))
+      })
+      if (!raw) { this.failed.push(a.id); return }
       const canvas = have ? (have.src as HTMLCanvasElement) : Object.assign(document.createElement('canvas'), { width: w, height: h })
       canvas.getContext('2d')!.putImageData(new ImageData(raw, w, h), 0, 0)
       this.shown.set(c.id, { src: canvas, w, h, time })
@@ -42,9 +53,13 @@ class Files extends Loader {
 }
 
 let project: Project, assets: Asset[], files: Files, pen: CanvasRenderingContext2D, sound: Float32Array
-let last: Uint32Array | null = null
+let last: Uint32Array | null = null, offer: typeof shared = null
 
 const engine = {
+  /** Opens the shared file: first room for a video's picture, then for the finished one. The server has to find it before it is used. */
+  async exchange(mark: string, room: number, picture: number) { const file = new Exchange(); await file.open(mark, room + picture); return (offer = { file, out: room }) && true },
+  /** The server has found the file. */
+  async share() { shared = offer },
   async load(p: Project, list: Asset[]) {
     project = p; assets = list; last = null; files = new Files(list)
     pen = Object.assign(document.createElement('canvas'), { width: p.width, height: p.height }).getContext('2d', { willReadFrequently: true })!
@@ -52,7 +67,7 @@ const engine = {
     await Promise.all(fontSpecs(all).map((f) => document.fonts.load(f, `Aaఅ${words}`)))
     await document.fonts.ready
   },
-  /** One finished frame as RGBA, or null when it equals the frame asked for before.
+  /** One finished frame as RGBA (true: it is in the shared file), or null when it equals the frame asked for before.
    *  It is drawn again until everything it needs has loaded. */
   async frame(n: number) {
     for (let i = 0; i < 12; i++) {
@@ -61,7 +76,10 @@ const engine = {
       if (!files.pending.size) {
         const now = new Uint32Array(pen.getImageData(0, 0, project.width, project.height).data.buffer), was = last
         last = now
-        return was && now.every((x, k) => x === was[k]) ? null : base64(now.buffer)
+        if (was && now.every((x, k) => x === was[k])) return null
+        if (!shared) return base64(now.buffer)
+        last = new Uint32Array(await shared.file.write(shared.out, now.buffer))
+        return true
       }
       await Promise.allSettled([...files.pending])
     }

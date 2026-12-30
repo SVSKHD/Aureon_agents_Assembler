@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
@@ -25,13 +26,19 @@ from typing import Any
 
 import numpy as np
 
+from app.core.logging import get_logger
 from app.music.media import INPUT_GUARD, file_arg
 from app.studio.browser import ORIGIN, Page
 from app.studio.compositor import RATE, Frames, Source, Studio, _run, encode, finish, number
 from app.studio.errors import StudioError
 from app.studio.media import _QUIET
 
+log = get_logger("studio.engine")
+
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
+# The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
+# the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
+EDITOR = "7f860d00445305d5"
 DECODERS = 6  # videos kept open at a time
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
 NOTE = "engine.json"
@@ -49,6 +56,7 @@ class Engine:
     page: Path | None = None  # None = another container has it
     chrome: str = ""
     sandbox: bool = True
+    editor: str | None = None  # EDITOR of the code that draws; None = an older worker, unknown
 
 
 def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine | None:
@@ -56,10 +64,10 @@ def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine 
     another image but has to know what the worker can draw). None = nothing known yet."""
     if (Path(page) / "index.html").is_file() and Path(chrome).is_file():
         version, fonts = _built(page, chrome)
-        return Engine(f"{VERSION}:{version}", fonts, Path(page), chrome, sandbox)
+        return Engine(f"{VERSION}:{version}", fonts, Path(page), chrome, sandbox, EDITOR)
     try:
         raw = json.loads((root / NOTE).read_text())
-        return Engine(str(raw["version"]), raw["fonts"])
+        return Engine(str(raw["version"]), raw["fonts"], editor=raw.get("editor"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -67,7 +75,7 @@ def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine 
 def announce(root: Path, e: Engine) -> None:
     """Write down what this worker's engine can do."""
     new = root / f"{NOTE}.{os.getpid()}"
-    new.write_text(json.dumps({"version": e.version, "fonts": e.fonts}))
+    new.write_text(json.dumps({"version": e.version, "fonts": e.fonts, "editor": e.editor}))
     new.replace(root / NOTE)
 
 
@@ -119,6 +127,16 @@ def words(e: Engine, clips: list[dict[str, Any]]) -> list[str]:
 # --- running ---------------------------------------------------------------------------------
 
 
+def _write(fd: int, raw: bytes, at: int) -> None:
+    data = memoryview(raw)
+    try:
+        while data:
+            n = os.pwrite(fd, data, at)
+            data, at = data[n:], at + n
+    except OSError as e:
+        raise StudioError(503, "engine_failed", "A picture could not be written to disk.") from e
+
+
 class Running:
     """One open page with a timeline loaded."""
 
@@ -129,17 +147,60 @@ class Running:
         self.videos: dict[str, tuple[str, Frames]] = {}
         self.sounding = False
         self.last = b""
+        self.size = timeline["width"] * timeline["height"] * 4
+        self.shared: int | None = None  # the file that pictures go through
         self.page = Page(e.chrome, st.work, self._answer, sandbox=e.sandbox, stop=st.stop)
         try:
             self.page.open("engine/index.html", "typeof window.engine === 'object'")
+            self._share()
             # A document does not change while it is drawn; `brandId` finds the files.
             self.page.call("engine.load", timeline, self._assets(timeline["brandId"]))
         except BaseException:
             self.close()
             raise
 
+    def _share(self) -> None:
+        """Pictures go through one file of the browser's private file area: 8 MB a frame, twice, are
+        slow as text in the debugging pipe. The browser decides where the file lies, so it is found
+        by a mark. Where it is not found, the pipe is used as before, several times slower."""
+        rooms = [
+            s.media["width"] * s.media["height"] * 4
+            for s in self.st.sources.values() if s.media.get("kind") == "video"
+        ]  # fmt: skip
+        self.room = max(rooms, default=64)
+        mark = secrets.token_hex(16)
+        try:
+            self.page.call("engine.exchange", mark, self.room, self.size)
+        except StudioError as e:
+            log.warning("studio_engine_slow", reason=e.message)
+            return
+        self.shared = self._marked(mark.encode())
+        if self.shared is None:
+            log.warning("studio_engine_slow", reason="the shared file was not found")
+        else:
+            self.page.call("engine.share")
+
+    def _marked(self, mark: bytes) -> int | None:
+        for f in self.page.home.rglob("*"):
+            try:  # the browser makes and deletes files here meanwhile
+                if f.is_symlink() or not f.is_file() or f.stat().st_size != self.room + self.size:
+                    continue
+                fd = os.open(f, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            except OSError:
+                continue
+            try:
+                if os.pread(fd, len(mark), 0) == mark:
+                    return fd
+            except OSError:
+                pass
+            os.close(fd)
+        return None
+
     def close(self) -> None:
         self.page.close()
+        if self.shared is not None:
+            os.close(self.shared)
+            self.shared = None
         for _, v in self.videos.values():
             v.close()
 
@@ -177,6 +238,9 @@ class Running:
         if area == "frame":
             clip, asset, second = rest.rsplit("/", 2)
             raw = self._frame(clip, asset, float(second))
+            if raw is not None and self.shared is not None:
+                _write(self.shared, raw, 0)
+                raw = b""
             return None if raw is None else ("application/octet-stream", raw)
         return None
 
@@ -205,7 +269,11 @@ class Running:
     def frame(self, n: int) -> bytes:
         """Frame n of the whole video as RGBA."""
         new = self.page.call("engine.frame", n)
-        if new is not None:  # else: the same as the one before
+        if new is True and self.shared is not None:
+            self.last = os.pread(self.shared, self.size, self.room)
+            if len(self.last) != self.size:
+                raise StudioError(503, "engine_failed", "A finished picture is not complete.")
+        elif new is not None:  # else: the same as the one before
             self.last = base64.b64decode(new)
         return self.last
 

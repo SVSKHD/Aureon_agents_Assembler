@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 
 from app.studio import engine
-from app.studio.compositor import Studio
+from app.studio.compositor import Source, Studio
+from app.studio.errors import StudioError
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures" / "studio_phase2"
@@ -42,6 +43,8 @@ def test_the_editors_source_is_unmodified() -> None:
     }
     there = {p.relative_to(base).as_posix() for p in (base / "frontend").rglob("*") if p.is_file()}
     assert there == {name for _, name in rows}
+    sums = (base / "SOURCES.sha256").read_bytes()
+    assert engine.EDITOR == hashlib.sha256(sums).hexdigest()[:16]
 
 
 @pytest.fixture
@@ -116,6 +119,120 @@ def test_a_scene_part_has_every_frame(made: engine.Engine, tmp_path: Path) -> No
     assert (s["nb_read_frames"], s["width"], s["height"], s["r_frame_rate"]) == (
         "12", 108, 192, "30/1"
     )  # fmt: skip
+
+
+@needs_engine
+def test_the_pipe_gives_the_same_pictures(
+    made: engine.Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the shared file a frame is the same, only slower."""
+    st = Studio("ffmpeg", {}, tmp_path)
+    with engine.Running(made, st, demo()) as page:
+        assert page.shared is not None
+        page.frame(30)
+        want = [page.frame(30), page.frame(31), page.frame(31)]
+    monkeypatch.setattr(engine.Running, "_share", lambda self: None)
+    with engine.Running(made, st, demo()) as page:
+        assert page.shared is None
+        page.frame(30)
+        assert [page.frame(30), page.frame(31), page.frame(31)] == want
+
+
+def clip_of(tmp_path: Path, name: str, picture: str, size: str) -> Source:
+    f = tmp_path / f"{name}.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", picture, "-pix_fmt", "yuv420p", str(f)],
+        check=True,
+    )  # fmt: skip
+    w, h = map(int, size.split("x"))
+    return Source(f, {"kind": "video", "width": w, "height": h, "fps": "30", "seconds": 1.0})
+
+
+def with_videos(duration: int, places: dict[str, float]) -> dict[str, Any]:
+    """The demo with nothing but these videos, each at its x position."""
+    p = demo()
+    scene = {**p["scenes"][0], "duration": duration, "transition": {"type": "cut", "frames": 0}}
+    like = next(c for c in p["clips"] if c.get("text"))
+    like = {k: v for k, v in like.items() if k not in ("text", "style", "words")}
+
+    def layer(name: str, x: float) -> dict[str, Any]:
+        move = {**like["transform"], "x": x, "y": 50, "scale": 0.3, "rotation": 0, "opacity": 1}
+        return {
+            **like, "id": name, "assetId": name, "track": "video", "trackId": "video",
+            "sceneId": scene["id"], "start": 0, "duration": duration, "sourceIn": 0,
+            "sourceFps": 30, "speed": 1, "extend": "hold", "keyframes": [], "effects": [],
+            "fadeIn": 0, "fadeOut": 0, "transform": move,
+        }  # fmt: skip
+
+    return {**p, "scenes": [scene], "clips": [layer(k, x) for k, x in places.items()]}
+
+
+def point(raw: bytes, p: dict[str, Any], x: float) -> Any:
+    seen = pixels(raw).reshape(p["height"], p["width"], 3)
+    return seen[p["height"] // 2, int(p["width"] * x)]
+
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None and not os.environ.get("STUDIO_REQUIRE_MEDIA_TOOLS"),
+    reason="needs ffmpeg",
+)
+
+
+@needs_engine
+@needs_ffmpeg
+def test_two_videos_in_one_frame_do_not_mix(made: engine.Engine, tmp_path: Path) -> None:
+    """Every video picture arrives at the same place of the shared file."""
+    sources = {
+        k: clip_of(tmp_path, k, f"color={k}:s={size}:r=30:d=1", size)
+        for k, size in (("red", "64x64"), ("blue", "32x96"))
+    }
+    p = with_videos(20, {"red": 25, "blue": 75})
+    with engine.Running(made, Studio("ffmpeg", sources, tmp_path), p) as page:
+        for n in (3, 4, 9):
+            left, right = point(page.frame(n), p, 0.25), point(page.frame(n), p, 0.75)
+            assert left[0] > 200 and left[2] < 60, (n, left)
+            assert right[2] > 200 and right[0] < 60, (n, right)
+
+
+@needs_engine
+@needs_ffmpeg
+@pytest.mark.parametrize("shared", [True, False])
+def test_every_frame_shows_its_own_picture_of_the_video(
+    made: engine.Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared: bool
+) -> None:
+    """Frame n of the source is a grey of n: in order, back, again, and held after the end."""
+    if not shared:
+        monkeypatch.setattr(engine.Running, "_share", lambda self: None)
+    grey = "color=black:s=64x64:r=30:d=1,geq=lum='16+N*7':cb=128:cr=128"
+    sources = {"grey": clip_of(tmp_path, "grey", grey, "64x64")}
+    p = with_videos(40, {"grey": 50})
+    with engine.Running(made, Studio("ffmpeg", sources, tmp_path), p) as page:
+        assert (page.shared is not None) is shared
+        for n in (0, 1, 2, 3, 17, 5, 5, 4, 29, 33, 39, 2):
+            seen = point(page.frame(n), p, 0.5)
+            want = min(n, 29) * 7 * 255 / 219
+            assert np.abs(seen - want).max() <= 3.5, (n, seen, want)  # a step is 8
+
+
+def test_the_worker_says_whose_code_it_draws_with(tmp_path: Path) -> None:
+    assert engine.find(tmp_path, "/none", "/none") is None
+    engine.announce(tmp_path, engine.Engine("v:1", {}, editor="abc"))
+    found = engine.find(tmp_path, "/none", "/none")
+    assert found is not None and (found.version, found.editor) == ("v:1", "abc")
+    # A worker from before this was written down: not known, instead of a guess.
+    (tmp_path / engine.NOTE).write_text(json.dumps({"version": "v:0", "fonts": {}}))
+    found = engine.find(tmp_path, "/none", "/none")
+    assert found is not None and found.editor is None
+
+
+def test_a_full_disk_is_a_failure_that_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*_: Any) -> int:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "pwrite", full)
+    with pytest.raises(StudioError) as e:
+        engine._write(0, b"x", 0)
+    assert (e.value.status, e.value.code) == (503, "engine_failed")
 
 
 @needs_engine

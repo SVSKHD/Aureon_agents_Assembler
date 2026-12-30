@@ -11,7 +11,7 @@ import { valueAt, keysOf } from '../keyframes'
 import { noise } from '../fx/registry'
 import { builtinDef } from './builtins'
 import type { Anchor, Built } from './builtins/types'
-import { assetBlob } from '../media'
+import { assetBlob } from '../sound'
 import type { Loader } from './resources'
 import type { Marker3D } from './compositor'
 

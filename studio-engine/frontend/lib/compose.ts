@@ -3,7 +3,7 @@
  * before drawing, mixing or hashing, so the renderer needs no second code path.
  */
 import type { Clip, Composition, Project } from './types'
-import { EditError, makeClip, addTrack } from './ops'
+import { EditError, makeClip, addTrack, isLocked } from './ops'
 import { uid } from './ids'
 
 const cache = new WeakMap<Project, Project>()
@@ -64,4 +64,10 @@ export function unpack(p: Project, clipId: string): Project {
     return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, transform, parentId: k.parentId ? map.get(k.parentId) : undefined }]
   })
   return { ...p, clips: [...p.clips.filter((x) => x.id !== clipId), ...own] }
+}
+/** Changes one layer inside a composition, and with it every place the composition is used. */
+export function updateInside(p: Project, compId: string, clipId: string, patch: Pick<Partial<Clip>, 'text' | 'style'>): Project {
+  if (!p.compositions?.some((x) => x.id === compId && x.clips.some((c) => c.id === clipId))) throw new EditError('That composition no longer exists.')
+  if (p.clips.some((c) => c.comp === compId && isLocked(p, c))) throw new EditError('This composition is used in a locked layer or scene. Unlock it first.')
+  return { ...p, compositions: p.compositions.map((x) => (x.id === compId ? { ...x, clips: x.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)) } : x)) }
 }

@@ -6211,6 +6211,16 @@
    },
    "StudioRenderPlanOut": {
     "properties": {
+     "compositor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "export": {
       "anyOf": [
        {

@@ -75,7 +75,7 @@ function applyCamera(g: CanvasRenderingContext2D, cam: ReturnType<typeof cameraA
 }
 
 const family = (f?: string) => (f === 'Geist Mono' ? "'Geist Mono Variable', monospace" : f === 'Georgia' ? 'Georgia, serif' : "'Geist Variable', 'Noto Sans Telugu Variable', sans-serif")
-export const fontSpecs = (p: Project) => [...new Set(p.clips.filter((c) => c.text !== undefined && c.style).map((c) => `${c.style!.weight} 40px ${family(c.style!.font)}`))]
+export const fontSpecs = (p: Project) => [...new Set(expand(p).clips.filter((c) => c.text !== undefined && c.style).map((c) => `${c.style!.weight} 40px ${family(c.style!.font)}`))]
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
 /** Telugu and other complex scripts must be split by grapheme, not code point. */
 export const graphemes = (w: string) => (segmenter ? [...segmenter.segment(w)].map((s) => s.segment) : [...w])

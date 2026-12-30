@@ -51,10 +51,19 @@ const int = (n: number, what: string) => (Number.isFinite(n) ? Math.round(n) : f
 /** Longest a clip may run inside its scene (scene clips) or the project. */
 export function maxEnd(p: Project, c: Clip) { return c.sceneId ? sceneOf(p, c.sceneId).duration : projectFrames(p) }
 /** Longest duration the source allows, or Infinity for stills, loops and freezes. */
+/** Whole frames in a file. Lengths are kept in milliseconds, so the last frame may have been rounded away: Aureon allows for the same. */
+export const framesIn = (sec: number, fps: number) => Math.max(0, Math.floor((sec + 0.0005) * fps + 1e-6))
 export function maxSourceDuration(p: Project, c: Clip, info?: SourceInfo) {
   const sec = c.assetId ? info?.(c.assetId)?.durationSec : undefined
   if (!sec || c.extend !== 'none') return Infinity
-  return Math.max(0, Math.floor((sec - c.sourceIn / c.sourceFps) * p.fps / c.speed + 1e-6))
+  return framesIn(sec - c.sourceIn / c.sourceFps, p.fps / c.speed)
+}
+/** A browser and FFmpeg can measure the same sound a few frames apart. Where the file turns out that much
+ * shorter, its last moment is held: nothing on the timeline moves, and the project can be saved. */
+export function holdEnds(p: Project, info: SourceInfo, most = 5): Project {
+  const fix = (c: Clip) => { const over = c.duration - maxSourceDuration(p, c, info); return over > 0 && over <= most ? { ...c, extend: 'hold' as const } : c }
+  const clips = p.clips.map(fix)
+  return clips.some((c, i) => c !== p.clips[i]) ? { ...p, clips } : p
 }
 export function validateClip(p: Project, c: Clip, info?: SourceInfo) {
   if (!Number.isInteger(c.start) || c.start < 0) fail(`“${c.name}” has an invalid start frame.`)
@@ -83,6 +92,11 @@ export function setClipFlags(p: Project, id: string, flags: { locked?: boolean; 
   return replace(p, id, { ...need(p, id), ...flags })
 }
 export function addClip(p: Project, c: Clip, info?: SourceInfo): Project {
+  // makeClip names no track, only a kind. A project made elsewhere may call that track differently or not have it yet
+  if (c.trackId === c.track && !p.tracks.some((x) => x.id === c.trackId)) {
+    if (!p.tracks.some((x) => x.type === c.track)) p = addTrack(p, c.track)
+    c = { ...c, trackId: p.tracks.findLast((x) => x.type === c.track)!.id }
+  }
   const t = p.tracks.find((x) => x.id === c.trackId) ?? fail('No such track.')
   if (t.locked) fail(`The ${t.name} track is locked.`)
   if (p.clips.some((x) => x.id === c.id)) fail('A clip with this ID already exists.')
@@ -133,6 +147,39 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', delta: n
   const next: Clip = { ...c, start: c.start + shift, duration: c.duration - shift, sourceIn, keyframes: c.keyframes.map((k) => ({ ...k, frame: k.frame - shift })) }
   if (c.words) next.words = c.words.map((w) => ({ ...w, from: w.from - shift, to: w.to - shift }))
   return replace(p, id, next)
+}
+/** How far the source of a clip can move under it, in timeline frames: [back, on]. */
+export function slipRoom(p: Project, c: Clip, info?: SourceInfo): [number, number] {
+  if (!isTimed(c) || !c.assetId || c.extend === 'freeze') return [0, 0]
+  const sec = info?.(c.assetId)?.durationSec, back = Math.floor(c.sourceIn / c.sourceFps * p.fps / c.speed + 1e-6)
+  if (!sec) return [-back, 0]
+  // a layer that ends with its file keeps a full picture; one that loops or holds may start anywhere in it
+  const left = framesIn(sec - c.sourceIn / c.sourceFps, p.fps / c.speed)
+  return [-back, Math.max(0, left - (c.extend === 'none' ? c.duration : 1))]
+}
+/** Slip: another part of the footage in the same place. Nothing moves on the timeline. */
+export function slipClip(p: Project, id: string, delta: number, info?: SourceInfo): Project {
+  const c = need(p, id); guard(p, c, 'Slip')
+  const [back, on] = slipRoom(p, c, info)
+  if (!back && !on) fail(`“${c.name}” has no more footage before or after what it shows.`)
+  const d = Math.max(back, Math.min(on, int(delta, 'Slip amount')))
+  if (!d) return p
+  return replace(p, id, { ...c, sourceIn: Math.max(0, round6(c.sourceIn + sourceSpan(p, c, d))) })
+}
+/** The layer that begins where this one ends (or ends where it begins), on the same track and in the same scene. */
+export function neighbour(p: Project, c: Clip, edge: 'start' | 'end'): Clip | undefined {
+  return p.clips.find((x) => x.id !== c.id && x.trackId === c.trackId && x.sceneId === c.sceneId && (edge === 'end' ? x.start === c.start + c.duration : x.start + x.duration === c.start))
+}
+/** Rolling edit: the cut between two layers moves, and everything else stays where it is. */
+export function rollEdit(p: Project, id: string, edge: 'start' | 'end', delta: number, info?: SourceInfo): Project {
+  const c = need(p, id), other = neighbour(p, c, edge) ?? fail(`No other layer touches this end of “${c.name}”. Drag it without rolling, or move the layers together first.`)
+  const [a, b] = edge === 'end' ? [c, other] : [other, c]
+  guard(p, a, 'Roll'); guard(p, b, 'Roll')
+  const back = isTimed(b) && b.assetId && b.extend !== 'freeze' ? Math.floor(b.sourceIn / b.sourceFps * p.fps / b.speed + 1e-6) : Infinity
+  const d = Math.max(-(a.duration - 1), -back, Math.min(b.duration - 1, Math.max(0, maxSourceDuration(p, a, info) - a.duration), int(delta, 'Roll amount')))
+  if (!d) return p
+  // the side that gives way first, so that neither ever covers the other
+  return d > 0 ? trimClip(trimClip(p, b.id, 'start', d, info), a.id, 'end', d, info) : trimClip(trimClip(p, a.id, 'end', d, info), b.id, 'start', d, info)
 }
 /** Why two clips cannot be joined without losing something, or null when they can. */
 export function mergeBlocker(p: Project, a: Clip, b: Clip): string | null {
