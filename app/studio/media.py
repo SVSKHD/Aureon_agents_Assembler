@@ -117,10 +117,13 @@ class MediaTools:
 
     async def probe(self, path: Path, media_type: str) -> dict[str, Any]:
         """Facts of a video, sound or image file; StudioError when it is not one."""
+        # For a name ending in .jpg FFmpeg picks its image2 reader, which is not allowed here: it
+        # expands patterns such as %03d in file names. So a JPEG is read as what it has to be.
+        reader = ["-f", "jpeg_pipe"] if media_type == "image/jpeg" else []
         argv = [
             self.settings.MUSIC_FFPROBE_PATH, "-v", "error", "-print_format", "json",
             "-show_format", "-show_streams", *INPUT_GUARD,
-            "-format_whitelist", ",".join(MEDIA_DEMUXERS), file_arg(path),
+            "-format_whitelist", ",".join(MEDIA_DEMUXERS), *reader, file_arg(path),
         ]  # fmt: skip
         try:
             raw = await tool_output(
