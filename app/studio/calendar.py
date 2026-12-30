@@ -16,7 +16,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.studio import StudioPostingSlot, StudioPublication, StudioSocialAccount
+from app.models.studio import (
+    StudioContentItem,
+    StudioPostingSlot,
+    StudioPublication,
+    StudioSocialAccount,
+)
 from app.studio.errors import StudioError
 
 TIMEZONE = "Asia/Kolkata"
@@ -94,6 +99,38 @@ def free_slots(
     return sorted(out, key=lambda x: (x["at"], x["brand_id"], x["platform"]))
 
 
+def file_path(item: StudioContentItem, role: str) -> str | None:
+    """The first file of this role that is still there."""
+    return next((f["path"] for f in item.files if f["role"] == role and f["available"]), None)
+
+
+async def external(
+    db: AsyncSession, brands: Sequence[str], start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """Posts from `start` to `end` that production folders outside Studio plan or have sent."""
+    i, day = StudioContentItem, timedelta(days=2)  # a platform can have its own time
+    rows = await db.scalars(
+        select(i).where(
+            i.brand_id.in_(brands), i.scheduled_at >= start - day, i.scheduled_at < end + day
+        )
+    )
+    out = []
+    for x in rows:
+        for p in x.schedule:
+            at = datetime.fromisoformat(p["at"]) if p["at"] else x.scheduled_at
+            if at is None or not start <= at < end:
+                continue
+            out.append(
+                {"content_id": x.id, "brand_id": x.brand_id,
+                 "source": x.source_key.partition(":")[0], "platform": p["platform"],
+                 "title": x.title, "state": p["state"], "stage": x.stage, "at": at,
+                 "published_at": p["published_at"], "permalink": p["url"], "note": p["note"],
+                 "cover_path": file_path(x, "cover") or file_path(x, "image"),
+                 "video_path": file_path(x, "video")}
+            )  # fmt: skip
+    return sorted(out, key=lambda x: (x["at"], x["brand_id"], x["title"], x["platform"]))
+
+
 async def entries(
     db: AsyncSession, brands: Sequence[str], first: date, last: date
 ) -> dict[str, Any]:
@@ -119,11 +156,19 @@ async def entries(
         if start <= x.publish_at < end
     ]  # fmt: skip
     taken = [(x.brand_id, x.platform, x.publish_at) for x, _ in rows if x.status not in EMPTY]
+    others = await external(db, brands, start - NEAR, end + NEAR)
+    taken += [
+        (x["brand_id"], x["platform"], x["at"]) for x in others
+        if x["state"] not in ("failed", "missed")
+    ]  # fmt: skip
+    # Studio may have posted one of them itself; it counts once.
+    own = {x["permalink"] for x in posts if x["permalink"]}
     plan = await slots(db, brands)
     return {
         "start": first,
         "end": last,
         "timezone": TIMEZONE,
         "posts": posts,
+        "external": [x for x in others if start <= x["at"] < end and x["permalink"] not in own],
         "free_slots": free_slots(plan, taken, first, last, datetime.now(UTC)),
     }

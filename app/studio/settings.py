@@ -59,6 +59,11 @@ class StudioSettings(BaseSettings):
     # {"campaign": "/studio-content/motiondozze-campaign"}}. The worker needs them mounted
     # (deploy/compose.studio-content.yaml). The name stays when the path changes.
     STUDIO_CONTENT_ROOTS: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # How often the worker looks at their schedules and render queue. A changed folder is scanned
+    # by itself. 0 = only when somebody asks.
+    STUDIO_CONTENT_WATCH_SECONDS: int = Field(default=60, ge=0, le=86400)
+    # The render queue outside Studio, with queues/<brand>/ and run/<brand>.json, to be shown.
+    STUDIO_RENDER_QUEUE_DIR: str = Field(default="", pattern=r"^((/[^/\x00]+)+)?$")
 
     # Nightly: remove leftovers of crashes, archive the videos of projects whose brand has a
     # retention time, and delete archived ones after STUDIO_QUARANTINE_DAYS.

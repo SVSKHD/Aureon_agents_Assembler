@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from app.core.config import Settings
-from app.studio import alerts, performance, weekly
+from app.studio import alerts, performance, watch, weekly
 from app.studio.settings import set_studio_settings
 from tests.studio_helpers import (
     API,
@@ -97,6 +97,95 @@ async def test_existing_content_is_registered_without_copies(
                 "b", "POST", f"{other}/scans", json={"idempotency_key": "scan-viewer"}
             )
             assert r.status_code == 403
+        finally:
+            set_studio_settings(None)
+
+
+def _times(*folders: Path) -> dict[Path, int]:
+    return {p: p.stat().st_mtime_ns for f in folders for p in (f, *f.rglob("*"))}
+
+
+async def test_a_campaign_is_watched_and_played_but_never_changed(
+    make_env: EnvFactory,  # noqa: F811
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    root, shop, later = tmp_path / "campaign", tmp_path / "shop", "2027-01-02-0600"
+    campaign(root)
+    plan = json.loads((root / "plan.json").read_text())
+    plan["slots"][later] = {"topic": "Rows", "series": "Backs", "part": 1, "parts": 2}
+    write(root / "plan.json", plan)
+    made = {"at": "2026-12-30T10:00:00+05:30", "buffer_hours": 12.5}
+    write(root / "state/production.json", {**made, "reels": {SLOT: "published", later: "queued"}})
+    job = f"1798650248.693-produce-{later}.json"
+    write(shop / "queues" / BRAND / "pending" / job,
+          {"argv": ["/secret/python", "make"], "done": f"reels/{later}/out/x"})  # fmt: skip
+    studio = STUDIO.model_copy(
+        update={"STUDIO_CONTENT_ROOTS": {BRAND: {"campaign": str(root)}},
+                "STUDIO_RENDER_QUEUE_DIR": str(shop)}
+    )  # fmt: skip
+    base = f"{API}/{BRAND}"
+    async with make_env() as env:
+        await grant(env, "a")
+        set_studio_settings(studio)
+        before = _times(root, shop)
+        try:
+            eye = watch.Watcher(studio, env.maker)
+            await eye.once()
+            # The plan is there before any scan ran.
+            page = (await env.get("a", f"{base}/content?planned=true")).json()
+            assert [i["path"] for i in page["items"]] == [f"reels/{SLOT}", f"reels/{later}"]
+            new = page["items"][1]
+            assert (new["stage"], new["series"]["of"], new["video_path"]) == ("queued", 2, None)
+            assert [p["state"] for p in new["schedule"]] == ["waiting", "waiting"]
+            await drain(worker(settings, env.maker, studio=studio))  # the scan it asked for
+            await eye.once()
+            assert len((await env.get("a", f"{base}/jobs")).json()) == 1
+
+            cal = f"{base}/calendar?from=2026-12-28&to=2027-01-03"
+            r = await env.get("a", cal)
+            assert r.status_code == 200, r.text
+            seen = [(p["platform"], p["state"], p["at"][:16]) for p in r.json()["external"]]
+            assert seen == [
+                ("instagram", "published", "2026-12-28T08:30"),
+                ("youtube", "scheduled", "2026-12-28T08:30"),
+                ("instagram", "waiting", "2027-01-02T00:30"),
+                ("youtube", "waiting", "2027-01-02T00:30"),
+            ]
+            assert r.json()["posts"] == []
+
+            state = (await env.get("a", f"{base}/production")).json()
+            assert state["stages"] == {"published": 1, "queued": 1}
+            assert state["sources"][0]["status"]["buffer_hours"] == 12.5
+            assert state["queue"]["pending"][0]["reel"] == later
+            assert state["queue"]["state"] == "waiting" and "secret" not in json.dumps(state)
+
+            done = page["items"][0]["id"]
+            one = (await env.get("a", f"{base}/content/{done}")).json()
+            assert one["details"]["youtube"]["title"] == "Squat"
+            file = f"{base}/content/{done}/file"
+            path = one["item"]["video_path"]
+            r = await env.get("a", f"{file}?path={path}", headers={"Range": "bytes=0-3"})
+            assert (r.status_code, r.content) == (206, b"data")
+            assert r.headers["content-type"] == "video/mp4"
+            for bad in ("../plan.json", "reels/" + SLOT + "/manifest.json", "plan.json"):
+                assert (await env.get("a", f"{file}?path={bad}")).status_code == 404, bad
+            assert (await env.get("b", f"{file}?path={path}")).status_code == 404
+            assert _times(root, shop) == before
+            video = root / path
+            video.write_bytes(b"another film")
+            assert (await env.get("a", f"{file}?path={path}")).status_code == 409
+            video.unlink()
+            video.symlink_to(root / "plan.json")
+            assert (await env.get("a", f"{file}?path={path}")).status_code == 404
+
+            # A folder that is away changes nothing that was known.
+            root.rename(tmp_path / "away")
+            await eye.once()
+            state = (await env.get("a", f"{base}/production")).json()
+            assert not state["sources"][0]["available"]
+            assert state["sources"][0]["status"]["buffer_hours"] == 12.5
+            assert len((await env.get("a", cal)).json()["external"]) == 4
         finally:
             set_studio_settings(None)
 

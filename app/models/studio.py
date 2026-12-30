@@ -16,7 +16,9 @@
 - weekly_reports   one report per brand and week, computed from those rows.
 - library_items    media and templates a brand uses again, with their rights (migration 0066).
 - content_rules    standing orders for new drafts, each with an end (migration 0067).
-- content_items    videos found in production folders outside Studio (migration 0069).
+- content_items    videos found in production folders outside Studio (migration 0069), with the
+                   schedule and the stage those folders give them (0070).
+- content_sources  the last look at each production folder and render queue (migration 0070).
 - media_copies     which file contents have a checked copy on another disk (migration 0068).
 - media_grants     short-lived secret URLs a platform fetches approved media from.
 
@@ -639,6 +641,7 @@ class StudioContentItem(Base):
         CheckConstraint(f"video_sha256 ~ '{SHA_RE}'", name="video_sha256"),
         UniqueConstraint("brand_id", "source_key", name="uq_content_items_brand_id_source_key"),
         Index("ix_content_items_video", "brand_id", "video_sha256"),
+        Index("ix_content_items_scheduled", "brand_id", "scheduled_at"),
         {"schema": S},
     )
 
@@ -664,6 +667,31 @@ class StudioContentItem(Base):
     missing: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     first_seen_at: Mapped[datetime] = _now()
     last_seen_at: Mapped[datetime] = _now()
+    # How far the folder's own production is (app/studio/campaign.py STAGES); null = not said.
+    stage: Mapped[str | None] = mapped_column(String(20))
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # [{platform, at, state, url, published_at, note}] as the folder's own publisher wrote it.
+    # Studio never posts from this.
+    schedule: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    # {series, brief, note, work, quality, youtube, backup, picture}
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+
+
+class StudioContentSource(Base):
+    """The last look at a production folder, or at a brand's render queue outside Studio."""
+
+    __tablename__ = "content_sources"
+    __table_args__ = ({"schema": S},)
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="RESTRICT"), primary_key=True
+    )
+    # The folder's name in the settings, or ":queue".
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    seen_at: Mapped[datetime] = _now()
+    # False: the folder could not be read then; `status` is what was known before.
+    available: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    status: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
 
 
 class StudioPostingSlot(Base):

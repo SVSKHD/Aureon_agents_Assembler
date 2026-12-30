@@ -223,7 +223,7 @@ owner already has: with one disk there is no independent copy. PostgreSQL stays 
 1. One release: #111 to #131 and B20 are merged into `release/studio-b19`, and that branch into `main` once. **Merging to
    `main` deploys by itself.**
 2. Phase 5 (0056-0058) goes first; 0059 follows 0058.
-3. Back up the database, migrate 0059 to 0069, grant people their brands. `roles.sql` is not needed.
+3. Back up the database, migrate 0059 to 0070, grant people their brands. `roles.sql` is not needed.
 4. Start `studio-worker`. Everything else stays off until its live test:
 
 | Switch on | Setting | First |

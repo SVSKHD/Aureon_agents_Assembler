@@ -41,6 +41,7 @@ from app.studio import (
     rendering,
     renders,
     retention,
+    watch,
 )
 from app.studio import engine as draw
 from app.studio.creative import run_creative
@@ -338,6 +339,7 @@ async def main() -> int:
         for _ in range(lane.total)
     ]
     ear = asyncio.create_task(worker.listen(engine))
+    eye = asyncio.create_task(watch.Watcher(worker.studio, maker).run(worker.stopping))
     try:
         await worker.stopping.wait()
         # A job still running after this is taken over when its lease expires.
@@ -346,7 +348,8 @@ async def main() -> int:
         for t in lanes:
             t.cancel()
         ear.cancel()
-        await asyncio.gather(*lanes, ear, return_exceptions=True)
+        eye.cancel()
+        await asyncio.gather(*lanes, ear, eye, return_exceptions=True)
         await beat.stop()
         await redis.aclose()
         await engine.dispose()

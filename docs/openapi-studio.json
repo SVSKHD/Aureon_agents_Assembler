@@ -1311,6 +1311,12 @@
       "format": "date",
       "type": "string"
      },
+     "external": {
+      "items": {
+       "$ref": "#/components/schemas/StudioExternalPost"
+      },
+      "type": "array"
+     },
      "free_slots": {
       "items": {
        "$ref": "#/components/schemas/StudioFreeSlot"
@@ -1342,6 +1348,7 @@
      "end",
      "timezone",
      "posts",
+     "external",
      "free_slots",
      "planned_drafts"
     ],
@@ -1597,6 +1604,79 @@
     ],
     "type": "object"
    },
+   "StudioContentDetails": {
+    "properties": {
+     "backup": {
+      "default": false,
+      "type": "boolean"
+     },
+     "brief": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "picture": {
+      "default": false,
+      "type": "boolean"
+     },
+     "quality": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioContentQuality"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "series": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioContentSeries"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "work": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioContentWork"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "youtube": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioContentYouTube"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
    "StudioContentFile": {
     "properties": {
      "available": {
@@ -1636,6 +1716,9 @@
      "caption": {
       "type": "string"
      },
+     "details": {
+      "$ref": "#/components/schemas/StudioContentDetails"
+     },
      "files": {
       "items": {
        "$ref": "#/components/schemas/StudioContentFile"
@@ -1660,7 +1743,8 @@
      "caption",
      "files",
      "files_left_out",
-     "readings"
+     "readings",
+     "details"
     ],
     "type": "object"
    },
@@ -1740,6 +1824,70 @@
     ],
     "type": "object"
    },
+   "StudioContentQuality": {
+    "properties": {
+     "checks": {
+      "additionalProperties": {
+       "type": "boolean"
+      },
+      "type": "object"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "passed": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "score": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "scores": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "score",
+     "passed",
+     "checks",
+     "scores",
+     "notes"
+    ],
+    "type": "object"
+   },
    "StudioContentReading": {
     "properties": {
      "metrics": {
@@ -1775,10 +1923,153 @@
     ],
     "type": "object"
    },
+   "StudioContentSchedule": {
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "uploaded",
+       "scheduled",
+       "confirming",
+       "published",
+       "failed",
+       "missed",
+       "unverified"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "state",
+     "at",
+     "url",
+     "published_at",
+     "note"
+    ],
+    "type": "object"
+   },
+   "StudioContentSeries": {
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "of": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name",
+     "part",
+     "of"
+    ],
+    "type": "object"
+   },
+   "StudioContentSourceOut": {
+    "properties": {
+     "available": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     },
+     "seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/StudioFolderStatus"
+     }
+    },
+    "required": [
+     "name",
+     "seen_at",
+     "available",
+     "status"
+    ],
+    "type": "object"
+   },
    "StudioContentSummary": {
     "properties": {
      "cover_available": {
       "type": "boolean"
+     },
+     "cover_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "first_seen_at": {
       "format": "date-time",
@@ -1807,6 +2098,16 @@
       },
       "type": "array"
      },
+     "project_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "project_id": {
       "anyOf": [
        {
@@ -1820,6 +2121,23 @@
      "readings": {
       "type": "integer"
      },
+     "schedule": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentSchedule"
+      },
+      "type": "array"
+     },
+     "scheduled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "seconds": {
       "anyOf": [
        {
@@ -1830,14 +2148,55 @@
        }
       ]
      },
+     "series": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioContentSeries"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "source": {
       "type": "string"
+     },
+     "stage": {
+      "anyOf": [
+       {
+        "enum": [
+         "planned",
+         "approved",
+         "queued",
+         "rendering",
+         "retry",
+         "completed",
+         "scheduled",
+         "published",
+         "replaced"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "title": {
       "type": "string"
      },
      "video_available": {
       "type": "boolean"
+     },
+     "video_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "video_sha256": {
       "anyOf": [
@@ -1861,11 +2220,79 @@
      "video_available",
      "cover_available",
      "project_id",
+     "project_asset_id",
+     "video_path",
+     "cover_path",
+     "stage",
+     "scheduled_at",
+     "schedule",
+     "series",
      "posts",
      "readings",
      "missing",
      "first_seen_at",
      "last_seen_at"
+    ],
+    "type": "object"
+   },
+   "StudioContentWork": {
+    "description": "The last thing the production program said about a reel it is making.",
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "failures": {
+      "type": "integer"
+     },
+     "step": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "step",
+     "at",
+     "error",
+     "failures"
+    ],
+    "type": "object"
+   },
+   "StudioContentYouTube": {
+    "properties": {
+     "description": {
+      "type": "string"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "description",
+     "tags"
     ],
     "type": "object"
    },
@@ -2680,6 +3107,208 @@
     "required": [
      "detail"
     ],
+    "type": "object"
+   },
+   "StudioExternalPost": {
+    "description": "A post that another program outside Studio plans and sends. Studio only shows it.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "brand_id": {
+      "type": "string"
+     },
+     "content_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "cover_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "permalink": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "source": {
+      "type": "string"
+     },
+     "stage": {
+      "anyOf": [
+       {
+        "enum": [
+         "planned",
+         "approved",
+         "queued",
+         "rendering",
+         "retry",
+         "completed",
+         "scheduled",
+         "published",
+         "replaced"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "uploaded",
+       "scheduled",
+       "confirming",
+       "published",
+       "failed",
+       "missed",
+       "unverified"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "video_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "content_id",
+     "brand_id",
+     "source",
+     "platform",
+     "title",
+     "state",
+     "stage",
+     "at",
+     "published_at",
+     "permalink",
+     "note",
+     "cover_path",
+     "video_path"
+    ],
+    "type": "object"
+   },
+   "StudioFolderStatus": {
+    "description": "What a campaign folder says about itself.",
+    "properties": {
+     "buffer_hours": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "buffer_target": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "first_gap": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "paused": {
+      "default": false,
+      "type": "boolean"
+     },
+     "plan_outdated": {
+      "default": false,
+      "type": "boolean"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
     "type": "object"
    },
    "StudioFollowerPoint": {
@@ -4992,6 +5621,68 @@
     ],
     "type": "object"
    },
+   "StudioProductionOut": {
+    "description": "Production outside Studio, as its own programs wrote it down.",
+    "properties": {
+     "every_seconds": {
+      "type": "integer"
+     },
+     "queue": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioRenderQueue"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "queue_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContentSourceOut"
+      },
+      "type": "array"
+     },
+     "stages": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "propertyNames": {
+       "enum": [
+        "planned",
+        "approved",
+        "queued",
+        "rendering",
+        "retry",
+        "completed",
+        "scheduled",
+        "published",
+        "replaced"
+       ]
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "sources",
+     "queue",
+     "queue_seen_at",
+     "every_seconds",
+     "stages"
+    ],
+    "type": "object"
+   },
    "StudioProjectNewIn": {
     "additionalProperties": false,
     "description": "Either a title and a format, or the whole timeline of a project made in the browser.",
@@ -6180,6 +6871,33 @@
     ],
     "type": "object"
    },
+   "StudioRenderJob": {
+    "properties": {
+     "asked_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "reel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "reel",
+     "asked_at"
+    ],
+    "type": "object"
+   },
    "StudioRenderOut": {
     "properties": {
      "export": {
@@ -6296,6 +7014,64 @@
      "parts",
      "export"
     ],
+    "type": "object"
+   },
+   "StudioRenderQueue": {
+    "properties": {
+     "active": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioRenderJob"
+      },
+      "type": "array"
+     },
+     "failed": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioRenderJob"
+      },
+      "type": "array"
+     },
+     "pending": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioRenderJob"
+      },
+      "type": "array"
+     },
+     "pictures_left": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "default": "idle",
+      "enum": [
+       "idle",
+       "waiting",
+       "working",
+       "paused",
+       "silent"
+      ],
+      "type": "string"
+     }
+    },
     "type": "object"
    },
    "StudioReportOut": {
@@ -8386,7 +9162,7 @@
   },
   "/api/v1/studio/brands/{brand}/content": {
    "get": {
-    "description": "What the scans found, by folder and path, the last one first.",
+    "description": "What the scans found, by folder and path, the last one first; with `planned=true` by\nposting time, the first one first.",
     "operationId": "list_content_api_v1_studio_brands__brand__content_get",
     "parameters": [
      {
@@ -8437,6 +9213,49 @@
        "anyOf": [
         {
          "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "description": "Has a posting time",
+      "in": "query",
+      "name": "planned",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Has a posting time"
+      }
+     },
+     {
+      "in": "query",
+      "name": "stage",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "planned",
+          "approved",
+          "queued",
+          "rendering",
+          "retry",
+          "completed",
+          "scheduled",
+          "published",
+          "replaced"
+         ],
+         "type": "string"
         },
         {
          "type": "null"
@@ -8835,6 +9654,98 @@
      }
     },
     "summary": "Get Content",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/content/{content_id}/file": {
+   "get": {
+    "description": "A file that a scan noted, by its `path`, with byte ranges for seeking. Nothing is copied.",
+    "operationId": "content_file_api_v1_studio_brands__brand__content__content_id__file_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "content_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "maxLength": 700,
+       "minLength": 1,
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "header",
+      "name": "if-range",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "206": {
+      "description": "Part of the file"
+     },
+     "416": {
+      "description": "Bad range"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Content File",
     "tags": [
      "studio"
     ],
@@ -10111,6 +11022,50 @@
      }
     },
     "summary": "Content Performance",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/production": {
+   "get": {
+    "description": "Schedules and render queue outside Studio, as their own programs wrote them down. Studio\nneither starts, moves nor posts any of it.",
+    "operationId": "production_api_v1_studio_brands__brand__production_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProductionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Production",
     "tags": [
      "studio"
     ],

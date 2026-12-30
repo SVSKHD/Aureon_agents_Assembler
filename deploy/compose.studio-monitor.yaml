@@ -1,0 +1,17 @@
+# Shows a production folder's reels, pictures and render queue in Studio (docs/54-studio.md,
+# "Schedules and production"). Everything is READ-ONLY. Optional, after compose.studio-content.yaml:
+#   COMPOSE_FILE=compose.yaml:compose.override.yaml:deploy/compose.studio-content.yaml:deploy/compose.studio-monitor.yaml
+#   STUDIO_RENDER_QUEUE_HOST_DIR=/home/<person>/work/media-scheduler
+#   STUDIO_RENDER_QUEUE_DIR=/studio-content/render-queue
+# The API gets the reels and pictures alone, to play them. Without this file schedules are still
+# shown, but not the queue and not the videos.
+services:
+  api:
+    volumes:
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR:?set STUDIO_CAMPAIGN_HOST_DIR}/reels", target: /studio-content/motiondozze-campaign/reels, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR}/images", target: /studio-content/motiondozze-campaign/images, read_only: true, bind: { create_host_path: false } }
+  studio-worker:
+    volumes:
+      - { type: bind, source: "${STUDIO_CAMPAIGN_HOST_DIR}/images", target: /studio-content/motiondozze-campaign/images, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_RENDER_QUEUE_HOST_DIR:?set STUDIO_RENDER_QUEUE_HOST_DIR}/queues", target: /studio-content/render-queue/queues, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${STUDIO_RENDER_QUEUE_HOST_DIR}/run", target: /studio-content/render-queue/run, read_only: true, bind: { create_host_path: false } }

@@ -405,8 +405,10 @@ platform is asked and no login is opened.
 | | |
 |---|---|
 | `POST /brands/{brand}/content/scans` | Look again. One scan at a time |
-| `GET .../content?q&published&missing` | Items with their posts, and the Studio project with the same video |
-| `GET .../content/{id}` | Files with role, size and SHA-256, caption, stored numbers |
+| `GET .../content?q&published&missing&planned&stage` | Items with their posts, and the Studio project with the same video |
+| `GET .../content/{id}` | Files with role, size and SHA-256, caption, stored numbers, brief, review |
+| `GET .../content/{id}/file?path=` | One noted video, picture, sound or text, with byte ranges. Never a source or data file |
+| `GET /brands/{brand}/production` | Schedules and render queue outside Studio (below) |
 
 - An item is a folder with a manifest or one video, or one of several videos in a folder. Its key is the
   folder's name in the settings and the path below it, so a second scan finds the same item.
@@ -425,6 +427,31 @@ imports it. Studio plays and edits only files below its own directory.
 
 Set it up with `STUDIO_CONTENT_ROOTS` and, for folders that are not on the media disk,
 `deploy/compose.studio-content.yaml` (its header has an example). Without them there is nothing to scan.
+
+## Schedules and production
+
+Until a brand's own programs hand over, **they decide what is made and posted, and Studio only shows it**.
+Every `STUDIO_CONTENT_WATCH_SECONDS` (60) the worker reads the small files of each production folder
+(`app/studio/watch.py`, `app/studio/campaign.py`) and writes down what changed. When videos, covers, the plan
+or stored numbers changed, it asks for a scan by itself, at most every ten minutes.
+
+- A folder is a campaign when it has `plan.json` or `state/production.json`. The header of `campaign.py`
+  describes the layout; it holds for every brand. New reels of such a folder appear by themselves, also those
+  that are only planned. A single folder with a `project.json` (`title`, `status`, `scheduled_at` with a
+  zone, `platforms`, `series`) is enough for a brand without a campaign.
+- The calendar gives these posts as `external`, each platform with its own time and state. They have no
+  endpoint that moves, cancels or posts them. A free posting time close to one counts as taken.
+- `scheduled` means that the platform itself has the post and its time; `waiting` that its publisher has not
+  begun; `confirming` that it was sent and not seen online yet. `published` needs a time seen online.
+- The render queue is shown as its program wrote it. Progress is not estimated: `pictures_left` is null when
+  the program does not say. No sign of life for five minutes is `silent`.
+- Reasons are shortened and lose every path, address and long key. Commands never leave the server.
+- A folder that is away keeps what was known, with the time it was last read and `available: false`.
+- `plan.json` is mounted as one file: after it was replaced the worker reads the old one until it restarts.
+  `plan_outdated` says so. Times, stages and the state of posts do not depend on it.
+
+Set `STUDIO_RENDER_QUEUE_DIR` and add `deploy/compose.studio-monitor.yaml` to see the queue and to play the
+videos. Without it the schedule is shown all the same.
 
 ## Checks before approval
 
@@ -688,7 +715,7 @@ person's permissions, the budgets, the approvals and the audit. It adds no servi
 
 ## Operating it
 
-1. Migrate (0059 to 0069). The migration gives the app and read-only roles their rights on the new schema,
+1. Migrate (0059 to 0070). The migration gives the app and read-only roles their rights on the new schema,
    so `deploy/sql/roles.sql` is not needed.
 2. An administrator grants access.
 3. `docker compose --profile studio up -d studio-worker`: at most 2 CPUs with a low weight, 2 GB.
@@ -734,7 +761,7 @@ for n in ("api", "migrate", "scheduler", "studio-worker"): print(n, sorted(s[n][
 ### Going back
 
 The older release cannot start on a newer database: its `migrate` step does not know the revision. Downgrade
-with the **new** image first. The migrations 0059 to 0069 are not marked for an automatic downgrade
+with the **new** image first. The migrations 0059 to 0070 are not marked for an automatic downgrade
 (docs/platform/PHASE_5_DEPLOYMENT_ROLLBACK.md), so a failed deployment stops as `ROLLBACK BLOCKED` and a person decides.
 Before going back to a release without the kind `overview`, cancel the queued ones
 (`POST .../jobs/{id}/cancel`): the older worker does not know them, and they would keep their project from being archived.
