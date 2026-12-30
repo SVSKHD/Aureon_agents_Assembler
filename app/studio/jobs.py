@@ -143,6 +143,14 @@ async def recover(db: AsyncSession, kinds: Sequence[str]) -> int:
     return n
 
 
+async def due(db: AsyncSession) -> list[str]:
+    """The kinds of which a job can be taken now, or was left behind by a worker that is gone."""
+    j = StudioJob
+    waiting = (j.status == "queued") & (j.run_after <= func.now())
+    left = (j.status == "running") & (j.locked_until < func.now())
+    return list(await db.scalars(select(j.kind).where(or_(waiting, left)).distinct()))
+
+
 async def claim(
     db: AsyncSession,
     kinds: Sequence[str],

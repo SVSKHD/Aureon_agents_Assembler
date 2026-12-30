@@ -610,6 +610,53 @@ async def test_a_new_job_is_picked_up_at_once(
             await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 10)
 
 
+async def test_work_nobody_announced_is_found_by_one_look_for_all_lanes(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    """A retry whose time has come and a job whose worker is gone: nobody sends a message."""
+    monkeypatch.setattr(ws, "POLL_SECONDS", 0.2)
+    monkeypatch.setattr(ws, "LOOK_SECONDS", 60.0)
+    async with make_env() as env:
+        ran: list[str] = []
+
+        async def handler(run: Any) -> Outcome:
+            ran.append(run.job.kind)
+            return Outcome({})
+
+        async def submit(kind: str) -> None:
+            await jobs.submit(
+                db, brand=BRAND, kind=kind, payload={}, idempotency_key=kind, created_by=None
+            )
+
+        async with env.maker() as db, db.begin():
+            for kind in ("later", "left", "future"):
+                await submit(kind)
+        await env.sql("UPDATE studio.jobs SET run_after = now() + interval '1 hour'")
+        async with env.maker() as db:
+            assert await jobs.due(db) == []
+        lanes = tuple(ws.Lane(k, {k: handler}) for k in ("later", "left", "future"))
+        w = ws.StudioWorker(settings, STUDIO, env.maker, lanes, tools=FakeTools(settings))
+        tasks = [asyncio.create_task(w.serve_lane(lane)) for lane in lanes]
+        tasks.append(asyncio.create_task(w.watch_due()))
+        try:
+            await asyncio.sleep(1)
+            assert ran == []
+            await env.sql("UPDATE studio.jobs SET run_after = now() WHERE kind = 'later'")
+            await env.sql(
+                "UPDATE studio.jobs SET status = 'running', run_after = now(), attempts = 1, "
+                "lease_token = gen_random_uuid(), lease_owner = 'gone', "
+                "locked_until = now() - interval '1 minute' WHERE kind = 'left'"
+            )
+            for _ in range(50):
+                if len(ran) == 2:
+                    break
+                await asyncio.sleep(0.1)
+            assert sorted(ran) == ["later", "left"]
+        finally:
+            w.stop()
+            await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 10)
+
+
 async def test_unreadable_originals_are_not_imported(
     make_env: EnvFactory, settings: Settings  # noqa: F811
 ) -> None:  # fmt: skip
