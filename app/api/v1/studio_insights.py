@@ -79,7 +79,7 @@ async def put_slots(body: StudioSlotsIn, ctx: CanPublish, db: DbSession) -> Stud
 async def _calendar(
     db: DbSession, studio: StudioSettings, brands: list[str], first: date, last: date
 ) -> dict[str, Any]:
-    out = await calendar.entries(db, brands, first, last)
+    out = await calendar.entries(db, brands, first, last, studio.STUDIO_CONTENT_ROOTS)
     on = studio.STUDIO_AUTOMATION_ENABLED and studio.STUDIO_CREATIVE_ENABLED
     rules = await planner.rules_of(db, brands) if on else []
     return {**out, "planned_drafts": planner.upcoming(rules, first, last, datetime.now(UTC))}

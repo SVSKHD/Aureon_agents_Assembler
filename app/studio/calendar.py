@@ -8,7 +8,7 @@ plan: a post still needs an approval and a schedule request of its own.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,7 +16,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.studio import StudioPostingSlot, StudioPublication, StudioSocialAccount
+from app.models.studio import (
+    StudioContentItem,
+    StudioPostingSlot,
+    StudioPublication,
+    StudioSocialAccount,
+)
 from app.studio.errors import StudioError
 
 TIMEZONE = "Asia/Kolkata"
@@ -27,6 +32,7 @@ NEAR = timedelta(minutes=45)
 # These did not fill it: nothing was posted.
 EMPTY = ("cancelled", "failed", "missed")
 Slot = tuple[str, int, time]
+Sources = Mapping[str, Container[str]]
 
 
 def midnight(d: date) -> datetime:
@@ -94,8 +100,45 @@ def free_slots(
     return sorted(out, key=lambda x: (x["at"], x["brand_id"], x["platform"]))
 
 
+def file_path(item: StudioContentItem, role: str) -> str | None:
+    """The first file of this role that is still there."""
+    return next((f["path"] for f in item.files if f["role"] == role and f["available"]), None)
+
+
+async def external(
+    db: AsyncSession, brands: Sequence[str], start: datetime, end: datetime, sources: Sources
+) -> list[dict[str, Any]]:
+    """Posts from `start` to `end` that production folders outside Studio plan or have sent."""
+    # One platform's post can be moved, within its campaign.
+    i, away = StudioContentItem, timedelta(days=60)
+    rows = await db.scalars(
+        select(i).where(
+            i.brand_id.in_(brands), i.scheduled_at >= start - away, i.scheduled_at < end + away
+        )
+    )
+    out = []
+    for x in rows:
+        known = x.source_key.partition(":")[0] in sources.get(x.brand_id, ())
+        for p in x.schedule:
+            # After a hand-over the folder is not read any more; only what was posted stays.
+            if not known and p["state"] != "published":
+                continue
+            at = datetime.fromisoformat(p["at"]) if p["at"] else x.scheduled_at
+            if at is None or not start <= at < end:
+                continue
+            out.append(
+                {"content_id": x.id, "brand_id": x.brand_id,
+                 "source": x.source_key.partition(":")[0], "platform": p["platform"],
+                 "title": x.title, "state": p["state"], "stage": x.stage, "at": at,
+                 "published_at": p["published_at"], "permalink": p["url"], "note": p["note"],
+                 "cover_path": file_path(x, "cover") or file_path(x, "image"),
+                 "video_path": file_path(x, "video")}
+            )  # fmt: skip
+    return sorted(out, key=lambda x: (x["at"], x["brand_id"], x["title"], x["platform"]))
+
+
 async def entries(
-    db: AsyncSession, brands: Sequence[str], first: date, last: date
+    db: AsyncSession, brands: Sequence[str], first: date, last: date, sources: Sources
 ) -> dict[str, Any]:
     if last < first or (last - first).days >= MAX_DAYS:
         raise StudioError(422, "bad_range", f"Ask for 1 to {MAX_DAYS} days.")
@@ -119,11 +162,19 @@ async def entries(
         if start <= x.publish_at < end
     ]  # fmt: skip
     taken = [(x.brand_id, x.platform, x.publish_at) for x, _ in rows if x.status not in EMPTY]
+    others = await external(db, brands, start - NEAR, end + NEAR, sources)
+    taken += [
+        (x["brand_id"], x["platform"], x["at"]) for x in others
+        if x["state"] not in ("failed", "missed")
+    ]  # fmt: skip
+    # Studio may have posted one of them itself; it counts once.
+    own = {x["permalink"] for x in posts if x["permalink"]}
     plan = await slots(db, brands)
     return {
         "start": first,
         "end": last,
         "timezone": TIMEZONE,
         "posts": posts,
+        "external": [x for x in others if start <= x["at"] < end and x["permalink"] not in own],
         "free_slots": free_slots(plan, taken, first, last, datetime.now(UTC)),
     }

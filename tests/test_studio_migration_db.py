@@ -265,3 +265,9 @@ async def test_found_content_rolls_back_only_while_there_is_none(scratch: str) -
     )
     r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0068")
     assert r.returncode != 0 and "refusing" in r.stderr
+
+
+async def test_schedules_outside_studio_can_be_forgotten(scratch: str) -> None:
+    for args in (("upgrade", "0070"), ("downgrade", "0069"), ("upgrade", "0070")):
+        r = await asyncio.to_thread(_alembic, scratch, *args)
+        assert r.returncode == 0, r.stderr[-2000:]

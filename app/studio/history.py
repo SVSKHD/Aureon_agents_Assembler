@@ -201,6 +201,8 @@ def scanned_posts(item: StudioContentItem) -> list[Post]:
         kind = {"instagram": "reel", "threads": "text"}.get(x["platform"], "video")
         if x["platform"] == "youtube" and "/shorts/" in (x["url"] or ""):
             kind = "short"
+        if item.details.get("picture"):
+            kind = "image"
         p = Post(
             uuid.uuid5(item.id, f"{x['platform']} {x['post_id']}"), None, None, x["platform"],
             kind, item.title, x["url"], at, item.caption, item.seconds,

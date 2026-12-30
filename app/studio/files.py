@@ -383,31 +383,61 @@ class StudioFiles:
                     409, "asset_changed", "The file on disk is not the registered one."
                 )
             fd = os.dup(fd)
-        etag = f'"{asset.sha256}"'
         name = f"{asset.id}{Path(asset.path).suffix}".replace(":", "_")
-        headers = {
-            "Accept-Ranges": "bytes",
-            # Otherwise nginx spools a large video to its temp files on the SSD.
-            "X-Accel-Buffering": "no",
-            "ETag": etag,
-            "Cache-Control": "private, max-age=3600",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Content-Disposition": f'inline; filename="{name}"',
-        }
-        wanted = range_header if if_range is None or if_range.strip() == etag else None
-        size, start, end, status = st.st_size, 0, st.st_size - 1, 200
-        if wanted:
+        return stream(
+            fd, st.st_size, f'"{asset.sha256}"', name, asset.media_type, range_header, if_range
+        )
+
+
+def stream(
+    fd: int, size: int, etag: str, name: str, media_type: str,
+    range_header: str | None, if_range: str | None,
+) -> Response:  # fmt: skip
+    """The open file, or the part that was asked for. Closes `fd`."""
+    headers = {
+        "Accept-Ranges": "bytes",
+        # Otherwise nginx spools a large video to its temp files on the SSD.
+        "X-Accel-Buffering": "no",
+        "ETag": etag,
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Disposition": f'inline; filename="{name}"',
+    }
+    wanted = range_header if if_range is None or if_range.strip() == etag else None
+    start, end, status = 0, size - 1, 200
+    if wanted:
+        try:
             rng = parse_range(wanted, size)
-            if rng is None:
-                os.close(fd)
-                return Response(
-                    status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"}
-                )
-            (start, end), status = rng, 206
-            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-        headers["Content-Length"] = str(end - start + 1)
-        return FdResponse(fd, start, end - start + 1, status, asset.media_type, headers)
+        except ValueError:  # more digits than Python reads
+            rng = None
+        if rng is None:
+            os.close(fd)
+            return Response(
+                status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"}
+            )
+        (start, end), status = rng, 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    headers["Content-Length"] = str(end - start + 1)
+    return FdResponse(fd, start, end - start + 1, status, media_type, headers)
+
+
+def open_below(root: Path, relative: str) -> int:
+    """A read-only descriptor of a regular file below `root`, no part of the path being a link."""
+    *dirs, name = StudioFiles._parts(relative)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in dirs:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(os.fstat(file).st_mode):
+        os.close(file)
+        raise OSError("not a regular file")
+    return file
 
 
 async def _chunks(fd: int, offset: int, left: int) -> AsyncIterator[bytes]:

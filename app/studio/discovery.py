@@ -16,10 +16,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import json
 import os
 import re
-import stat
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -27,18 +25,23 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import PLATFORMS, SHA_RE, StudioContentItem
+from app.studio import campaign
+from app.studio.campaign import as_dict as _dict
+from app.studio.campaign import open_file as _open
+from app.studio.campaign import read_dict as _json
+from app.studio.campaign import read_text as _read
 from app.studio.errors import StudioError
 from app.studio.platforms.insights import META, number
 from app.studio.run import JobRun, Outcome
 
 Item = StudioContentItem
 MAX_DEPTH, MAX_FOLDERS, MAX_ITEMS, MAX_FILES = 6, 5000, 2000, 150
-JSON_BYTES, TEXT_BYTES, MAX_CAPTION = 1024 * 1024, 20_000, 10_000
+TEXT_BYTES, MAX_CAPTION = 20_000, 10_000
 CHUNK, BYTES_PER_S = 1024 * 1024, 40 * 1024 * 1024
 FOREIGN = "aqua"
 MARKERS = ("manifest.json", "claude-project.json", "project.json")
@@ -70,6 +73,9 @@ class Found:
     declared: str | None = None
     posts: list[dict[str, Any]] = field(default_factory=list)
     readings: list[dict[str, Any]] = field(default_factory=list)
+    plan: campaign.Record | None = None
+    unread: bool = False  # its state could not be read; the known one stays
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -81,37 +87,7 @@ class Scan:
     other_brands: int = 0
 
 
-# --- reading small files -------------------------------------------------------------------------
-
-
-def _open(path: Path) -> int:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd)
-        raise OSError("not a regular file")
-    return fd
-
-
-def _read(path: Path, limit: int) -> str | None:
-    try:
-        fd = _open(path)
-    except OSError:
-        return None
-    with os.fdopen(fd, "rb") as f:
-        raw = f.read(limit + 1)
-    return None if len(raw) > limit else raw.decode("utf-8", "replace").replace("\x00", "")
-
-
-def _json(path: Path) -> dict[str, Any]:
-    try:
-        doc = json.loads(_read(path, JSON_BYTES) or "")
-    except (ValueError, RecursionError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
-
-
-def _dict(v: Any) -> dict[str, Any]:
-    return v if isinstance(v, dict) else {}
+# --- what the folders say (small files) ---------------------------------------------------------
 
 
 def _text(v: Any, limit: int) -> str:
@@ -125,9 +101,6 @@ def _when(v: Any) -> str | None:
     except (TypeError, ValueError):
         return None
     return at.astimezone(UTC).isoformat() if at.tzinfo else None
-
-
-# --- what the folders say ------------------------------------------------------------------------
 
 
 def role_of(path: str) -> str | None:
@@ -202,14 +175,6 @@ def readings_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _brand_named(*docs: dict[str, Any]) -> str | None:
-    for d in docs:
-        for k in ("brand_id", "brandId", "brand"):
-            if isinstance(d.get(k), str) and d[k]:
-                return re.sub(r"[^a-z0-9]", "", d[k].lower())
-    return None
-
-
 # --- walking -------------------------------------------------------------------------------------
 
 
@@ -243,6 +208,8 @@ class Walker:
         self.brand, self.name, self.root, self.check = brand, name, root, check
         self.scan = Scan()
         self.slots = _dict(_json(root / "plan.json").get("slots"))
+        self.said = campaign.read(root, brand)
+        self.records = self.said.records if self.said else {}
 
     def run(self) -> Scan:
         if self.root.is_symlink() or not self.root.is_dir():
@@ -250,7 +217,22 @@ class Walker:
                 409, "content_unavailable", f"The production folder “{self.name}” is not there."
             )
         self._visit(self.root, 0)
+        self._planned()
         return self.scan
+
+    def _planned(self) -> None:
+        """What the campaign plans and no folder with a video or a project stands for yet."""
+        seen = {i.key for i in self.scan.items}
+        for path, rec in self.records.items():
+            folder = self.root / path
+            if (key := self._key(folder)) in seen or len(self.scan.items) >= MAX_ITEMS:
+                continue
+            item = Found(key, rec.title, folder, plan=rec, details=rec.details)
+            item.posts = posts_of(rec.said)
+            if folder.is_dir() and not folder.is_symlink():
+                self._collect(item, folder, 0)
+                self._caption(item)
+            self.scan.items.append(item)
 
     def _visit(self, folder: Path, depth: int) -> None:
         self.check()
@@ -274,7 +256,7 @@ class Walker:
         return f"{self.name}:{path.relative_to(self.root).as_posix()}"
 
     def _add(self, item: Found, *docs: dict[str, Any]) -> None:
-        named = _brand_named(*docs)
+        named = campaign.brand_named(*docs)
         if named is not None and named != self.brand:
             self.scan.other_brands += 1
         elif len(item.key) <= 700:
@@ -303,7 +285,27 @@ class Walker:
                          yt.get("title"), plan.get("topic")) if (t := _text(v, 300))),
             folder.name.replace("_", " ")[:300],
         )  # fmt: skip
-        item = Found(self._key(folder), title, folder)
+        item = Found(self._key(folder), campaign.title(title) or title, folder)
+        path = folder.relative_to(self.root).as_posix()
+        item.plan = self.records.get(path)
+        item.unread = bool(self.said and path in self.said.unread)
+        # In a campaign, a reel that left the plan has no time any more.
+        if item.plan is None and not (self.said and folder.parent == self.root / "reels"):
+            rec = campaign.Record("")
+            campaign.from_project(_json(folder / "project.json"), rec)
+            if rec.at is not None or rec.stage is not None:
+                item.plan = rec
+        item.details = {**(item.plan.details if item.plan else {})}
+        if (review := campaign.quality(folder)) is not None:
+            item.details["quality"] = review
+        if yt:
+            tags: Any = yt.get("tags")
+            tags = tags if isinstance(tags, list) else []
+            item.details["youtube"] = {
+                "title": _text(yt.get("title"), 300),
+                "description": str(yt.get("description") or "").replace("\x00", "")[:5000],
+                "tags": [t for v in tags[:60] if (t := _text(v, 100))],
+            }
         for label, own in (("topic", "topic"), ("format", "kind"), ("hook", "arm")):
             if value := _text(plan.get(own) or _dict(man.get("labels")).get(label), 80):
                 item.labels[label] = value
@@ -320,11 +322,11 @@ class Walker:
             if not self._is(f, folder, master):
                 f["role"] = "other_video"
         self._caption(item)
-        if folder.name in self.slots:  # a campaign keeps results next to its folders
-            item.posts = posts_of(_json(self.root / "state" / f"{folder.name}.json"))
+        if item.plan and (slot := item.plan.slot):  # results are kept next to the folders
+            item.posts = posts_of(item.plan.said)
             _, results = _entries(self.root / "analytics")
             for r in results:
-                if r.startswith(folder.name + "-") and r.endswith(".json"):
+                if r.startswith(slot + "-") and r.endswith(".json"):
                     item.readings += readings_of(_json(self.root / "analytics" / r))
         self._add(item, *docs)
 
@@ -404,18 +406,42 @@ def _fill(root: Path, items: list[Found], old: dict[str, Known], run: JobRun) ->
 # --- merging -------------------------------------------------------------------------------------
 
 
+def merge_posts(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    posts = {(p["platform"], p["post_id"]): p for p in old}
+    for p in new:
+        had = posts.get((p["platform"], p["post_id"]))
+        if had is None or had["status"] != "published" or p["status"] == "published":
+            posts[p["platform"], p["post_id"]] = p
+    return [posts[k] for k in sorted(posts)]
+
+
+def merge_schedule(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A post that was seen online is not planned again because its record went missing."""
+    seen = {p["platform"]: p for p in old if p["state"] == "published"}
+    return [seen[p["platform"]] if p["state"] == "waiting" and p["platform"] in seen else p
+            for p in new]  # fmt: skip
+
+
+def merge_details(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """What was read from a finished reel outlives its files; the plan is always the present one."""
+    return {**{k: v for k, v in old.items() if k in ("quality", "youtube")}, **new}
+
+
 def merge(found: Found, old: Item | None) -> dict[str, Any]:
     """The row after this scan: what is there now, and what is known from before."""
     paths = {f["path"] for f in found.files}
     gone = [{**f, "available": False} for f in (old.files if old else []) if f["path"] not in paths]
-    posts = {(p["platform"], p["post_id"]): p for p in (old.posts if old else [])}
-    for p in found.posts:
-        had = posts.get((p["platform"], p["post_id"]))
-        if had is None or had["status"] != "published" or p["status"] == "published":
-            posts[p["platform"], p["post_id"]] = p
     readings = {(r["platform"], r["observed_at"]): r for r in (old.readings if old else [])}
     readings |= {(r["platform"], r["observed_at"]): r for r in found.readings}
     video = next((f["sha256"] for f in found.files if f["role"] == "video"), None)
+    plan = found.plan
+    if found.unread and old:
+        timed = {"stage": old.stage, "scheduled_at": old.scheduled_at, "schedule": old.schedule}
+    else:
+        timed = {
+            "stage": plan.stage if plan else None, "scheduled_at": plan.at if plan else None,
+            "schedule": merge_schedule(old.schedule if old else [], plan.posts) if plan else [],
+        }  # fmt: skip
     return {
         "title": found.title,
         "caption": found.caption or (old.caption if old else ""),
@@ -425,10 +451,21 @@ def merge(found: Found, old: Item | None) -> dict[str, Any]:
         "files_left_out": found.left_out,
         # The folder's own word for it only when the file is gone and was never read.
         "video_sha256": video or (old.video_sha256 if old else None) or found.declared,
-        "posts": [posts[k] for k in sorted(posts)],
+        "posts": merge_posts(old.posts if old else [], found.posts),
         "readings": [readings[k] for k in sorted(readings)],
-        "missing": False,
+        # A campaign can still name a reel whose folder is gone.
+        "missing": not found.files and bool(old and old.files),
+        "details": merge_details(old.details if old else {}, found.details),
+        **timed,
     }
+
+
+async def lock(db: AsyncSession, brand: str) -> None:
+    """The scan and the look of every minute write the same rows."""
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('studio.content'), hashtext(:b))"),
+        {"b": brand},
+    )
 
 
 async def run_discover(run: JobRun) -> Outcome:
@@ -442,12 +479,22 @@ async def run_discover(run: JobRun) -> Outcome:
         db.expunge_all()
     old = {k: {f["path"]: f for f in i.files} for k, i in rows.items()}
 
+    unread: set[str] = set()
+
     def look() -> tuple[list[Found], list[str], dict[str, int]]:
         items: list[Found] = []
         complete: list[str] = []
         count = {"folders": 0, "bytes_read": 0, "other_brands": 0}
         for name, path in sorted(roots.items()):
-            s = Walker(brand, name, Path(path), run.check).run()
+            try:
+                walker = Walker(brand, name, Path(path), run.check)
+            except campaign.Unreadable as exc:
+                raise StudioError(
+                    503, "content_unreadable", f"{exc} in “{name}” cannot be read right now."
+                ) from None
+            s = walker.run()
+            if walker.said:
+                unread.update(f"{name}:{p}" for p in walker.said.unread)
             count["bytes_read"] += _fill(Path(path), s.items, old, run)
             count["folders"] += s.folders
             count["other_brands"] += s.other_brands
@@ -457,15 +504,37 @@ async def run_discover(run: JobRun) -> Outcome:
         return items, complete, count
 
     items, complete, count = await asyncio.to_thread(look)
-    keys = {i.key for i in items}
+    keys = {i.key for i in items} | unread
     lost = [
         r.id for k, r in rows.items()
         if k not in keys and not r.missing and k.partition(":")[0] in complete
     ]  # fmt: skip
 
+    def again() -> dict[str, campaign.Record]:
+        """Reading the videos can take minutes; the schedule went on meanwhile."""
+        now: dict[str, campaign.Record] = {}
+        for name, path in roots.items():
+            with contextlib.suppress(campaign.Unreadable):
+                said = campaign.read(Path(path), brand)
+                now |= {f"{name}:{r.path}": r for r in (said.records.values() if said else ())}
+        return now
+
     async def apply(db: AsyncSession) -> dict[str, Any]:
-        for i in items:
-            new = merge(i, rows.get(i.key))
+        await lock(db, brand)
+        gone, same, now = len(lost), [], await asyncio.to_thread(again)
+        have = {
+            i.source_key: i for i in await db.scalars(select(Item).where(Item.brand_id == brand))
+        }
+        for i in sorted(items, key=lambda i: i.key):
+            if (rec := now.get(i.key)) is not None:
+                i.plan, i.unread, i.details = rec, False, merge_details(i.details, rec.details)
+                i.posts = posts_of(rec.said) if rec.slot else []
+            had = have.get(i.key)
+            new = merge(i, had)
+            gone += new["missing"]
+            if had is not None and all(getattr(had, k) == v for k, v in new.items()):
+                same.append(had.id)
+                continue
             row = insert(Item).values(brand_id=brand, source_key=i.key, **new)
             await db.execute(
                 row.on_conflict_do_update(
@@ -473,10 +542,21 @@ async def run_discover(run: JobRun) -> Outcome:
                     set_={**{k: row.excluded[k] for k in new}, "last_seen_at": func.now()},
                 )
             )
+        if same:
+            await db.execute(
+                update(Item).where(Item.id.in_(same)).values(last_seen_at=func.now())
+                .execution_options(synchronize_session=False)
+            )  # fmt: skip
         if lost:
             await db.execute(update(Item).where(Item.id.in_(lost)).values(missing=True))
+            # No longer planned either. A post that was sent stays where it was.
+            seen = Item.posts.contains([{"status": "published"}])
+            await db.execute(
+                update(Item).where(Item.id.in_(lost), ~seen)
+                .values(stage=None, scheduled_at=None, schedule=[])
+            )  # fmt: skip
         return {
-            "items": len(items), "new": len(keys - rows.keys()), "missing": len(lost),
+            "items": len(items), "new": len({i.key for i in items} - rows.keys()), "missing": gone,
             "complete": len(complete) == len(roots), **count,
         }  # fmt: skip
 

@@ -902,11 +902,43 @@ class StudioPlannedDraft(BaseModel):
     at: datetime
 
 
+ExternalPostState = Literal[
+    "waiting", "sending", "uploaded", "scheduled", "confirming", "published", "failed", "missed",
+    "unverified",
+]  # fmt: skip
+ProductionStage = Literal[
+    "planned", "approved", "queued", "rendering", "retry", "completed", "scheduled", "published",
+    "replaced",
+]  # fmt: skip
+
+
+class StudioExternalPost(BaseModel):
+    """A post that another program outside Studio plans and sends. Studio only shows it."""
+
+    content_id: uuid.UUID
+    brand_id: str
+    # The production folder's name in the settings.
+    source: str
+    platform: PlatformName
+    title: str
+    state: ExternalPostState
+    stage: ProductionStage | None
+    at: datetime
+    published_at: datetime | None
+    permalink: str | None
+    note: str | None
+    # Null: there is no cover picture (yet).
+    cover_path: str | None
+    video_path: str | None
+
+
 class StudioCalendarOut(BaseModel):
     start: date
     end: date
     timezone: str
     posts: list[StudioCalendarPost]
+    # Posts that programs outside Studio are in charge of. Not to be moved here.
+    external: list[StudioExternalPost]
     free_slots: list[StudioFreeSlot]
     # Empty while content rules are switched off.
     planned_drafts: list[StudioPlannedDraft]
@@ -1501,6 +1533,64 @@ class StudioContentReading(BaseModel):
     metrics: dict[str, Number]
 
 
+# Every field is always in the answer, also where a folder said nothing.
+_ALL_SAID = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class StudioContentSchedule(BaseModel):
+    platform: PlatformName
+    # waiting: its publisher has not begun. sending: it has, the outcome is open.
+    # uploaded: the platform has it, without a time. scheduled: the platform posts it at that
+    # time by itself. confirming: sent, not seen yet.
+    state: ExternalPostState
+    at: datetime | None
+    url: str | None
+    published_at: datetime | None
+    note: str | None
+
+
+class StudioContentSeries(BaseModel):
+    name: str
+    part: int | None
+    of: int | None
+
+
+class StudioContentWork(BaseModel):
+    """The last thing the production program said about a reel it is making."""
+
+    step: str
+    at: datetime | None
+    error: str | None
+    failures: int
+
+
+class StudioContentQuality(BaseModel):
+    score: Number | None
+    passed: bool | None
+    checks: dict[str, bool]
+    scores: dict[str, Number]
+    notes: str | None
+
+
+class StudioContentYouTube(BaseModel):
+    title: str
+    description: str
+    tags: list[str]
+
+
+class StudioContentDetails(BaseModel):
+    model_config = _ALL_SAID
+    series: StudioContentSeries | None = None
+    brief: str | None = None
+    note: str | None = None
+    # A reel that can stand in for a late one.
+    backup: bool = False
+    picture: bool = False
+    work: StudioContentWork | None = None
+    quality: StudioContentQuality | None = None
+    youtube: StudioContentYouTube | None = None
+
+
 class StudioContentSummary(BaseModel):
     id: uuid.UUID
     # The production folder's name in the server's settings, and the path below it.
@@ -1512,8 +1602,17 @@ class StudioContentSummary(BaseModel):
     video_sha256: str | None
     video_available: bool
     cover_available: bool
-    # A Studio project of this brand that has the same video.
+    # A Studio project of this brand that has the same video, and the video in it.
     project_id: str | None
+    project_asset_id: str | None
+    # For .../content/{id}/file, while the file is there.
+    video_path: str | None
+    cover_path: str | None
+    # How far the production outside Studio is. Null: it does not say.
+    stage: ProductionStage | None
+    scheduled_at: datetime | None
+    schedule: list[StudioContentSchedule]
+    series: StudioContentSeries | None
     posts: list[StudioContentPost]
     readings: int
     missing: bool
@@ -1535,6 +1634,62 @@ class StudioContentOut(BaseModel):
     # Files of the folder that were too many to note.
     files_left_out: int
     readings: list[StudioContentReading]
+    details: StudioContentDetails
+
+
+class StudioFolderStatus(BaseModel):
+    """What a campaign folder says about itself."""
+
+    model_config = _ALL_SAID
+    updated_at: datetime | None = None
+    # Its publisher starts nothing new.
+    paused: bool = False
+    # The plan was replaced and the worker still reads the old one; restart it.
+    plan_outdated: bool = False
+    buffer_hours: Number | None = None
+    buffer_target: Number | None = None
+    first_gap: str | None = None
+    timezone: str | None = None
+
+
+class StudioRenderJob(BaseModel):
+    id: str
+    # The folder of the reel that it works on; null when it is not said.
+    reel: str | None
+    asked_at: datetime
+
+
+class StudioRenderQueue(BaseModel):
+    model_config = _ALL_SAID
+    # silent: a job is open, but its program gave no sign of life for five minutes.
+    state: Literal["idle", "waiting", "working", "paused", "silent"] = "idle"
+    seen_at: datetime | None = None
+    active: list[StudioRenderJob] = []
+    pending: list[StudioRenderJob] = []
+    # The last ten.
+    failed: list[StudioRenderJob] = []
+    # Null: unknown. Never estimated.
+    pictures_left: int | None = None
+
+
+class StudioContentSourceOut(BaseModel):
+    name: str
+    # When it was last read. An old time means that what is shown may be old too.
+    seen_at: datetime
+    available: bool
+    status: StudioFolderStatus
+
+
+class StudioProductionOut(BaseModel):
+    """Production outside Studio, as its own programs wrote it down."""
+
+    sources: list[StudioContentSourceOut]
+    # Null: no render queue is set up for this brand.
+    queue: StudioRenderQueue | None
+    queue_seen_at: datetime | None
+    # Seconds between two looks. 0: only a scan by hand.
+    every_seconds: int
+    stages: dict[ProductionStage, int]
 
 
 # --- health --------------------------------------------------------------------------------------

@@ -81,6 +81,23 @@ def test_a_campaign_folder_becomes_an_item_with_its_posts_and_numbers(tmp_path: 
     ]  # fmt: skip
 
 
+def test_a_plan_without_a_folder_is_an_item_too(tmp_path: Path) -> None:
+    campaign(tmp_path)
+    plan = {"slots": {SLOT: {"topic": "Squat"}, "2026-12-29-0600": {"topic": "Rows"}}}
+    write(tmp_path / "plan.json", plan)
+    write(tmp_path / "state/production.json", {"reels": {SLOT: "published", "backup-1": "planned"}})
+    write(tmp_path / "images/2027-01-01-0000/image.jpg", b"x")
+    write(tmp_path / "images/2027-01-01-0000/caption.txt", b"Happy New Year")
+    items = {i.key: i for i in scan(tmp_path).items}
+    assert list(items) == [
+        f"campaign:reels/{SLOT}", "campaign:reels/2026-12-29-0600", "campaign:reels/backup-1",
+        "campaign:images/2027-01-01-0000",
+    ]  # fmt: skip
+    brief, picture = items["campaign:reels/2026-12-29-0600"], items[list(items)[3]]
+    assert (brief.title, brief.files, brief.plan and brief.plan.stage) == ("Rows", [], None)
+    assert picture.caption == "Happy New Year" and picture.files[1]["role"] == "image"
+
+
 def test_youtube_rows_have_studios_names() -> None:
     doc = {
         "taken": {"youtube": "2026-12-29T14:00:00+05:30"},
