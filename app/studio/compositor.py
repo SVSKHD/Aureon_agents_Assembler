@@ -186,6 +186,7 @@ class Frames:
         self.last: bytes | None = None
         self.ended = False
         self.asked = -1  # the number asked for last
+        self.used = 0  # when, as its owner counts
         self.kept: dict[int, bytes] = {}
         self.share(1)
 

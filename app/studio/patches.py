@@ -16,9 +16,12 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from app.core.logging import get_logger
 from app.studio import compose, drawable, footage
 from app.studio.documents import IDENT, Strict, stable
 from app.studio.errors import StudioError
+
+log = get_logger("studio.patches")
 
 Doc = dict[str, Any]
 Info = Callable[[str], Mapping[str, Any] | None]  # asset id -> {"seconds": ...}
@@ -235,7 +238,9 @@ def _check(p: Doc, c: Doc, info: Info) -> None:
         raise fail(f"“{name}” has an invalid source position or speed.")
     if c["duration"] > LONGEST or not math.isfinite(c["sourceIn"]):
         raise fail(f"“{name}” is too long.")
-    if any(type(k["frame"]) is not int or abs(k["frame"]) > LONGEST for k in c["keyframes"]):
+    if any(
+        not (abs(k["frame"]) <= LONGEST and k["frame"] == int(k["frame"])) for k in c["keyframes"]
+    ):
         raise fail(f"“{name}” has a keyframe at an impossible place.")
     if any(
         k["prop"] == "speed" and not (type(k["value"]) in (int, float) and 0.25 <= k["value"] <= 4)
@@ -675,6 +680,8 @@ def apply(old: Doc, rows: list[Patch], scope: Scope, info: Info) -> Doc:
             if time.monotonic() > until:
                 raise fail("That is too much work at once. Send fewer patches.")
             new = _one(new, x, info)
+            if footage.all_changing(new) > footage.MOST:  # the next patch may have to add it all up
+                raise fail(f"Speed may change over at most {footage.MOST} frames of a project.")
         beyond = outside(old, new, scope)
     except (
         KeyError,
@@ -682,6 +689,7 @@ def apply(old: Doc, rows: list[Patch], scope: Scope, info: Info) -> Doc:
         ValueError,
         OverflowError,
     ) as exc:  # a schema 3 or 4 import, or a clip without its fields
+        log.info("studio_patch_unreadable", error=type(exc).__name__, exc_info=True)
         raise fail(f"A field is missing or has the wrong type: {exc}.") from None
     # A layer whose parent is gone stays where its own transform puts it.
     ids = {c["id"] for c in new["clips"]}

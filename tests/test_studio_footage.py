@@ -162,6 +162,14 @@ def test_no_request_can_ask_for_endless_work() -> None:
     ):  # fmt: skip
         with pytest.raises(StudioError):
             _apply(_doc(_clip()), *rows)
+    ramp = _speed((0, 0.25, "bezier"), (150_000, 0.26, "linear"))
+    long_clip = _clip(duration=150_000, extend="loop", keyframes=ramp)
+    more = [{"op": "insert", "clip": {**long_clip, "id": f"c{i}"}} for i in range(8)]
+    with pytest.raises(StudioError, match="at most 200000 frames"):
+        _apply(
+            _doc(_clip()), {"op": "update", "sceneId": "s", "value": {"duration": 200_000}}, *more,
+            {"op": "removeRange", "from": 199_990, "to": 199_999},
+        )  # fmt: skip
     # A short clip on a long ramp is worked out only as far as it goes.
     new = _apply(_doc(_clip()), {"op": "update", "clipId": "c", "value": {"keyframes": long}})
     assert footage.changing(new["clips"][0]) == 60
@@ -181,6 +189,10 @@ def test_a_document_with_speeds_the_editor_refuses_is_refused() -> None:
         with pytest.raises(StudioError):
             check(inside=bad)
     ramp = _speed((0, 1, "linear"), (150_000, 2, "linear"))
+    use = _clip(comp="x")
+    check(use, inside=_clip(duration=150_000, keyframes=ramp))
+    with pytest.raises(StudioError):  # each use of a composition is worked out
+        check(use, use, inside=_clip(duration=150_000, keyframes=ramp))
     check(_clip(duration=150_000, keyframes=ramp))
     with pytest.raises(StudioError):
         check(*[_clip(duration=150_000, keyframes=ramp)] * 2)
@@ -194,3 +206,14 @@ def test_the_kept_pictures_share_one_allowance() -> None:
         r.share(i + 1)
     assert readers[0].most == 11
     assert sum(r.most * 1080 * 1920 * 4 for r in readers) < 260_000_000
+
+
+def test_a_key_at_a_whole_number_written_with_a_point_is_a_key() -> None:
+    keys = [{"prop": "x", "frame": 5.0, "value": 1}, *_speed((0, 1, "linear"))]
+    new = _apply(
+        _doc(_clip(keyframes=keys)), {"op": "update", "clipId": "c", "value": {"name": "New"}}
+    )
+    assert new["clips"][0]["name"] == "New"
+    keys[0]["frame"] = 5.5
+    with pytest.raises(StudioError):
+        _apply(_doc(_clip(keyframes=keys)), {"op": "update", "clipId": "c", "value": {"name": "N"}})

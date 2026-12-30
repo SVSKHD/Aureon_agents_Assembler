@@ -33,6 +33,12 @@ def ramped(c: Clip) -> bool:
     return bool(_keys(c))
 
 
+def all_changing(data: Mapping[str, Any]) -> int:
+    """The same for a whole document. A composition counts once for each of its uses."""
+    inside = {x["id"]: sum(changing(c) for c in x["clips"]) for x in data.get("compositions") or []}
+    return sum(changing(c) + inside.get(c.get("comp"), 0) for c in data["clips"])
+
+
 def _clamp(v: float) -> float:
     return max(SLOWEST, min(FASTEST, v))
 

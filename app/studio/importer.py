@@ -299,7 +299,9 @@ async def import_folder(
         creative_delivery.validate_export_facts(
             found.timeline, original.get("meta", {}).get("media", {})
         )
-        creative_delivery.validate_source_facts(found.timeline, found.assets, original)
+        await asyncio.to_thread(
+            creative_delivery.validate_source_facts, found.timeline, found.assets, original
+        )
 
     async def apply(db: AsyncSession) -> dict[str, Any]:
         pid, created = await register(db, brand, folder, found, run.job.created_by)
