@@ -71,6 +71,8 @@ class StudioFiles:
         self.min_free = int(studio.STUDIO_MIN_FREE_GB * GIB)
         self.import_max = int(studio.STUDIO_IMPORT_MAX_GB * GIB)
         self.upload_max = int(studio.STUDIO_UPLOAD_MAX_GB * GIB)
+        self.piece_bytes = studio.STUDIO_UPLOAD_PIECE_MB * 1024 * 1024
+        self.upload_parallel = studio.STUDIO_UPLOAD_PARALLEL
         self.cache_max = int(studio.STUDIO_CACHE_MAX_GB * GIB)
 
     # --- the disk -------------------------------------------------------------------------

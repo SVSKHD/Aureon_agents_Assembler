@@ -10,6 +10,10 @@
 - Migration **0059**: schema `studio` (8 tables). Nobody has access until an administrator grants
   it. Downgrade refuses while data exists. `deploy/sql/roles.sql` and the backup list include
   `studio`; the migration grants the rights itself, so roles.sql need not be run.
+- Faster media intake: upload pieces side by side and in any order, completion that can be
+  repeated, no second copy of a file the project already has, automatic editing copies, and
+  separate lanes for file checks and proxies that start at once (NOTIFY). Old clients keep
+  working. No migration.
 - Publishing to Instagram (reel, image, carousel, story), Threads and YouTube, off by default
   (`STUDIO_PUBLISHING_ENABLED`): logins bound to person, session and brand; posts bound to their
   approval; one post per project and account; a lost answer is looked up, never sent again; late

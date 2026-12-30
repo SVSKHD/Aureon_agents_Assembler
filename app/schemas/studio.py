@@ -547,14 +547,27 @@ class _FileIn(In):
 class StudioUploadIn(_FileIn):
     filename: str = Field(pattern=r"^[^/\\\x00]{1,200}$")
     bytes: int = Field(ge=1)
+    # Pieces of `max_piece_bytes` in any order, up to `parallel` at once. Without it: one after
+    # another, each at `offset`.
+    pieces: bool = False
+
+
+class StudioUploadDone(BaseModel):
+    # The whole file's SHA-256 when it was computed while the pieces were sent.
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class StudioUploadOut(BaseModel):
     id: str
-    # The next byte to send.
+    # The next byte to send. With `pieces`: every byte before it has arrived.
     offset: int
     bytes: int
     max_piece_bytes: int
+    pieces: bool = False
+    parallel: int = 1
+    # Bytes that arrived, and the offsets of the pieces still to send (with `pieces`).
+    received: int = 0
+    missing: list[int] = []
 
 
 class StudioAssetIn(_FileIn):
