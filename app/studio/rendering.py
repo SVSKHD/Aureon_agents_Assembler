@@ -122,7 +122,7 @@ async def run_render(run: JobRun) -> Outcome:
     brand, tools = run.job.brand_id, run.tools
     source = assets[str(rev.video_asset_id)] if plan.mode == "cut" else None
     if source is not None:
-        await asyncio.to_thread(run.files.verify, source)
+        await run.verify(source)
     total = plan.frames
     pictures = [p for p in plan.parts if p.kind == "picture"]
     made = drawn = 0
@@ -179,6 +179,7 @@ async def run_render(run: JobRun) -> Outcome:
         facts = await tools.probe(out, "video/mp4")
         _expect(facts["frames"] == total, f"{facts['frames']} of {total} frames")
         _expect(bool(facts["audio"]) == (sound is not None), "its sound")
+        await run.unchanged()
         run.progress = 95
         meta = {
             "renderer": renders.CUT_RENDERER if source is not None else renders.JOIN_RENDERER,
@@ -213,7 +214,7 @@ async def _drawing(
     sources = {}
     for aid in sorted(used & assets.keys()):
         if (a := assets[aid]).available:
-            await asyncio.to_thread(run.files.verify, a)
+            await run.verify(a)
             facts = (a.meta or {}).get("media") or {}
             sources[aid] = compositor.Source(run.files.path(a.path), facts)
     fps = frame_rate(t["fps"])
@@ -310,7 +311,7 @@ async def run_part(run: JobRun) -> Outcome:
     if await asyncio.to_thread(run.files.cached, run.job.brand_id, part.key) is not None:
         return Outcome({**result, "reused": True})
     asset = assets[want["asset_id"]]
-    await asyncio.to_thread(run.files.verify, asset)
+    await run.verify(asset)
     src = run.files.path(asset.path)
     facts = await run.tools.probe(src, asset.media_type)
     seconds = float(part.frames / plan.fps)
@@ -364,7 +365,7 @@ async def run_proxy(run: JobRun) -> Outcome:
     for a in assets.values():
         if a.role == "proxy" and a.id.startswith(base) and run.files.present(a):
             return Outcome({"asset_id": a.id, "reused": True})
-    await asyncio.to_thread(run.files.verify, source)
+    await run.verify(source)
     src = run.files.path(source.path)
     facts = await run.tools.probe(src, source.media_type)
     fps = frame_rate(facts.get("fps"))

@@ -36,6 +36,7 @@ LEFT_OUT = {
     "POST /brands/{brand}/projects/{project_id}/media/archive",
     "POST /brands/{brand}/projects/{project_id}/media/restore",
     "PUT /brands/{brand}/projects/{project_id}/narration",
+    "POST /brands/{brand}/projects/{project_id}/overviews",
     "POST /brands/{brand}/projects/{project_id}/parts",
     "POST /brands/{brand}/projects/{project_id}/proxies",
     "POST /brands/{brand}/projects/{project_id}/revisions",

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from sqlalchemy import select
 
@@ -49,7 +50,7 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, health, jobs, projects, qa
+from app.studio import creative_delivery, events, health, jobs, projects, qa
 from app.studio.access import BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
@@ -244,6 +245,32 @@ async def list_jobs(
 ) -> Any:
     """This brand's background jobs, newest first."""
     return await jobs.list_jobs(db, ctx.brand, kind=kind, open_only=open_only, limit=limit)
+
+
+@router.get(
+    "/brands/{brand}/events",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+    openapi_extra=HIDDEN,
+)
+async def brand_events(
+    request: Request,
+    ctx: CanView,
+    db: DbSession,
+    last_event_id: Annotated[str | None, Header(max_length=64)] = None,
+) -> StreamingResponse:
+    """Server-Sent Events: `job` with the state of every open or changed job, live progress
+    included, and `project` when a project got a new revision. Polling keeps working without it."""
+    session, user = ctx.current.session.id, ctx.user_id
+    await db.commit()  # the connection goes back; the stream opens its own for each look
+    state = request.app.state
+    return StreamingResponse(
+        events.events(
+            state.sessionmaker, state.redis, ctx.brand, session, user, last_event_id=last_event_id
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/brands/{brand}/jobs/{job_id}", response_model=StudioJobOut, openapi_extra=HIDDEN)

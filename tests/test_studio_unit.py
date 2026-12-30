@@ -6,11 +6,12 @@ import os
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from app.core.config import Settings
 from app.models.studio import StudioAsset
-from app.studio import documents, importer
+from app.studio import documents, importer, overview
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
 from app.studio.settings import StudioSettings
@@ -179,3 +180,13 @@ def test_serving_never_hashes_and_notices_a_changed_file(
     with pytest.raises(StudioError) as exc:
         files.serve(asset, None, None)
     assert code(exc) == "asset_changed"
+
+
+def test_loudness_is_the_loudest_sample_of_every_10_ms(tmp_path: Path) -> None:
+    step = overview.RATE // overview.POINTS_PER_SECOND
+    pcm = np.zeros(step * 5 // 2, "<i2")
+    pcm[3], pcm[step + 1], pcm[-1] = 32767, -32768, 1280
+    (tmp_path / "a.pcm").write_bytes(pcm.tobytes())
+    assert list(overview.peaks(tmp_path / "a.pcm", 4)) == [255, 255, 10, 0]
+    (tmp_path / "b.pcm").write_bytes(b"")
+    assert overview.peaks(tmp_path / "b.pcm", 3) == b"\0\0\0"

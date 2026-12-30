@@ -304,22 +304,22 @@ class StudioFiles:
     # --- rendered pieces ------------------------------------------------------------------
 
     @staticmethod
-    def _piece(brand: str, key: str) -> str:
-        return f"cache/{brand}/{key[:2]}/{key}.mp4"
+    def _piece(brand: str, key: str, suffix: str) -> str:
+        return f"cache/{brand}/{key[:2]}/{key}{suffix}"
 
-    def cached(self, brand: str, key: str) -> Path | None:
+    def cached(self, brand: str, key: str, suffix: str = ".mp4") -> Path | None:
         """A finished piece, marked as used now."""
         self.require_mount()
-        path = self.root / self._piece(brand, key)
+        path = self.root / self._piece(brand, key, suffix)
         try:
             os.utime(path, follow_symlinks=False)
         except OSError:
             return None
         return path
 
-    def cache(self, source: Path, brand: str, key: str) -> Path:
+    def cache(self, source: Path, brand: str, key: str, suffix: str = ".mp4") -> Path:
         """Keep a finished piece under its key. It appears complete or not at all."""
-        *dirs, name = self._parts(self._piece(brand, key))
+        *dirs, name = self._parts(self._piece(brand, key, suffix))
         with self._dir(dirs, create=True) as dfd:
             fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
             try:
@@ -327,13 +327,18 @@ class StudioFiles:
             finally:
                 os.close(fd)
             os.replace(source, name, dst_dir_fd=dfd)
-        return self.root / self._piece(brand, key)
+        return self.root / self._piece(brand, key, suffix)
+
+    def piece(self, brand: str, key: str, suffix: str) -> bytes:
+        """A small finished piece as a whole."""
+        with self.open(self._piece(brand, key, suffix)) as fd:
+            return b"".join(iter(lambda: os.read(fd, READ_CHUNK), b""))
 
     def trim_cache(self, keep: Collection[str] = ()) -> int:
         """Delete the least recently used pieces above the limit. Returns the bytes freed."""
         self.require_mount()
         found = []
-        for path in (self.root / "cache").glob("*/??/*.mp4"):
+        for path in (self.root / "cache").glob("*/??/*"):
             with contextlib.suppress(OSError):
                 st = path.lstat()
                 if stat.S_ISREG(st.st_mode):

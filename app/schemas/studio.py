@@ -530,6 +530,33 @@ class StudioProxyIn(In):
     asset_id: AssetId
 
 
+class StudioStripOut(Out):
+    """Small pictures in one JPEG, row by row: picture n shows about the second n * every."""
+
+    url: str
+    every: float
+    tiles: int
+    columns: int
+    rows: int
+    tile_width: int
+    tile_height: int
+
+
+class StudioWaveOut(Out):
+    """One byte for each step of time: its loudest sample, 0..255."""
+
+    url: str
+    points: int
+    points_per_second: int
+
+
+class StudioOverviewOut(Out):
+    # False: not made yet, or removed to save space. `POST .../overviews` makes it.
+    ready: bool
+    strip: StudioStripOut | None
+    wave: StudioWaveOut | None
+
+
 UploadRole = Literal[
     "cover", "image", "scene", "narration", "music", "sound_effect", "caption", "source", "other"
 ]

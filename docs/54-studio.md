@@ -88,6 +88,27 @@ export never stands in front of them. PostgreSQL's NOTIFY wakes the worker, so a
 `POST .../proxies {asset_id}` makes a small copy for the editor: 540 pixels, a key frame every
 second, the same frame numbers. Cut previews need no render: seek in the proxy.
 
+What a timeline draws of a file comes from the server too, so no browser has to fetch and decode the
+original for it. `GET .../assets/{id}/overview` describes both parts and says whether they are
+`ready`; `.../strip` is one JPEG with at most 120 small pictures, `.../wave` one byte for every 10 ms
+(the loudest sample). New videos and sounds get them without being asked, in the lane of the proxies
+and after the proxy; for older files `POST .../overviews {asset_id}` makes them once. They lie in
+`cache/<brand>/` under the content's fingerprint, count towards `STUDIO_CACHE_MAX_GB`, and may
+disappear like every other piece there: ask again then.
+
+## Live events
+
+`GET /brands/{brand}/events` is a stream of Server-Sent Events: `hello`, then `job` with the full state
+of every open job and of each that changes, and `project` when a project got a new revision. `bye`
+ends it (after 30 minutes, or when the session or the permission ended); an EventSource connects
+again by itself and goes on from its `Last-Event-ID`. An event is the present state, never a
+difference, so one that comes twice does no harm.
+
+The worker still writes progress to the database only every 15 seconds, because that is on the slow
+disk. In between it puts it into Redis for a minute (`aureon:studio:progress:<job>`), where only the
+stream reads it. Without Redis the stream shows the progress of the database. The stream looks once a
+second and holds no database connection in between. Polling works as before.
+
 ## Exports
 
 `GET .../revisions/{n}/render-plan` lists the parts of an export with their keys and whether each
@@ -100,6 +121,10 @@ there is one for exactly this picture and sound, else 202 with a job.
 - `native`: one picture part per scene and one sound part. A part comes from the editor's compositor
   (register the file, then `POST .../parts {revision, part, key, asset_id}`), from a creative job, or
   from Studio's own compositor.
+
+A job reads and compares the content of each file it uses once. Before every later use, and again
+before its result is kept, it looks at the file's size, time and number; a file that changed in
+between ends the job (`asset_changed`).
 
 ### Drawing on the server
 

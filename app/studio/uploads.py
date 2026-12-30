@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.studio import StudioAsset
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import jobs, projects
+from app.studio import jobs, overview, projects
 from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import MEDIA_TYPES, Hashed, StudioFiles, media_type_for
@@ -438,6 +438,13 @@ async def run_asset(run: JobRun) -> Outcome:
             await jobs.submit(
                 db, brand=brand, project_id=pid, kind="proxy", payload=copy,
                 idempotency_key=hash_obj([pid, copy]), created_by=run.job.created_by,
+            )  # fmt: skip
+        if overview.wanted(facts):  # the timeline's small pictures and loudness, after the copy
+            await db.flush()
+            look = {"asset_id": asset_id}
+            await jobs.submit(
+                db, brand=brand, project_id=pid, kind="overview", payload=look,
+                idempotency_key=hash_obj([pid, look]), created_by=run.job.created_by,
             )  # fmt: skip
         return {"asset_id": asset_id}
 

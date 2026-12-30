@@ -253,3 +253,26 @@ async def test_a_stop_ends_ffmpeg_and_a_failure_names_itself(
             settings, ["-v", "error", "-i", "file:/nothing.mp4", "-f", "null", "-"], tmp_path
         )
     assert exc.value.code == "render_failed"
+
+
+def test_the_small_pictures_show_the_whole_video(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    """Every half second one picture, in order, and none is missing at the end."""
+    out = tmp_path / "strip.jpg"
+    argv = media.strip_args(
+        source, out, every=0.5, tiles=8, columns=5, rows=2, width=56, height=96, threads=1
+    )
+    ffmpeg(*argv[argv.index("-y") + 1 :])
+    raw = ffmpeg("-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1")
+    assert len(raw) == 280 * 192
+    seen = [raw[(n // 5 * 96 + 48) * 280 + n % 5 * 56 + 28] for n in range(8)]
+    # The source gets brighter with every frame.
+    assert seen == sorted(seen) and len(set(seen)) == 8
+
+
+def test_the_sound_becomes_plain_samples(settings: Settings, source: Path, tmp_path: Path) -> None:
+    out = tmp_path / "sound.pcm"
+    argv = media.pcm_args(source, out, rate=8000, seconds=3.0, threads=1)
+    ffmpeg(*argv[argv.index("-y") + 1 :])
+    assert out.stat().st_size == 2 * 8000 * 3
