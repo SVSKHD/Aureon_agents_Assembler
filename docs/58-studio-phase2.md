@@ -197,14 +197,17 @@ ones in the editor too (at most 0.67).
 - The page has no network. Every request is answered by Studio from the built page and the project's files.
 - **Pictures** go to and from the page through one file of the browser's private file area, found by a random mark
   (`Running._share`). As base64 in the debugging pipe they took most of the time. Where the file is not found
-  the pipe is used, with the same pictures. All canvases are kept in ordinary memory (`cpu-canvas.ts`).
+  the pipe is used, with the same pictures but several times slower, and the worker logs `studio_engine_slow`. All canvases are kept in ordinary memory (`cpu-canvas.ts`).
 - **Drawing:** at 1080 x 1920 on 2 cores, on a machine that was also rendering, 40 frames: with video and
   Telugu text 61 ms a frame (before: 683), as a finished MP4 173 ms (before: 879); text only 74 ms (163) and
   107 ms (189). A 30-second reel of that kind takes about 2.6 minutes at this rate, and later only its
-  changed scenes. 3D takes longer. The memory was not measured again (before: at most 1.1 GB).
+  changed scenes. 3D takes longer.
+- **Memory** with two full-size videos and text, without the encoder: 1.0 GB at 1080 x 1920, the same with and
+  without the shared file. At 2160 x 3840 it was 2.6 GB, more than the worker has, nearly all of it for
+  decoding the videos: give the worker more memory before such projects are drawn there.
 - **Same version on both sides:** `engine.EDITOR` names the editor's drawing code by a hash. The editor writes the
   same one into its `docs/contracts/compositor.json` and its CI fails when its code no longer fits. The render plan
-  gives Studio's as `compositor`, so that the editor can say when the two differ. New files are brought here with
+  gives as `compositor` what drew the finished export, or what the worker says it would draw with, so that the editor can say when the two differ. New files are brought here with
   `node scripts/compositor-contract.mjs --copy <this repo>/studio-engine` in the editor's repo; then set `EDITOR`.
 - **Switching it on:** `deploy/compose.studio-engine.yaml`, `STUDIO_COMPOSITOR_ENABLED=true`,
   `STUDIO_ENGINE_DIR=/opt/studio-engine`, `STUDIO_ENGINE_SANDBOX=false`. The worker writes down what its engine can

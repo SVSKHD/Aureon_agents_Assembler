@@ -185,7 +185,10 @@ async def run_render(run: JobRun) -> Outcome:
         meta = {
             "renderer": renders.CUT_RENDERER if source is not None else renders.JOIN_RENDERER,
             "revision": rev.number, "parts": len(pictures), "partsMade": made,
-            **({"compositor": by.version, "partsDrawn": drawn} if drawn or mixed else {}),
+            **(
+                {"compositor": by.version, "editor": by.editor, "partsDrawn": drawn}
+                if drawn or mixed else {}
+            ),
             **({"sound": mixed} if mixed else {}),
         }  # fmt: skip
         outcome = await store(

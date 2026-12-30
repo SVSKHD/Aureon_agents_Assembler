@@ -276,6 +276,11 @@ class Maker:
     def version(self) -> str:
         return self.engine.version if self.engine else drawable.VERSION
 
+    @property
+    def editor(self) -> str | None:
+        """The version of the editor's code that draws here, as far as it is known."""
+        return self.engine.editor if self.engine else None
+
     def key(self, key: str) -> str:
         """Where a part made here is kept: apart from delivered ones, and made again when what
         draws it changes."""

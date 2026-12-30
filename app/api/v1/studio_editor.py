@@ -61,7 +61,6 @@ from app.schemas.studio import (
 from app.studio import (
     creative_delivery,
     edits,
-    engine,
     jobs,
     native,
     overview,
@@ -316,9 +315,11 @@ async def render_plan(
         export = assets[str(rev.video_asset_id)]
     else:
         export = await renders.export_of(db, files, ctx.brand, project_id, plan.visual_hash)
-    ready, drawings = await anyio.to_thread.run_sync(
+    ready, drawings, editor = await anyio.to_thread.run_sync(
         _parts, files, ctx.brand, rev, assets, plan, studio
     )
+    if export is not None:  # it stays as it was drawn, whatever draws here now
+        editor = (export.meta or {}).get("editor")
     return StudioRenderPlanOut(
         revision=number,
         mode=plan.mode,
@@ -336,7 +337,7 @@ async def render_plan(
             )
             for p in plan.parts
         ],
-        compositor=engine.EDITOR if plan.mode == "native" and studio.STUDIO_ENGINE_DIR else None,
+        compositor=editor,
         export=asset_out(export) if export else None,
     )  # fmt: skip
 
@@ -344,16 +345,17 @@ async def render_plan(
 def _parts(
     files: StudioFiles, brand: str, rev: StudioRevision, assets: dict[str, StudioAsset],
     plan: renders.Plan, studio: StudioSettings,
-) -> tuple[set[str], dict[str, tuple[str, ...]]]:  # fmt: skip
-    """(keys that exist, {part: what stands in the way of making it here})."""
+) -> tuple[set[str], dict[str, tuple[str, ...]], str | None]:  # fmt: skip
+    """(keys that exist, {part: what stands in the way of making it here}, the version of the
+    editor's code that would draw)."""
     by = renders.maker(files, studio)
     ready = {p.key for p in plan.parts if renders.ready(files, brand, p.key, by) is not None}
     if plan.mode != "native":
-        return ready, {}
+        return ready, {}, None
     if not by.on:
         off = "engine_offline" if studio.STUDIO_COMPOSITOR_ENABLED else "compositor_off"
-        return ready, {p.id: (off,) for p in plan.parts}
-    return ready, {p.id: renders.drawing(rev, assets, p, by) for p in plan.parts}
+        return ready, {p.id: (off,) for p in plan.parts}, None
+    return ready, {p.id: renders.drawing(rev, assets, p, by) for p in plan.parts}, by.editor
 
 
 @router.post(

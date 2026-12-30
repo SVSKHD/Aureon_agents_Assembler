@@ -503,8 +503,9 @@ class StudioRenderPlanOut(BaseModel):
     height: int | None
     frames: int
     parts: list[StudioPartOut]
-    # The version of the editor's drawing code that Studio draws with, for native plans. An editor
-    # with another one may show small differences between its preview and the export.
+    # The version of the editor's drawing code that drew `export`, or without one would draw it now.
+    # null = nothing is drawn here, or not known. An editor with another version may show small
+    # differences between its preview and the export.
     compositor: str | None = None
     # The finished video of exactly this picture and sound.
     export: StudioAssetOut | None

@@ -26,11 +26,14 @@ from typing import Any
 
 import numpy as np
 
+from app.core.logging import get_logger
 from app.music.media import INPUT_GUARD, file_arg
 from app.studio.browser import ORIGIN, Page
 from app.studio.compositor import RATE, Frames, Source, Studio, _run, encode, finish, number
 from app.studio.errors import StudioError
 from app.studio.media import _QUIET
+
+log = get_logger("studio.engine")
 
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
 # The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
@@ -53,6 +56,7 @@ class Engine:
     page: Path | None = None  # None = another container has it
     chrome: str = ""
     sandbox: bool = True
+    editor: str | None = None  # EDITOR of the code that draws; None = an older worker, unknown
 
 
 def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine | None:
@@ -60,10 +64,10 @@ def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine 
     another image but has to know what the worker can draw). None = nothing known yet."""
     if (Path(page) / "index.html").is_file() and Path(chrome).is_file():
         version, fonts = _built(page, chrome)
-        return Engine(f"{VERSION}:{version}", fonts, Path(page), chrome, sandbox)
+        return Engine(f"{VERSION}:{version}", fonts, Path(page), chrome, sandbox, EDITOR)
     try:
         raw = json.loads((root / NOTE).read_text())
-        return Engine(str(raw["version"]), raw["fonts"])
+        return Engine(str(raw["version"]), raw["fonts"], editor=raw.get("editor"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -71,7 +75,7 @@ def find(root: Path, page: str, chrome: str, *, sandbox: bool = True) -> Engine 
 def announce(root: Path, e: Engine) -> None:
     """Write down what this worker's engine can do."""
     new = root / f"{NOTE}.{os.getpid()}"
-    new.write_text(json.dumps({"version": e.version, "fonts": e.fonts}))
+    new.write_text(json.dumps({"version": e.version, "fonts": e.fonts, "editor": e.editor}))
     new.replace(root / NOTE)
 
 
@@ -125,9 +129,12 @@ def words(e: Engine, clips: list[dict[str, Any]]) -> list[str]:
 
 def _write(fd: int, raw: bytes, at: int) -> None:
     data = memoryview(raw)
-    while data:
-        n = os.pwrite(fd, data, at)
-        data, at = data[n:], at + n
+    try:
+        while data:
+            n = os.pwrite(fd, data, at)
+            data, at = data[n:], at + n
+    except OSError as e:
+        raise StudioError(503, "engine_failed", "A picture could not be written to disk.") from e
 
 
 class Running:
@@ -155,7 +162,7 @@ class Running:
     def _share(self) -> None:
         """Pictures go through one file of the browser's private file area: 8 MB a frame, twice, are
         slow as text in the debugging pipe. The browser decides where the file lies, so it is found
-        by a mark. Where it is not found, the pipe is used as before."""
+        by a mark. Where it is not found, the pipe is used as before, several times slower."""
         rooms = [
             s.media["width"] * s.media["height"] * 4
             for s in self.st.sources.values() if s.media.get("kind") == "video"
@@ -164,17 +171,30 @@ class Running:
         mark = secrets.token_hex(16)
         try:
             self.page.call("engine.exchange", mark, self.room, self.size)
-        except StudioError:
+        except StudioError as e:
+            log.warning("studio_engine_slow", reason=e.message)
             return
+        self.shared = self._marked(mark.encode())
+        if self.shared is None:
+            log.warning("studio_engine_slow", reason="the shared file was not found")
+        else:
+            self.page.call("engine.share")
+
+    def _marked(self, mark: bytes) -> int | None:
         for f in self.page.home.rglob("*"):
-            if f.is_symlink() or not f.is_file() or f.stat().st_size != self.room + self.size:
+            try:  # the browser makes and deletes files here meanwhile
+                if f.is_symlink() or not f.is_file() or f.stat().st_size != self.room + self.size:
+                    continue
+                fd = os.open(f, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            except OSError:
                 continue
-            fd = os.open(f, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
-            if os.pread(fd, 32, 0) == mark.encode():
-                self.shared = fd
-                self.page.call("engine.share")
-                return
+            try:
+                if os.pread(fd, len(mark), 0) == mark:
+                    return fd
+            except OSError:
+                pass
             os.close(fd)
+        return None
 
     def close(self) -> None:
         self.page.close()

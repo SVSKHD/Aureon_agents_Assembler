@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.core.config import Settings
 from app.models.studio import StudioAsset, StudioJob
-from app.studio import compositor, jobs, uploads
+from app.studio import compositor, engine, jobs, uploads
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
 from app.studio.run import Outcome
@@ -320,6 +320,42 @@ async def test_studio_draws_what_it_can_and_asks_for_the_rest(
         assert (two["ready"], two["drawable"], two["unsupported"]) == (False, False, ["particles"])
         await _refused(env, "POST", f"{P}/renders", "parts_missing", **_render(4, "render-0004"))
         assert len(drawn) == 3
+
+
+async def test_the_plan_names_the_code_that_drew_or_would_draw(
+    make_env: EnvFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    def draw(e: Any, st: Any, t: Any, index: int, out: Path, fps: Any, on_frame: Any) -> None:
+        out.write_bytes(facts_file(frames=t["scenes"][index]["duration"], audio=None))
+
+    monkeypatch.setattr(engine, "draw", draw)
+    off = STUDIO.model_copy(update={"STUDIO_ENGINE_DIR": "/not/here"})
+    on = off.model_copy(update={"STUDIO_COMPOSITOR_ENABLED": True})
+    shape = {"kind": "rect", "fill": "#ff0000", "strokeWidth": 0, "w": 50, "h": 50}
+    t = _native()
+    t["tracks"] = [{"id": "t1", "type": "shape"}]
+    t["clips"] = [{"id": "c1", "sceneId": "s1", "trackId": "t1", "track": "shape", "start": 0,
+                   "duration": 30, "shape": shape}]  # fmt: skip
+    root = studio_root(settings)
+    async with make_env() as env:
+        await _setup(env, settings, t)
+        ops = [{"op": "clip.set", "id": "c1", "changes": {"shape": {"fill": "#00ff00"}}}]
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 1, "edits": ops})
+        set_studio_settings(on)
+        assert (await _plan(env, 2))["compositor"] is None  # no worker with an engine yet
+        engine.announce(root, engine.Engine("v:1", {}, editor="first"))
+        assert (await _plan(env, 2))["compositor"] == "first"
+        set_studio_settings(off)
+        assert (await _plan(env, 2))["compositor"] is None
+        set_studio_settings(on)
+        await _ok(env, "POST", f"{P}/renders", 202, **_render(2))
+        await drain(worker(settings, env.maker, studio=on))
+        engine.announce(root, engine.Engine("v:2", {}, editor="second"))
+        plan = await _plan(env, 2)
+        assert plan["export"] and plan["compositor"] == "first"  # the finished file is the old one
+        ops = [{"op": "clip.set", "id": "c1", "changes": {"shape": {"w": 60}}}]
+        await _ok(env, "POST", f"{P}/edits", json={"base_revision": 2, "edits": ops})
+        assert (await _plan(env, 3))["compositor"] == "second"
 
 
 async def test_edits_are_all_or_nothing_and_readable_in_parts(
