@@ -75,8 +75,9 @@ export function holdEnds(p: Project, info: SourceInfo, most = 5): Project {
     // backwards, the clip may begin a little past the end of the file: then it begins at the end
     const sec = c.reverse && c.extend === 'none' && c.assetId ? info(c.assetId)?.durationSec : undefined, past = sec ? c.sourceIn / c.sourceFps - sec : 0
     const d = sec && past > 0.002 && past * p.fps <= most + 1e-6 ? { ...c, sourceIn: round6(sec * c.sourceFps) } : c
-    const over = d.duration - maxSourceDuration(p, d, info)
-    return over <= 0 ? d : over <= most ? { ...d, extend: 'hold' as const } : c
+    // the slower it runs, the more frames the same little stretch of the file fills
+    const over = d.duration - maxSourceDuration(p, d, info), slow = Math.min(1, d.speed, ...d.keyframes.flatMap((k) => (k.prop === 'speed' && typeof k.value === 'number' ? [k.value] : [])))
+    return over <= 0 ? d : over * slow <= most ? { ...d, extend: 'hold' as const } : c
   }
   const clips = p.clips.map(fix)
   return clips.some((c, i) => c !== p.clips[i]) ? { ...p, clips } : p
