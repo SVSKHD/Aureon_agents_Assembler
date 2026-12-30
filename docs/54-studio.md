@@ -61,9 +61,22 @@ revision stores the whole timeline: save when a person pauses, not on every key 
 
 Frame numbers need a constant frame rate. A video without one is refused, not guessed at.
 
-New files come in with `POST .../uploads` (then `PUT ?offset=` in pieces of at most 1 MiB, which
-passes nginx as it is, then `/complete`), or with `POST .../assets` for a file that was put into
-the project's folder. `GET .../uploads/{id}` says where to go on.
+New files come in with `POST .../uploads`, then `PUT ?offset=` for each piece of at most
+`max_piece_bytes`, then `/complete`; or with `POST .../assets` for a file that was put into the
+project's folder. `GET .../uploads/{id}` says where to go on. Two ways to send the pieces:
+
+- Without `pieces`: one after another, each at `offset`. Older browsers' copies keep working.
+- With `"pieces": true`: any piece of `missing`, up to `parallel` at once. Every request through
+  Cloudflare can cost half a second, so this is three to four times faster on a good line.
+
+`/complete` takes the file's `sha256`, so a browser may compute it while it sends. Asking again
+answers with the same job. A file the project already has (same content, role, license and
+attribution) is not registered twice: the job answers with that asset and `reused`.
+
+A new video that browsers play or seek badly over the internet (above 720 pixels on its short
+side, not H.264 4:2:0, variable frame rate, index at the end) gets its proxy without being asked
+(`STUDIO_AUTO_PROXY`). File checks and proxies have lanes of their own: a scan, an import or an
+export never stands in front of them. PostgreSQL's NOTIFY wakes the worker, so a job starts at once.
 
 `POST .../proxies {asset_id}` makes a small copy for the editor: 540 pixels, a key frame every
 second, the same frame numbers. Cut previews need no render: seek in the proxy.

@@ -36,6 +36,13 @@ from app.studio.errors import StudioError
 
 MAX_BACKOFF_S = 3600
 OPEN = ("queued", "running")
+# Told the kind of every new job, once its transaction is committed.
+CHANNEL = "studio_jobs"
+
+
+async def _announce(db: AsyncSession, kind: str) -> None:
+    """Wake the worker. It also looks by itself every few seconds, so a lost call only waits."""
+    await db.execute(text("SELECT pg_notify(:c, :k)"), {"c": CHANNEL, "k": kind})
 
 
 async def submit(
@@ -97,6 +104,7 @@ async def submit(
     db.add(job)
     await db.flush()
     await db.refresh(job)
+    await _announce(db, kind)
     return job, True
 
 
@@ -328,6 +336,7 @@ async def again(db: AsyncSession, job: StudioJob) -> StudioJob:
             updated_at=func.now(),
         )
     )
+    await _announce(db, job.kind)
     await db.refresh(job)
     return job
 

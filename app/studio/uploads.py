@@ -1,8 +1,14 @@
 """New files for an existing project: resumable uploads, or a file already in its folder.
 
-An upload is sent in pieces of at most 1 MiB, which every proxy in front of the API lets through,
-to a private file on the HDD. The `asset` job then hashes and probes the whole file and registers
-it. Redis holds only the open upload (24 hours); its size on disk is the offset to go on from.
+An upload is sent in pieces, which every proxy in front of the API lets through, to a private file
+on the HDD. The `asset` job then hashes and probes the whole file and registers it. Redis holds
+only the open upload (24 hours). Two ways to send:
+
+- one piece after another: the file's size on disk is the offset to go on from;
+- `pieces`: the file has its full size from the start and its pieces arrive in any order, several
+  at once. A piece counts only after all of it was written, and Redis keeps which ones did.
+
+Completing an upload again answers with the same job, so a lost answer costs nothing.
 """
 
 from __future__ import annotations
@@ -13,23 +19,27 @@ import fcntl
 import json
 import os
 import stat
+import time
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import StudioAsset
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import projects
+from app.studio import jobs, projects
+from app.studio.documents import hash_obj
 from app.studio.errors import StudioError
 from app.studio.files import MEDIA_TYPES, Hashed, StudioFiles, media_type_for
 from app.studio.media import PROBED
 from app.studio.run import JobRun, Outcome
 
-PIECE_BYTES = 1024 * 1024
+WRITE_BYTES = 512 * 1024
 TTL_S = 24 * 3600
 # What a person may add. Originals, exports and proxies come from imports and renders only.
 ROLE_TYPES = {
@@ -59,13 +69,24 @@ def _file(files: StudioFiles, upload_id: str) -> Path:
     return files.root / "temp" / f"upload-{upload_id}"
 
 
-def _start(files: StudioFiles, upload_id: str, size: int) -> None:
+def _pieces_key(upload_id: str) -> str:
+    return f"{_key(upload_id)}:pieces"
+
+
+def _start(files: StudioFiles, upload_id: str, size: int, *, whole: bool = False) -> None:
     files.require_space(size)
     (files.root / "temp").mkdir(mode=0o750, exist_ok=True)
     fd = os.open(
         _file(files, upload_id), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
     )
-    os.close(fd)
+    try:
+        if whole:  # reserves the space and keeps pieces written side by side in one place
+            os.posix_fallocate(fd, 0, size)
+    except OSError as exc:
+        _file(files, upload_id).unlink(missing_ok=True)
+        raise StudioError(507, "storage_low", "The media disk has no room for the file.") from exc
+    finally:
+        os.close(fd)
 
 
 async def begin(
@@ -76,7 +97,10 @@ async def begin(
         raise StudioError(413, "upload_too_large", "The file exceeds the upload limit.")
     check_file(body["filename"], body["role"])
     upload_id = uuid.uuid4().hex
-    await asyncio.to_thread(_start, files, upload_id, body["bytes"])
+    whole = bool(body.get("pieces"))
+    if whole:  # stays the same when the setting changes while the upload is open
+        body = {**body, "piece_bytes": files.piece_bytes}
+    await asyncio.to_thread(_start, files, upload_id, body["bytes"], whole=whole)
     await redis.set(_key(upload_id), json.dumps({**owner, **body}), ex=TTL_S)
     return upload_id
 
@@ -89,6 +113,96 @@ async def find(redis: Redis, upload_id: str, owner: dict[str, str]) -> dict[str,
     return rec
 
 
+async def state(
+    redis: Redis, files: StudioFiles, upload_id: str, rec: dict[str, Any]
+) -> dict[str, Any]:
+    """What arrived and what is still to send."""
+    total = int(rec["bytes"])
+    at = await asyncio.to_thread(offset, files, upload_id) if not rec.get("job") else total
+    out = {"id": upload_id, "bytes": total, "max_piece_bytes": files.piece_bytes}
+    if not rec.get("pieces"):
+        return {**out, "offset": at, "received": at}
+    size = int(rec["piece_bytes"])
+    count = -(-total // size)
+    there = {int(i) for i in await redis.smembers(_pieces_key(upload_id))}
+    if rec.get("job"):
+        there = set(range(count))
+    missing = [i for i in range(count) if i not in there]
+    return {
+        **out,
+        "max_piece_bytes": size,
+        "pieces": True,
+        "parallel": files.upload_parallel,
+        "offset": missing[0] * size if missing else total,
+        "received": sum(min(size, total - i * size) for i in there),
+        "missing": [i * size for i in missing],
+    }
+
+
+async def put_piece(
+    redis: Redis,
+    files: StudioFiles,
+    upload_id: str,
+    owner: dict[str, str],
+    rec: dict[str, Any],
+    at: int,
+    body: AsyncIterator[bytes],
+) -> None:
+    """Write one piece of a `pieces` upload to its own place, as it arrives."""
+    size, total = int(rec["piece_bytes"]), int(rec["bytes"])
+    want = min(size, total - at)
+    if at % size or want <= 0:
+        raise StudioError(422, "invalid_piece", f"A piece starts at a multiple of {size}.")
+    try:
+        fd = os.open(_file(files, upload_id), os.O_WRONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise StudioError(404, "upload_not_found", "This upload's file is gone.") from None
+    got, buffer = 0, bytearray()
+    writing: asyncio.Task[None] | None = None
+
+    def write(data: bytes, where: int) -> None:
+        view = memoryview(data)
+        while view:
+            n = os.pwrite(fd, view, where)
+            where, view = where + n, view[n:]
+
+    try:
+        try:  # held while writing: the check of the finished file waits for the last writer
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise StudioError(409, "upload_complete", "This upload is complete.") from None
+        if (await find(redis, upload_id, owner)).get("job"):
+            raise StudioError(409, "upload_complete", "This upload is complete.")
+        async for chunk in body:
+            buffer += chunk
+            if got + len(buffer) > want:
+                raise StudioError(413, "invalid_piece", f"This piece has {want} bytes.")
+            if len(buffer) >= WRITE_BYTES:
+                data, buffer = bytes(buffer), bytearray()
+                writing = asyncio.create_task(asyncio.to_thread(write, data, at + got))
+                await asyncio.shield(writing)
+                got += len(data)
+        if buffer:
+            writing = asyncio.create_task(asyncio.to_thread(write, bytes(buffer), at + got))
+            await asyncio.shield(writing)
+            got += len(buffer)
+        if got != want:
+            raise StudioError(422, "invalid_piece", f"This piece has {want} bytes, not {got}.")
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.sadd(_pieces_key(upload_id), at // size)
+            pipe.expire(_pieces_key(upload_id), TTL_S)
+            await pipe.execute()
+    except OSError as exc:
+        raise StudioError(507, "storage_low", "The piece could not be written.") from exc
+    finally:
+        # A cancelled request does not stop its thread: the number of a closed file could belong
+        # to another one by the time the thread writes.
+        if writing is not None and not writing.done():
+            writing.add_done_callback(lambda _: os.close(fd))
+        else:
+            os.close(fd)
+
+
 def offset(files: StudioFiles, upload_id: str) -> int:
     try:
         return _file(files, upload_id).lstat().st_size
@@ -98,8 +212,8 @@ def offset(files: StudioFiles, upload_id: str) -> int:
 
 def append(files: StudioFiles, upload_id: str, at: int, data: bytes, total: int) -> int:
     """Add one piece at the current end. Returns the new offset."""
-    if not data or len(data) > PIECE_BYTES or at + len(data) > total:
-        raise StudioError(413, "invalid_piece", "A piece has 1 byte to 1 MiB, within the file.")
+    if not data or len(data) > files.piece_bytes or at + len(data) > total:
+        raise StudioError(413, "invalid_piece", "The piece is empty, too large or past the end.")
     files.require_space(len(data))
     try:
         fd = os.open(_file(files, upload_id), os.O_WRONLY | os.O_NOFOLLOW)
@@ -126,12 +240,69 @@ def append(files: StudioFiles, upload_id: str, at: int, data: bytes, total: int)
         os.close(fd)
 
 
+async def completed(redis: Redis, upload_id: str, rec: dict[str, Any], job: str) -> None:
+    """Keep the record, so that asking again finds the job; no further piece is taken."""
+    await redis.set(_key(upload_id), json.dumps({**rec, "job": job}), ex=TTL_S)
+    await redis.delete(_pieces_key(upload_id))
+
+
 async def close(redis: Redis, upload_id: str) -> None:
-    await redis.delete(_key(upload_id))
+    await redis.delete(_key(upload_id), _pieces_key(upload_id))
+
+
+def _adopt(files: StudioFiles, temp: Path, path: str) -> Hashed:
+    """Take over a finished upload once the last request that still writes to it has ended."""
+    fd = os.open(temp, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        for _ in range(300):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.2)
+        else:
+            raise StudioError(503, "upload_busy", "The upload is still being written.")
+        return files.adopt(temp, path)
+    finally:
+        os.close(fd)
 
 
 def discard(files: StudioFiles, upload_id: str) -> None:
     _file(files, upload_id).unlink(missing_ok=True)
+
+
+def wants_proxy(facts: dict[str, Any]) -> bool:
+    """Would a browser start, play or seek this video badly over the internet?"""
+    if facts.get("kind") != "video":
+        return False
+    return (
+        min(facts["width"], facts["height"]) > 720
+        or facts.get("codec") != "h264"
+        or facts.get("pixelFormat") not in ("yuv420p", "yuvj420p")
+        or not facts.get("constantRate")
+        or not facts.get("faststart")
+    )
+
+
+async def _same(
+    run: JobRun, brand: str, project: str, sha256: str, p: dict[str, Any], kind: str
+) -> str | None:
+    """An asset of the project that already is this file, for the same use and with the same
+    source notes."""
+    async with run.maker() as db:
+        for a in await db.scalars(
+            select(StudioAsset)
+            .where(
+                StudioAsset.brand_id == brand, StudioAsset.project_id == project,
+                StudioAsset.sha256 == sha256, StudioAsset.role == p["role"],
+                StudioAsset.media_type == kind, StudioAsset.license == p["license"],
+                StudioAsset.attribution == p["attribution"],
+            )
+            .order_by(StudioAsset.id)
+        ):  # fmt: skip
+            if await asyncio.to_thread(run.files.present, a):
+                return str(a.id)
+    return None
 
 
 async def run_asset(run: JobRun) -> Outcome:
@@ -148,7 +319,7 @@ async def run_asset(run: JobRun) -> Outcome:
         temp = _file(run.files, p["upload"])
         # A retry after a crash may find the file moved already.
         if await asyncio.to_thread(temp.exists):
-            found: Hashed = await asyncio.to_thread(run.files.adopt, temp, path)
+            found: Hashed = await asyncio.to_thread(_adopt, run.files, temp, path)
         else:
             found = await asyncio.to_thread(run.files.hash, path)
     else:
@@ -169,6 +340,10 @@ async def run_asset(run: JobRun) -> Outcome:
             (run.files.root / path).unlink(missing_ok=True)
         raise
 
+    if uploaded and (same := await _same(run, brand, pid, found.sha256, p, kind)):
+        await asyncio.to_thread(run.files.remove, path)
+        return Outcome({"asset_id": same, "reused": True})
+
     async def apply(db: AsyncSession) -> dict[str, Any]:
         await projects.get_project(db, brand, pid, lock=True, active=True)
         if await db.get(StudioAsset, (brand, pid, asset_id)) is not None:
@@ -187,6 +362,13 @@ async def run_asset(run: JobRun) -> Outcome:
             details={"brand": brand, "project": pid, "asset": asset_id, "sha256": found.sha256,
                      "job": str(run.job.id)},
         )  # fmt: skip
+        if run.studio.STUDIO_AUTO_PROXY and wants_proxy(facts):
+            await db.flush()
+            copy = {"asset_id": asset_id}  # the key a person's request for it has too
+            await jobs.submit(
+                db, brand=brand, project_id=pid, kind="proxy", payload=copy,
+                idempotency_key=hash_obj([pid, copy]), created_by=run.job.created_by,
+            )  # fmt: skip
         return {"asset_id": asset_id}
 
     return Outcome({}, apply)

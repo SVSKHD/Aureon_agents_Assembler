@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.agents.registry import AgentRegistry, AgentSpec, Heartbeat
 from app.core.config import Settings
@@ -64,11 +64,15 @@ class Lane:
 
 
 LANES: tuple[Lane, ...] = (
+    # Someone is looking at the screen and waits for these two: a new file, and its small editing
+    # copy. A long scan, import or export must not stand in front of them. They share the
+    # container's CPU and memory limits with everything else.
+    Lane("ingest", {"asset": run_asset}),
+    Lane("preview", {"proxy": rendering.run_proxy}),
     Lane(
         "library",
         {
             "import": importer.run_import,
-            "asset": run_asset,
             "retention": retention.run_retention,
             "recheck": retention.run_recheck,
             "library": library.run_library,
@@ -83,7 +87,6 @@ LANES: tuple[Lane, ...] = (
         {
             "render": rendering.run_render,
             "part": rendering.run_part,
-            "proxy": rendering.run_proxy,
             "qa": qa.run_qa,
         },
     ),
@@ -121,6 +124,37 @@ class StudioWorker:
         self.stopping = asyncio.Event()
         self.paused = False
         self.running: dict[str, str] = {}
+        # Set when a job of this kind was queued, so that no lane waits for its next look.
+        self.calls = {lane.name: asyncio.Event() for lane in lanes}
+
+    def call(self, kind: str) -> None:
+        for lane in self.lanes:
+            if kind in lane.handlers:
+                self.calls[lane.name].set()
+
+    async def listen(self, engine: AsyncEngine) -> None:
+        """Hear of new jobs from PostgreSQL. Without it every lane still looks regularly."""
+        while not self.stopping.is_set():
+            with contextlib.suppress(Exception):
+                async with engine.connect() as conn:
+                    raw: Any = (await conn.get_raw_connection()).driver_connection
+                    await conn.commit()
+
+                    def heard(_c: Any, _pid: int, _channel: str, kind: str) -> None:
+                        self.call(kind)
+
+                    await raw.add_listener(jobs.CHANNEL, heard)
+                    try:
+                        while not self.stopping.is_set() and not raw.is_closed():
+                            with contextlib.suppress(TimeoutError):
+                                await asyncio.wait_for(self.stopping.wait(), 30)
+                    finally:
+                        if not raw.is_closed():
+                            await raw.remove_listener(jobs.CHANNEL, heard)
+            if not self.stopping.is_set():
+                log.warning("studio_listener_lost")
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self.stopping.wait(), 10)
 
     async def run_once(self, lane: Lane) -> bool:
         """Run one job of the lane. False when nothing was due."""
@@ -219,8 +253,10 @@ class StudioWorker:
             await jobs.retry_later(db, job, code, message, delay_s=delay)
 
     async def serve_lane(self, lane: Lane) -> None:
+        call = self.calls[lane.name]
         while not self.stopping.is_set():
             worked = False
+            call.clear()  # before looking: a job queued from here on is noticed
             if not self.paused:
                 try:
                     worked = await self.run_once(lane)
@@ -228,7 +264,12 @@ class StudioWorker:
                     log.exception("studio_lane_error", lane=lane.name, error=type(exc).__name__)
             if not worked:
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self.stopping.wait(), POLL_SECONDS)
+                    await asyncio.wait_for(call.wait(), POLL_SECONDS)
+
+    def stop(self) -> None:
+        self.stopping.set()
+        for call in self.calls.values():
+            call.set()
 
 
 async def main() -> int:
@@ -263,7 +304,7 @@ async def main() -> int:
     beat.start()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, worker.stopping.set)
+        loop.add_signal_handler(sig, worker.stop)
     # The OpenAI key and prices come from Aureon's settings; a change restarts this worker.
     app_settings.start_worker_watch(
         settings, maker, worker.stopping, ("OPENAI_", "AI_MODEL_PRICES"), None
@@ -275,6 +316,7 @@ async def main() -> int:
         for lane in worker.lanes
         for _ in range(lane.total)
     ]
+    ear = asyncio.create_task(worker.listen(engine))
     try:
         await worker.stopping.wait()
         # A job still running after this is taken over when its lease expires.
@@ -282,7 +324,8 @@ async def main() -> int:
     finally:
         for t in lanes:
             t.cancel()
-        await asyncio.gather(*lanes, return_exceptions=True)
+        ear.cancel()
+        await asyncio.gather(*lanes, ear, return_exceptions=True)
         await beat.stop()
         await engine.dispose()
         log.info("studio_worker_stopped")

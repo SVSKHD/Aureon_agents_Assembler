@@ -31,6 +31,13 @@ class StudioSettings(BaseSettings):
 
     # One uploaded file.
     STUDIO_UPLOAD_MAX_GB: float = Field(default=2.0, gt=0, le=50)
+    # A piece of an upload, and how many a browser sends side by side. Every request to a far
+    # Cloudflare location costs half a second, so pieces sent one after another are slow however
+    # fast the line is. The proxy in front must allow the piece (client_max_body_size, now 2 MB).
+    STUDIO_UPLOAD_PIECE_MB: int = Field(default=2, ge=1, le=16)
+    STUDIO_UPLOAD_PARALLEL: int = Field(default=4, ge=1, le=8)
+    # Make a small editing copy of a new video that browsers play or seek badly.
+    STUDIO_AUTO_PROXY: bool = True
     # The longest video Studio renders.
     STUDIO_RENDER_MAX_SECONDS: int = Field(default=900, ge=10, le=7200)
     # Draw native scenes and mix their sound here. Without the engine below: only what

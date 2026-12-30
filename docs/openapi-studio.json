@@ -7386,6 +7386,22 @@
     ],
     "type": "object"
    },
+   "StudioUploadDone": {
+    "properties": {
+     "sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
    "StudioUploadIn": {
     "additionalProperties": false,
     "properties": {
@@ -7406,6 +7422,10 @@
       "default": "",
       "maxLength": 500,
       "type": "string"
+     },
+     "pieces": {
+      "default": false,
+      "type": "boolean"
      },
      "role": {
       "enum": [
@@ -7451,7 +7471,26 @@
      "max_piece_bytes": {
       "type": "integer"
      },
+     "missing": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
      "offset": {
+      "type": "integer"
+     },
+     "parallel": {
+      "default": 1,
+      "type": "integer"
+     },
+     "pieces": {
+      "default": false,
+      "type": "boolean"
+     },
+     "received": {
+      "default": 0,
       "type": "integer"
      }
     },
@@ -12781,7 +12820,7 @@
     "x-permission": "edit"
    },
    "put": {
-    "description": "The next piece, as the raw body. A 409 `upload_offset` names the byte to go on from.",
+    "description": "One piece, as the raw body. A 409 `upload_offset` names the byte to go on from. In an\nupload with `pieces` any missing one is taken, and sending one again does no harm.",
     "operationId": "upload_piece_api_v1_studio_brands__brand__projects__project_id__uploads__upload_id__put",
     "parameters": [
      {
@@ -12872,7 +12911,7 @@
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/uploads/{upload_id}/complete": {
    "post": {
-    "description": "Check and register the uploaded file. The job's result names the new asset.",
+    "description": "Check and register the uploaded file. The job's result names the new asset, or the one\nthat already has this content. Asking again answers with the same job.",
     "operationId": "complete_upload_api_v1_studio_brands__brand__projects__project_id__uploads__upload_id__complete_post",
     "parameters": [
      {
@@ -12912,6 +12951,22 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/StudioUploadDone"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      }
+     }
+    },
     "responses": {
      "202": {
       "content": {

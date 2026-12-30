@@ -42,6 +42,7 @@ from app.schemas.studio import (
     StudioRenderOut,
     StudioRenderPlanOut,
     StudioRevisionSummary,
+    StudioUploadDone,
     StudioUploadIn,
     StudioUploadOut,
 )
@@ -487,7 +488,9 @@ async def start_upload(
     uid = await uploads.begin(
         request.app.state.redis, files, _owner(ctx, project_id), body.model_dump()
     )
-    return StudioUploadOut(id=uid, offset=0, bytes=body.bytes, max_piece_bytes=uploads.PIECE_BYTES)
+    redis = request.app.state.redis
+    rec = await uploads.find(redis, uid, _owner(ctx, project_id))
+    return StudioUploadOut(**await uploads.state(redis, files, uid, rec))
 
 
 @router.get(PROJECT + "/uploads/{upload_id}", response_model=StudioUploadOut, openapi_extra=HIDDEN)
@@ -495,11 +498,9 @@ async def get_upload(
     project_id: ProjectId, upload_id: UploadId, request: Request, ctx: CanEdit, files: FilesDep
 ) -> StudioUploadOut:
     """Where to go on after an interruption."""
-    rec = await uploads.find(request.app.state.redis, upload_id, _owner(ctx, project_id))
-    at = await anyio.to_thread.run_sync(uploads.offset, files, upload_id)
-    return StudioUploadOut(
-        id=upload_id, offset=at, bytes=rec["bytes"], max_piece_bytes=uploads.PIECE_BYTES
-    )
+    redis = request.app.state.redis
+    rec = await uploads.find(redis, upload_id, _owner(ctx, project_id))
+    return StudioUploadOut(**await uploads.state(redis, files, upload_id, rec))
 
 
 @router.put(
@@ -522,20 +523,25 @@ async def upload_piece(
     db: DbSession,
     files: FilesDep,
 ) -> StudioUploadOut:
-    """The next piece, as the raw body. A 409 `upload_offset` names the byte to go on from."""
-    rec = await uploads.find(request.app.state.redis, upload_id, _owner(ctx, project_id))
+    """One piece, as the raw body. A 409 `upload_offset` names the byte to go on from. In an
+    upload with `pieces` any missing one is taken, and sending one again does no harm."""
+    redis, owner = request.app.state.redis, _owner(ctx, project_id)
+    rec = await uploads.find(redis, upload_id, owner)
     await db.commit()  # no connection is held while the body arrives
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > uploads.PIECE_BYTES:
-            raise StudioError(413, "invalid_piece", "A piece has at most 1 MiB.")
-    at = await anyio.to_thread.run_sync(
-        uploads.append, files, upload_id, offset, bytes(data), rec["bytes"]
-    )
-    return StudioUploadOut(
-        id=upload_id, offset=at, bytes=rec["bytes"], max_piece_bytes=uploads.PIECE_BYTES
-    )
+    if rec.get("job"):
+        raise StudioError(409, "upload_complete", "This upload is complete.")
+    if rec.get("pieces"):
+        await uploads.put_piece(redis, files, upload_id, owner, rec, offset, request.stream())
+    else:
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > files.piece_bytes:
+                raise StudioError(413, "invalid_piece", "The piece is too large.")
+        await anyio.to_thread.run_sync(
+            uploads.append, files, upload_id, offset, bytes(data), rec["bytes"]
+        )
+    return StudioUploadOut(**await uploads.state(redis, files, upload_id, rec))
 
 
 @router.post(
@@ -551,17 +557,25 @@ async def complete_upload(
     ctx: CanEdit,
     db: DbSession,
     files: FilesDep,
+    body: StudioUploadDone | None = None,
 ) -> Any:
-    """Check and register the uploaded file. The job's result names the new asset."""
+    """Check and register the uploaded file. The job's result names the new asset, or the one
+    that already has this content. Asking again answers with the same job."""
     redis = request.app.state.redis
     rec = await uploads.find(redis, upload_id, _owner(ctx, project_id))
-    at = await anyio.to_thread.run_sync(uploads.offset, files, upload_id)
-    if at != rec["bytes"]:
-        raise StudioError(409, "upload_offset", f"Continue at byte {at}.")
+    if rec.get("job"):
+        return await jobs.get(db, ctx.brand, uuid.UUID(rec["job"]))
+    now = await uploads.state(redis, files, upload_id, rec)
+    if now["offset"] != rec["bytes"]:
+        raise StudioError(409, "upload_offset", f"Continue at byte {now['offset']}.")
+    if body is not None and body.sha256 is not None:
+        if rec["sha256"] not in (None, body.sha256):
+            raise StudioError(422, "checksum_mismatch", "The file does not match its checksum.")
+        rec["sha256"] = body.sha256
     payload = {k: rec[k] for k in ("filename", "role", "sha256", "license", "attribution")}
     payload |= {"upload": upload_id, "asset_id": f"up-{upload_id}"}
     job = await queue_work(db, ctx, project_id, "asset", payload)
-    await uploads.close(redis, upload_id)
+    await uploads.completed(redis, upload_id, rec, str(job.id))
     return job
 
 
@@ -571,7 +585,8 @@ async def abandon_upload(
 ) -> None:
     """Throw an unfinished upload away."""
     redis = request.app.state.redis
-    await uploads.find(redis, upload_id, _owner(ctx, project_id))
+    if (await uploads.find(redis, upload_id, _owner(ctx, project_id))).get("job"):
+        raise StudioError(409, "upload_complete", "This upload is complete; cancel its check.")
     await uploads.close(redis, upload_id)
     await anyio.to_thread.run_sync(uploads.discard, files, upload_id)
 
