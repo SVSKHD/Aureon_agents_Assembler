@@ -404,13 +404,16 @@ async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
     priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
+    active: bool = True,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
     `repeat`: the result may have been removed since, so a finished job may run again; it
     returns at once when the result is still there. `key`: names work that must happen once,
     whatever the request says. `rest`: how long failed work is left alone; until then its failed
-    job is the answer."""
+    job is the answer. The project is locked, so that nobody archives it in between;
+    `active` False: this work may be done for an archived one too."""
+    await projects.get_project(db, ctx.brand, project_id, lock=True, active=active)
     job, created = await jobs.submit(
         db,
         brand=ctx.brand,
@@ -517,6 +520,10 @@ async def make_version(
     most = rendering.short_side(source)
     if not most:
         raise StudioError(422, "unreadable_media", "The size of this video is not known.")
+    if most < 240:
+        raise StudioError(422, "video_too_small", "This video is too small for another version.")
+    if not source.meta["media"].get("squarePixels", True):
+        raise StudioError(422, "unusual_pixels", "This video's pixels are not square.")
     if body.side is not None and body.side > most:
         raise StudioError(422, "larger_than_video", f"The video has {most} pixels on that side.")
     wish = StudioVersionSettings(

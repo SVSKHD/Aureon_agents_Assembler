@@ -225,6 +225,20 @@ def test_the_worker_says_whose_code_it_draws_with(tmp_path: Path) -> None:
     assert found is not None and found.editor is None
 
 
+def test_a_folder_can_hold_the_page_of_every_version(tmp_path: Path) -> None:
+    chrome = tmp_path / "run"
+    chrome.write_text("#!/bin/sh\n# 1.0\n")
+    for name in ("0000000000000000", engine.EDITOR):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "index.html").write_text(name)
+    found = engine.find(tmp_path, str(tmp_path), str(chrome))
+    assert found is not None and found.page == tmp_path / engine.EDITOR
+    chrome.write_text("#!/bin/sh\n# 1.1\n")  # another browser of the same size
+    engine._built.cache_clear()
+    again = engine.find(tmp_path, str(tmp_path), str(chrome))
+    assert again is not None and again.version != found.version
+
+
 def test_a_full_disk_is_a_failure_that_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
     def full(*_: Any) -> int:
         raise OSError(28, "No space left on device")

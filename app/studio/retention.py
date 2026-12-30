@@ -150,7 +150,8 @@ def purge_at(s: State, studio: StudioSettings) -> datetime | None:
 
 def settle(files: StudioFiles, assets: list[StudioAsset]) -> dict[str, list[str]]:
     """Move files to where the database says they belong. Safe to repeat at any time; a file
-    that is not the registered one is never moved or deleted."""
+    that is not the registered one is never moved or deleted. One that cannot go to its place,
+    because another file is there, does not hold up the others."""
     out: dict[str, list[str]] = {"moved": [], "deleted": [], "missing": []}
     for a in assets:
         want = Identity(a.bytes, a.mtime_ns, a.inode)
@@ -163,7 +164,13 @@ def settle(files: StudioFiles, assets: list[StudioAsset]) -> dict[str, list[str]
         if a.quarantined_at is None:
             here, there = there, here
         if files.identity(here) == want:
-            files.move(here, there)
+            try:
+                files.move(here, there)
+            except StudioError as exc:
+                if exc.code != "file_exists":
+                    raise
+                out["missing"].append(a.id)
+                continue
             out["moved"].append(a.id)
         elif files.identity(there) != want:
             out["missing"].append(a.id)

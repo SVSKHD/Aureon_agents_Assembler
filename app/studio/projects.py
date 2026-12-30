@@ -453,6 +453,10 @@ async def build_artifact(
         for aid in d["media_asset_ids"]:
             if aid not in assets:
                 raise StudioError(404, "asset_not_found", f"Asset {aid} is not in this project.")
+            if (assets[aid].meta or {}).get("versionOf"):
+                raise StudioError(
+                    422, "download_only", "This is a copy to download; post the export itself."
+                )
             used[aid] = assets[aid]
             media.append(_media(assets[aid]))
         dest: dict[str, Any] = {

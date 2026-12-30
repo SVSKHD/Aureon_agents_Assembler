@@ -209,7 +209,9 @@ ones in the editor too (at most 0.67).
   same one into its `docs/contracts/compositor.json` and its CI fails when its code no longer fits. The render plan
   gives as `compositor` what drew the finished export, or what the worker says it would draw with, so that the editor can say when the two differ. New files are brought here with
   `node scripts/compositor-contract.mjs --copy <this repo>/studio-engine` in the editor's repo; then set `EDITOR`.
-- **Switching it on:** `deploy/compose.studio-engine.yaml`, `STUDIO_COMPOSITOR_ENABLED=true`,
+- **Switching it on:** `deploy/compose.studio-engine.yaml` (a larger image) or
+  `deploy/compose.studio-engine-disk.yaml` (browser and page in a folder on the media disk, made by
+  `scripts/ops/studio_engine_disk.sh`; one page per version of the drawing code, so releases can overlap), `STUDIO_COMPOSITOR_ENABLED=true`,
   `STUDIO_ENGINE_DIR=/opt/studio-engine`, `STUDIO_ENGINE_SANDBOX=false`. The worker writes down what its engine can
   draw (`engine.json` in the Studio folder), so the render plan is right. Until then it says `engine_offline`.
 - **Chromium's inner sandbox** cannot start in the worker's container, which has no capabilities. The

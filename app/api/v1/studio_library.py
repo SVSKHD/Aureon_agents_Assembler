@@ -93,7 +93,7 @@ async def add_to_library(body: StudioLibraryIn, ctx: CanEdit, db: DbSession) -> 
     if body.source_id is not None:
         await library.get(db, ctx.brand, body.source_id)
     payload = body.model_dump(mode="json")
-    return await queue_work(db, ctx, body.project_id, "library", payload, repeat=True)
+    return await queue_work(db, ctx, body.project_id, "library", payload, repeat=True, active=False)
 
 
 @router.post("/brands/{brand}/library/lookup", response_model=StudioLookupOut, openapi_extra=HIDDEN)

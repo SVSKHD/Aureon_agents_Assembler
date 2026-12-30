@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.core.config import Settings
 from app.models.auth import AuditEvent
-from app.models.studio import StudioAsset, StudioContentItem, StudioJob
-from app.studio import sync, watch
+from app.models.studio import (
+    StudioApproval,
+    StudioAsset,
+    StudioContentItem,
+    StudioJob,
+    StudioPublication,
+)
+from app.studio import retention, sync, watch
+from app.studio.errors import StudioError
+from app.studio.files import StudioFiles
 from app.studio.settings import SyncRule, set_studio_settings
 from tests.studio_helpers import (
     API,
@@ -26,6 +37,7 @@ from tests.studio_helpers import (
     grant,
     import_project,
     make_folder,
+    studio_root,
     worker,
 )
 from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
@@ -105,8 +117,6 @@ async def follow(make_env: EnvFactory, settings: Settings, tmp_path: Path) -> An
     root = tmp_path / "campaign"
     campaign(root)
     reel(root)
-    from tests.studio_helpers import studio_root
-
     studio_root(settings)
     async with make_env() as env:
         await grant(env, "a")
@@ -208,6 +218,126 @@ async def test_an_approved_video_is_not_swapped(follow: Follow) -> None:
     p = await follow.project()
     assert p["approval"] and p["current_revision"] == 1
     assert "approved" in p["in_use"]
+
+
+async def posted(env: Env, approval: str, account: Any) -> None:
+    """Studio posted what was approved for this account."""
+    async with env.maker() as db, db.begin():
+        a = await db.scalar(select(StudioApproval).where(StudioApproval.id == uuid.UUID(approval)))
+        assert a is not None
+        now = datetime.now(UTC)
+        db.add(
+            StudioPublication(
+                brand_id=BRAND, project_id=a.project_id, approval_id=a.id, account_id=account,
+                platform="instagram", post_type="reel", title="x", content_hash="0" * 64,
+                status="published", publish_at=now, expires_at=now + timedelta(hours=1),
+                published_at=now, idempotency_key="posted-1", request_hash="0" * 64, post_id="p1",
+            )
+        )  # fmt: skip
+
+
+async def test_an_approval_holds_until_every_account_has_its_post(follow: Follow) -> None:
+    """What the campaign changed meanwhile arrives when the approval has ended, words included."""
+    env = follow.env
+    await follow.minutes()
+    first, second = await add_account(env), await add_account(env, external_id="178400002")
+    p = await follow.project()
+    r = await env.send(
+        "a", "POST", f"{URL}/projects/{PID}/approvals",
+        json={"revision": 1, "video_asset_id": p["video_asset_id"],
+              "destinations": [{"account_id": str(first), "post_type": "reel"},
+                               {"account_id": str(second), "post_type": "reel"}]},
+    )  # fmt: skip
+    assert r.status_code == 201, r.text
+    await posted(env, r.json()["id"], first)
+    reel(follow.root, n=2, title="New title")
+    (one,) = await follow.minutes()
+    assert (one["result"], one["changed"]) == ("waiting", [])
+    p = await follow.project()
+    assert (p["current_revision"], p["in_use"]) == (1, ["approved", "campaign"])
+    assert p["approval"]
+    assert await follow.minutes() == []  # held back, and not asked for at every look
+
+    r = await env.send("a", "DELETE", f"{URL}/projects/{PID}/approvals/{r.json()['id']}")
+    assert r.status_code == 200, r.text
+    reel(follow.root, n=3)
+    await follow.minutes()
+    p = await follow.project()
+    assert (p["title"], p["campaign"]["current"]) == ("New title", True)
+    cover = (follow.root / "reels" / SLOT / "cover.jpg").read_bytes()
+    assert file_of(p, "cover_asset_id")["sha256"] == hashlib.sha256(cover).hexdigest()
+
+
+async def test_a_title_that_an_approval_held_back_arrives_later(follow: Follow) -> None:
+    env = follow.env
+    await follow.minutes()
+    r = await approve(env, await follow.project(), await add_account(env))
+    reel(follow.root, title="New title")
+    assert [x["result"] for x in await follow.minutes()] == ["kept"]
+    r = await env.send("a", "DELETE", f"{URL}/projects/{PID}/approvals/{r.json()['id']}")
+    assert r.status_code == 200, r.text
+    await follow.minutes()  # nothing in the folder changed
+    assert (await follow.project())["title"] == "New title"
+
+
+async def test_a_video_that_is_taken_back_the_same_day_is_followed(follow: Follow) -> None:
+    await follow.minutes()
+    first = file_of(await follow.project())["sha256"]
+    for n in (2, 1, 2, 1):
+        reel(follow.root, n=n)
+        await follow.minutes()
+        assert (file_of(await follow.project())["sha256"] == first) == (n == 1)
+    p = await follow.project()
+    assert p["current_revision"] == 5
+    assert len([a for a in p["assets"] if a["role"] == "original_video"]) == 2  # copied once
+
+
+async def test_an_archived_file_is_copied_again_only_to_be_shown(
+    follow: Follow, settings: Settings
+) -> None:
+    await follow.minutes()
+    files = StudioFiles(settings, STUDIO)
+    a = StudioAsset
+
+    async def assets() -> list[StudioAsset]:
+        async with follow.env.maker() as db:
+            q = select(a).where(a.role == "original_video").order_by(a.created_at, a.id)
+            return list(await db.scalars(q))
+
+    async with follow.env.maker() as db, db.begin():
+        await db.execute(
+            update(a).where(a.role == "original_video").values(quarantined_at=func.now())
+        )
+    assert retention.settle(files, await assets())["moved"]
+    reel(follow.root, title="Only words")
+    await follow.minutes()
+    assert (await follow.project())["title"] == "Only words"
+    assert len(await assets()) == 1
+    reel(follow.root, n=2)
+    await follow.minutes()
+    reel(follow.root, n=1)
+    await follow.minutes()
+    old, _, again = await assets()
+    assert old.sha256 == again.sha256 and old.path != again.path
+    async with follow.env.maker() as db, db.begin():
+        await db.execute(update(a).values(quarantined_at=None))
+    done = retention.settle(files, await assets())
+    assert (done["moved"], done["missing"]) == ([old.id], [])
+
+
+async def test_a_side_file_that_changes_does_not_hold_up_the_video(
+    follow: Follow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sync.copy_slowly
+
+    def copy(root: Path, noted: dict[str, Any], out: Path, check: Any) -> None:
+        if noted["role"] == "narration":
+            raise StudioError(409, "asset_changed", "x")
+        real(root, noted, out, check)
+
+    monkeypatch.setattr(sync, "copy_slowly", copy)
+    assert [x["result"] for x in await follow.minutes()] == ["created"]
+    assert "narration" not in {x["role"] for x in (await follow.project())["assets"]}
 
 
 async def test_an_imported_project_is_followed_by_its_name(
@@ -374,6 +504,12 @@ async def test_a_version_of_a_video_is_a_download_and_nothing_else(follow: Follo
               "destinations": [{"account_id": str(account), "post_type": "reel"}]},
     )  # fmt: skip
     assert r.json()["detail"]["code"] == "render_required"
+    r = await env.send(
+        "a", "POST", f"{URL}/projects/{PID}/approvals",
+        json={"revision": 1, "destinations": [
+            {"account_id": str(account), "post_type": "story", "media_asset_ids": [made["id"]]}]},
+    )  # fmt: skip
+    assert r.json()["detail"]["code"] == "download_only"
     r = await env.send("a", "POST", url, json={"asset_id": made["id"]})
     assert r.json()["detail"]["code"] == "not_an_export"
     # The same wish again is the same file.

@@ -10,6 +10,7 @@ The watcher queues one job per content whose newest state has not been taken yet
 - What a person changed stays: their words and cover are kept, and a project with a timeline, cuts,
   an approval or a waiting post keeps its video. The new one is then only added to its files
   (`waiting`), and a person decides (`take`).
+- News that an approval or a waiting post held back is taken when that has ended (`pending`).
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ Item = StudioContentItem
 KIND = "sync"
 READY = ("completed", "scheduled", "published")
 MAX_OPEN = 5
+PRIORITY = -1  # after what a person asks for
 # The disk is slow and other programs live on it: writing in bursts would hold them up.
 CHUNK, BYTES_PER_S = 256 * 1024, 2 * 1024 * 1024
 MAX_EXTRAS, MAX_EXTRA_BYTES = 40, 300 * 1024 * 1024
@@ -111,13 +113,19 @@ async def queue(db: AsyncSession, studio: StudioSettings, brand: str) -> int:
         if source_of(item) not in rules or now is None or state == "archived":
             continue
         if item.synced.get("sign") == (sign := hash_obj(now)):
-            continue
+            held = item.synced.get("held") and item.project_id
+            if not held or await protection.promised(db, brand, held):
+                continue
+        follows = hash_obj(item.project_id)[:8]
         try:
-            _, new = await jobs.submit(
-                db, brand=brand, kind=KIND, project_id=item.project_id,
+            job, new = await jobs.submit(
+                db, brand=brand, kind=KIND, project_id=item.project_id, priority=PRIORITY,
                 payload={"content": str(item.id), "sign": sign}, max_open=MAX_OPEN, created_by=None,
-                idempotency_key=f"{item.id}:{sign[:32]}:{date.today().isoformat()}",
+                idempotency_key=f"{item.id}:{sign[:32]}:{follows}:{date.today().isoformat()}",
             )  # fmt: skip
+            if job.status in ("succeeded", "cancelled"):  # and yet there is something to take:
+                await jobs.again(db, job)  # the folder went back to an earlier state
+                new = True
         except StudioError as exc:
             if exc.code == "queue_full":  # the rest at a later look
                 break
@@ -218,7 +226,7 @@ def _asset_id(noted: dict[str, Any], role: str) -> str:
 
 
 def _wanted(item: Item, have: set[str], extras: bool) -> list[tuple[dict[str, Any], str]]:
-    """(file, role) of what the project does not have yet."""
+    """(file, role) of what the project does not have."""
     out, size = [], 0
     for kind, role in (("video", "original_video"), ("cover", "cover")):
         f = _file(item, kind)
@@ -240,8 +248,9 @@ def _wanted(item: Item, have: set[str], extras: bool) -> list[tuple[dict[str, An
 
 
 async def _fetch(
-    run: JobRun, root: Path, folder: str, wanted: list[tuple[dict[str, Any], str]]
+    run: JobRun, root: Path, folder: str, wanted: list[tuple[dict[str, Any], str]], used: set[str]
 ) -> list[Taken]:
+    """Copy the files to Studio. `used`: paths of registered files, also of archived ones."""
     if not wanted:
         return []
     total, done, out = sum(f["bytes"] for f, _ in wanted), 0, []
@@ -252,16 +261,19 @@ async def _fetch(
             suffix = PurePosixPath(f["path"]).suffix.lower()
             file = work / f"{n}{suffix}"
             kind = media_type_for(file.name)
-            await asyncio.to_thread(copy_slowly, root, f, file, run.check)
             meta: dict[str, Any] = {"contentPath": f["path"]}
-            if kind.startswith(PROBED):
-                try:
+            try:
+                await asyncio.to_thread(copy_slowly, root, f, file, run.check)
+                if kind.startswith(PROBED):
                     meta["media"] = await run.tools.probe(file, kind)
-                except StudioError as exc:
-                    if exc.status >= 500 or role in ("original_video", "cover"):
-                        raise
-                    continue  # not needed for the project
-            path = f"projects/{run.job.brand_id}/{folder}/synced/{f['sha256']}{suffix}"
+            except StudioError as exc:
+                if exc.status >= 500 or role in ("original_video", "cover"):
+                    raise
+                continue  # not needed for the project
+            stem = f"projects/{run.job.brand_id}/{folder}/synced/{f['sha256']}"
+            path = f"{stem}{suffix}"
+            if path in used:  # an archived file goes back there when it is restored
+                path = f"{stem}-{str(run.job.id)[:8]}{suffix}"
             found = await asyncio.to_thread(run.files.adopt, file, path)
             out.append(
                 Taken(f, role, {
@@ -291,14 +303,22 @@ async def run_sync(run: JobRun) -> Outcome:
         root = Path(run.studio.STUDIO_CONTENT_ROOTS[brand][source_of(item)])
         p, pid = await _project(db, brand, item, rule)
         have = await projects.get_assets(db, brand, pid) if p else {}
-        there = {a.sha256 for a in have.values() if a.available}
+        known = {a.sha256 for a in have.values()}
+        if p is not None:
+            # What was archived to free space is copied again only to be shown again.
+            here = await _values(
+                db, await projects.get_revision(db, brand, pid, p.current_revision)
+            )
+            usable = {a.sha256 for a in have.values() if a.available}
+            known -= {now[k] for k in ("video", "cover") if now[k] != here[k]} - usable
+        used = {a.path for a in have.values()}
         # The sound and the script of another version belong to it.
         extras = p is None or now["video"] not in {a.sha256 for a in have.values()}
         active = p is None or p.state == "active"
         folder = (p.folder if p else None) or pid
         db.expunge_all()
-    wanted = _wanted(item, there, extras) if active else []
-    taken = await _fetch(run, root, folder, wanted)
+    wanted = _wanted(item, known, extras) if active else []
+    taken = await _fetch(run, root, folder, wanted, used)
 
     async def apply(db: AsyncSession) -> dict[str, Any]:
         if p is None:
@@ -362,7 +382,7 @@ async def _merge(
             )
         )  # fmt: skip
         await db.flush()
-        item.synced = {"sign": sign, "from": now, "left": now, "waiting": None}
+        item.synced = {"sign": sign, "from": now, "left": now, "waiting": None, "held": []}
         return {"result": "created", "revision": 1}
     cur = await projects.get_revision(db, brand, p.id, p.current_revision)
     by_sha = await _register(db, brand, p.id, taken, rule, now["caption"], cur)
@@ -375,10 +395,17 @@ async def _merge(
         news |= set(WORDS) if "video" in news else set()
     else:
         news = {k for k in now if now[k] != before[k] and now[k] is not None}
-    free = cur.timeline is None and cur.frame_edit is None and not await protection.promised(
-        db, brand, p.id
-    )  # fmt: skip
-    take = {k for k in news if free and here[k] == left[k] and now[k] != here[k]}
+    # `left`: what the project last had from the folder. Anything else in it is a person's.
+    news |= set(item.synced.get("held") or ())
+    news |= {"video"}
+    news = {k for k in news if now[k] and now[k] != here[k]}
+    can = {k for k in news if here[k] == left[k]}
+    promised = bool(can) and bool(await protection.promised(db, brand, p.id))
+    # Words and cover belong to the video: beside cuts of an older one they wait with the new one.
+    edited = cur.timeline is not None or cur.frame_edit is not None
+    take = set() if promised or (edited and here["video"] != now["video"]) else can
+    if any(now[k] not in by_sha for k in take & {"video", "cover"}):
+        raise StudioError(409, "project_changed", "The project changed meanwhile.")
     left = {**left, **{k: now[k] for k in take}}
     if take:
         rev, _, _ = await projects.revise(
@@ -386,9 +413,12 @@ async def _merge(
             note="New version from the campaign", **_changes(take, now, by_sha),
         )  # fmt: skip
         here = await _values(db, rev)
-    waiting = by_sha[now["video"]].id if here["video"] != now["video"] else None
-    item.synced = {"sign": sign, "from": now, "left": left, "waiting": waiting}
-    kept = sorted(k for k in news - take if now[k] != here[k])
+    newer = by_sha.get(now["video"]) if here["video"] != now["video"] else None
+    waiting = newer.id if newer else None
+    # Held back by a promise only: taken as soon as that has ended.
+    held = sorted(can) if promised else []
+    item.synced = {"sign": sign, "from": now, "left": left, "waiting": waiting, "held": held}
+    kept = sorted(news - take)
     what = "revised" if take else "waiting" if waiting else "kept" if kept else "same"
     return {"result": what, "changed": sorted(take), "kept": kept, "waiting": waiting}
 
@@ -439,5 +469,5 @@ async def take(
         **_changes({"video", *keys}, now, by_sha),
     )  # fmt: skip
     left = {**left, "video": now["video"], **{k: now[k] for k in keys}}
-    item.synced = {**item.synced, "left": left, "waiting": None}
+    item.synced = {**item.synced, "left": left, "waiting": None, "held": []}
     return done

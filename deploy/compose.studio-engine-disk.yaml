@@ -1,0 +1,21 @@
+# Lets the Studio worker draw every scene with the editor's own compositor, with the browser and the built page in
+# a folder on the media disk. The images stay as they are: nothing is added to them, and no extra image has to be
+# built for a release. Use this or compose.studio-engine.yaml, not both.
+#   scripts/ops/studio_engine_disk.sh <folder>          once, and for every new version of studio-engine/
+#   COMPOSE_FILE=compose.yaml:compose.override.yaml:...:deploy/compose.studio-engine-disk.yaml
+# In .env (the API has to know the first two as well):
+#   STUDIO_COMPOSITOR_ENABLED=true
+#   STUDIO_ENGINE_DIR=/opt/studio-engine
+#   STUDIO_ENGINE_BROWSER=/opt/studio-engine/browser/run
+#   STUDIO_ENGINE_SANDBOX=false
+#   STUDIO_ENGINE_HOST_DIR=<folder>
+# Chromium's inner sandbox cannot start in a container without capabilities; the container is the boundary, and the
+# page has no network (docs/58-studio-phase2.md).
+services:
+  studio-worker:
+    volumes:
+      - type: bind
+        source: ${STUDIO_ENGINE_HOST_DIR:?the folder that studio_engine_disk.sh made}
+        target: /opt/studio-engine
+        read_only: true
+        bind: { create_host_path: false }

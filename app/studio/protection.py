@@ -8,7 +8,7 @@ files alone.
 
 from __future__ import annotations
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.studio import (
@@ -21,6 +21,7 @@ from app.models.studio import (
 )
 from app.studio import jobs, projects
 from app.studio.errors import StudioError
+from app.studio.settings import studio_settings
 
 # failed and missed: nothing was posted and nothing will be, unless a person asks again.
 WAITING = ("scheduled", "processing", "publishing", "needs_review")
@@ -35,13 +36,19 @@ WORDS = {
 async def promised(db: AsyncSession, brand: str, pid: str) -> list[str]:
     """approved, posts_open: what people or platforms were promised of this project."""
     q, a, out = StudioPublication, StudioApproval, []
-    posted = exists().where(q.approval_id == a.id, q.status == "published")
-    if await db.scalar(
-        select(a.id).where(
-            a.brand_id == brand, a.project_id == pid, a.status == "active", ~posted
-        ).limit(1)
-    ):  # fmt: skip
-        out.append("approved")
+    active = await db.execute(
+        select(a.id, a.artifact).where(
+            a.brand_id == brand, a.project_id == pid, a.status == "active"
+        )
+    )  # fmt: skip
+    for aid, artifact in active.tuples():
+        # One platform's post does not end what was approved for the others.
+        posted = await db.scalars(
+            select(q.account_id).where(q.approval_id == aid, q.status == "published")
+        )
+        if {str(d["accountId"]) for d in artifact["destinations"]} - {str(x) for x in posted}:
+            out.append("approved")
+            break
     if await db.scalar(
         select(q.id)
         .where(q.brand_id == brand, q.project_id == pid, q.status.in_(WAITING))
@@ -52,8 +59,12 @@ async def promised(db: AsyncSession, brand: str, pid: str) -> list[str]:
 
 
 async def in_campaign(db: AsyncSession, brand: str, pid: str) -> bool:
-    """A production folder outside Studio still plans, makes or posts this project's video."""
+    """A production folder outside Studio still plans, makes or posts this project's video. A
+    folder that Studio does not look at any more says nothing."""
     i, a = StudioContentItem, StudioAsset
+    roots = studio_settings().STUDIO_CONTENT_ROOTS.get(brand, {})
+    if not roots:
+        return False
     videos = select(a.sha256).where(
         a.brand_id == brand, a.project_id == pid, a.role.in_(("original_video", "export"))
     )
@@ -62,6 +73,7 @@ async def in_campaign(db: AsyncSession, brand: str, pid: str) -> bool:
             select(i.id)
             .where(
                 i.brand_id == brand, or_(i.project_id == pid, i.video_sha256.in_(videos)),
+                or_(*(i.source_key.startswith(f"{r}:", autoescape=True) for r in roots)),
                 i.stage.is_not(None), i.stage.not_in(("published", "replaced")),
             )
             .limit(1)

@@ -51,9 +51,10 @@ Lists never contain timelines; `GET .../revisions/{n}` returns the full one.
 approval or post is deleted or moved, and **Studio has no way to delete a project**. It is refused
 (`project_in_use`) while something counts on the project; `in_use` of a project says what:
 
-- `approved`: an approval of which nothing was posted yet;
+- `approved`: an approval that was not posted to all of its accounts yet;
 - `posts_open`: a post that is waiting, on its way or of unknown outcome;
-- `campaign`: a production folder outside Studio plans or posts its video;
+- `campaign`: a followed production folder outside Studio plans, keeps or posts its video. A finished reserve
+  that is never used stays protected until its folder is taken out of `STUDIO_CONTENT_ROOTS`;
 - `work_running`: a job is waiting or running.
 
 Freeing disk space (below) leaves the videos of such a campaign alone too.
@@ -155,7 +156,7 @@ between ends the job (`asset_changed`).
 a model and without cost. The render plan says for each part whether that is possible (`drawable`) and
 what prevents it (`unsupported`). A part is drawn completely or not at all. A delivered part always goes first.
 
-**With the engine** (`STUDIO_ENGINE_DIR`, `deploy/compose.studio-engine.yaml`): the editor's own compositor draws
+**With the engine** (`STUDIO_ENGINE_DIR`, `deploy/compose.studio-engine.yaml` or `...-engine-disk.yaml`): the editor's own compositor draws
 everything the editor shows. How it works, what it costs and how exact it is: docs/58, section 6.
 
 **Without it** a small compositor of Studio's own draws a part of that, measured against the editor
@@ -454,9 +455,13 @@ brand: `{"motiondozze": {"campaign": {"prefix": "mdz-", "license": "..."}}}`. Em
 - When the folder replaces the video, the cover, the title or the caption, the project gets a new revision.
   **Older revisions and their files stay.**
 - What a person changed stays. A title, caption or cover follows only while it is still the one that came
-  from the folder. A project with a timeline or cuts, with an approval that was not posted, or with a waiting
+  from the folder. A project with a timeline or cuts, with an approval that was not posted everywhere, or with a waiting
   post keeps its video; the new one is added to its files and named in `campaign.waiting_asset_id`. `POST
-  .../projects/{id}/campaign-version {base_revision, expect_approval}` continues with it.
+  .../projects/{id}/campaign-version {base_revision, expect_approval}` continues with it. What
+  only an approval or a post held back is taken by itself as soon as that has ended.
+- These jobs run after everything that a person asked for.
+- **They use disk space:** every version of every followed video stays. Retention only frees projects that
+  Studio posted itself, so the copies of a campaign that is posted elsewhere stay until somebody decides.
 - The videos are copied at 2 MB/s, because the folder may replace them at any time and approved bytes must
   stay what they were. A copy that is not the scanned file is refused. The folder is never written to.
 - An archived project is not followed; a restored one is again. A job that failed is tried again the next day.
