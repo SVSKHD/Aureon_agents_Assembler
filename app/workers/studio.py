@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.agents.registry import AgentRegistry, AgentSpec, Heartbeat
@@ -29,13 +30,25 @@ from app.db.session import build_engine, build_sessionmaker
 from app.models.studio import PLATFORMS, StudioJob
 from app.services import app_settings
 from app.services.health import check_data_root
-from app.studio import backup, discovery, importer, jobs, library, qa, rendering, renders, retention
+from app.studio import (
+    backup,
+    discovery,
+    events,
+    importer,
+    jobs,
+    library,
+    qa,
+    rendering,
+    renders,
+    retention,
+)
 from app.studio import engine as draw
 from app.studio.creative import run_creative
 from app.studio.errors import StudioError
 from app.studio.files import StudioFiles
 from app.studio.images import run_image
 from app.studio.media import MediaTools
+from app.studio.overview import run_overview
 from app.studio.publisher import run_publish
 from app.studio.run import Cancelled, Handler, JobRun, NeedsReview, RetryLater
 from app.studio.settings import StudioSettings, studio_settings
@@ -68,7 +81,9 @@ LANES: tuple[Lane, ...] = (
     # copy. A long scan, import or export must not stand in front of them. They share the
     # container's CPU and memory limits with everything else.
     Lane("ingest", {"asset": run_asset}),
-    Lane("preview", {"proxy": rendering.run_proxy}),
+    # Its small pictures and loudness for the timeline wait for the copy, not the reverse: jobs of
+    # one brand run in the order they were asked for.
+    Lane("preview", {"proxy": rendering.run_proxy, "overview": run_overview}),
     Lane(
         "library",
         {
@@ -115,11 +130,13 @@ class StudioWorker:
         lanes: tuple[Lane, ...] = LANES,
         transport: httpx.AsyncBaseTransport | None = None,
         tools: MediaTools | None = None,
+        redis: Redis | None = None,
     ) -> None:
         self.settings, self.studio, self.maker, self.lanes = settings, studio, maker, lanes
         self.files = StudioFiles(settings, studio)
         self.transport = transport
         self.tools = tools or MediaTools(settings)
+        self.redis = redis
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
         self.stopping = asyncio.Event()
         self.paused = False
@@ -175,13 +192,15 @@ class StudioWorker:
             job, self.settings, self.studio, self.files, self.maker, self.tools, self.transport
         )
         self.running[str(job.id)] = job.kind
-        beat = asyncio.create_task(self._beat(run, job.lease_token))
+        beats = [asyncio.create_task(self._beat(run, job.lease_token))]
+        if self.redis is not None:
+            beats.append(asyncio.create_task(events.tell(self.redis, run)))
         try:
             await self._execute(run, job.lease_token, lane.handlers[job.kind])
         finally:
-            beat.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await beat
+            for beat in beats:
+                beat.cancel()
+            await asyncio.gather(*beats, return_exceptions=True)
             self.running.pop(str(job.id), None)
         return True
 
@@ -281,7 +300,9 @@ async def main() -> int:
     check_data_root(settings)  # refuse to run without the HDD
     engine = build_engine(settings)
     maker = build_sessionmaker(engine)
-    worker = StudioWorker(settings, studio_settings(), maker)
+    # Only the live progress of running jobs goes through Redis; without it nothing else stops.
+    redis = Redis.from_url(settings.REDIS_URL, socket_timeout=2, socket_connect_timeout=2)
+    worker = StudioWorker(settings, studio_settings(), maker, redis=redis)
     worker.files.require_mount()
     if (by := await asyncio.to_thread(renders.maker, worker.files, worker.studio)).engine:
         await asyncio.to_thread(draw.announce, worker.files.root, by.engine)
@@ -327,6 +348,7 @@ async def main() -> int:
         ear.cancel()
         await asyncio.gather(*lanes, ear, return_exceptions=True)
         await beat.stop()
+        await redis.aclose()
         await engine.dispose()
         log.info("studio_worker_stopped")
     return 0

@@ -11,8 +11,9 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.models.studio import StudioJob
-from app.studio.files import StudioFiles
+from app.models.studio import StudioAsset, StudioJob
+from app.studio.errors import StudioError
+from app.studio.files import Identity, StudioFiles
 from app.studio.settings import StudioSettings
 
 if TYPE_CHECKING:
@@ -67,6 +68,24 @@ class JobRun:
     lost: asyncio.Event = field(default_factory=asyncio.Event)
     # Set with either of them: a running tool is killed at once.
     stop: asyncio.Event = field(default_factory=asyncio.Event)
+    # Files whose content this job has read and compared.
+    checked: dict[str, Identity] = field(default_factory=dict)
+
+    async def verify(self, asset: StudioAsset) -> None:
+        """Is this the registered file? Its content is read once per job; after that a look at
+        the file's size, time and number shows whether it is still the same one."""
+        known = self.checked.get(asset.path)
+        if known is not None:
+            if await asyncio.to_thread(self.files.identity, asset.path) != known:
+                raise StudioError(409, "asset_changed", f"Asset {asset.id} changed meanwhile.")
+            return
+        self.checked[asset.path] = await asyncio.to_thread(self.files.verify, asset)
+
+    async def unchanged(self) -> None:
+        """Before a result is kept: every file it was made of is still the one that was read."""
+        for path, known in self.checked.items():
+            if await asyncio.to_thread(self.files.identity, path) != known:
+                raise StudioError(409, "asset_changed", "A file changed while it was being used.")
 
     def check(self) -> None:
         if self.stop.is_set():

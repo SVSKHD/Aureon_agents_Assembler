@@ -53,9 +53,11 @@ report, new values of `facet` and of a recommendation's `code`, and the error `r
 
 ## Background jobs
 
-A 202 answers a job. Poll `GET /brands/{brand}/jobs/{id}` every 2 seconds, after a minute every
-10, and stop while the page is hidden. There is no event stream, on purpose: the worker saves
-progress every 15 seconds, so a stream would say nothing more.
+A 202 answers a job. `GET /brands/{brand}/events` (an EventSource) tells every change of every job of
+the brand, with its progress each second; one stream per page is enough. After each `hello` with
+`resumed: false`, read the lists you show once. When it cannot be opened,
+poll `GET /brands/{brand}/jobs/{id}` every 2 seconds, after a minute every 10, and stop while the
+page is hidden. The polled progress moves only every 15 seconds.
 
 `queued -> running -> succeeded | failed | cancelled | needs_review`. `needs_review` means that
 paid or external work ended without a known result. It is never repeated by itself; say so.
@@ -68,7 +70,7 @@ counts beside them.
 |---|---|
 | `import` | `project_id`, `created` |
 | `asset` | `asset_id` |
-| `render`, `proxy` | `asset_id`, `reused` |
+| `render`, `proxy`, `overview` | `asset_id`, `reused` |
 | `part` | `part`, `key`, `reused` |
 | `qa` | `asset_id`, `readable` |
 | `library` | `item_id`, `reused` |
@@ -96,6 +98,9 @@ made in the browser").
 
 **Editor, imported video** (`native: false`).
 1. `POST .../proxies {asset_id}` once and seek in the proxy; its frame numbers are the original's.
+   `GET .../assets/{id}/overview` names a strip of small pictures and the loudness of the sound; when it
+   is not `ready`, `POST .../overviews {asset_id}` once and draw the part that is there; a failed job
+   is not tried again for 6 hours.
 2. `POST .../cuts {base_revision, segments: [[from, to), ...]}` in source frames. The whole range
    `[[0, frames]]` restores the original.
 3. A preview of a cut needs no render: play the kept ranges of the proxy one after another.

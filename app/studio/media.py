@@ -310,6 +310,35 @@ def measure_args(src: Path, *, sound: bool, threads: int) -> list[str]:
     ]  # fmt: skip
 
 
+def strip_args(
+    src: Path, out: Path, *, every: float, tiles: int, columns: int, rows: int, width: int,
+    height: int, threads: int,
+) -> list[str]:  # fmt: skip
+    """Small pictures of the whole video in one JPEG. The last one is repeated where a video ends
+    a little early, so no tile is missing."""
+    chain = (
+        f"fps=1/{every}:start_time=0:round=up,scale={width}:{height}:flags=fast_bilinear,setsar=1,"
+        f"tpad=stop_mode=clone:stop={tiles},trim=end_frame={tiles},format=yuvj420p,"
+        f"tile={columns}x{rows}"
+    )
+    return [
+        *_QUIET, *_input(src, threads), "-map", "0:v:0", "-an", "-vf", chain,
+        "-filter_threads", "1", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "5",
+        "-threads", "1", "-map_metadata", "-1", *_PROGRESS, "-f", "image2", "-update", "1",
+        file_arg(out),
+    ]  # fmt: skip
+
+
+def pcm_args(src: Path, out: Path, *, rate: int, seconds: float, threads: int) -> list[str]:
+    """The sound as plain 16-bit samples, one channel, silent until it starts."""
+    return [
+        *_QUIET, *_input(src, threads), "-map", "0:a:0", "-vn", "-t", f"{seconds:.3f}",
+        "-af", "aresample=async=1:first_pts=0",
+        "-ac", "1", "-ar", str(rate), "-c:a", "pcm_s16le", *_PROGRESS, "-f", "s16le",
+        file_arg(out),
+    ]  # fmt: skip
+
+
 def proxy_args(src: Path, out: Path, *, fps: Fraction, threads: int) -> list[str]:
     """A small copy with the same frame numbers and a key frame every second, for editing."""
     short = f"trunc(min({PROXY_SIDE},{{}})/2)*2"

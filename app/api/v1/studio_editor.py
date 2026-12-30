@@ -5,7 +5,8 @@ POST   .../projects/{id}/edits | patches | cuts           a new revision from sm
 POST   .../projects/{id}/patches/preview                  what patches would change
 GET    .../projects/{id}/revisions/{n}/outline | clips    parts of a timeline
 GET    .../projects/{id}/revisions/{n}/render-plan        what exists, what has to be made
-POST   .../projects/{id}/parts | renders | proxies        background jobs
+POST   .../projects/{id}/parts | renders | proxies | overviews   background jobs
+GET    .../projects/{id}/assets/{aid}/overview | strip | wave    what a timeline draws of a file
 POST   .../projects/{id}/uploads, PUT .../{uid}, POST .../{uid}/complete
 POST   .../projects/{id}/assets                           a file already in the folder
 """
@@ -13,13 +14,23 @@ POST   .../projects/{id}/assets                           a file already in the 
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, Header, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute, asset_out
+from app.api.v1.studio import (
+    HIDDEN,
+    AssetIdPath,
+    FilesDep,
+    Heavy,
+    ProjectId,
+    StudioRoute,
+    asset_out,
+)
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioJob, StudioRevision
 from app.schemas.studio import (
@@ -30,6 +41,7 @@ from app.schemas.studio import (
     StudioEditsIn,
     StudioJobOut,
     StudioOutlineOut,
+    StudioOverviewOut,
     StudioPartIn,
     StudioPartOut,
     StudioPatchesIn,
@@ -51,6 +63,7 @@ from app.studio import (
     edits,
     jobs,
     native,
+    overview,
     patches,
     projects,
     renders,
@@ -59,7 +72,7 @@ from app.studio import (
 from app.studio.access import BrandContext, CanEdit, CanView
 from app.studio.documents import hash_obj, lengths_of, validate_timeline
 from app.studio.errors import StudioError
-from app.studio.files import StudioFiles
+from app.studio.files import StudioFiles, require_available
 from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
@@ -383,12 +396,14 @@ async def start_render(
 async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
+    priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
     `repeat`: the result may have been removed since, so a finished job may run again; it
     returns at once when the result is still there. `key`: names work that must happen once,
-    whatever the request says."""
+    whatever the request says. `rest`: how long failed work is left alone; until then its failed
+    job is the answer."""
     job, created = await jobs.submit(
         db,
         brand=ctx.brand,
@@ -398,9 +413,19 @@ async def queue_work(
         idempotency_key=key or hash_obj([project_id, payload]),
         created_by=ctx.user_id,
         max_open=MAX_OPEN_FILES,
+        priority=priority,
+        max_attempts=max_attempts,
     )
-    if not created and (
-        job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded")
+    resting = (
+        rest is not None
+        and job.status == "failed"
+        and job.finished_at is not None
+        and datetime.now(UTC) - job.finished_at < rest
+    )
+    if (
+        not created
+        and not resting
+        and (job.status in ("failed", "cancelled") or (repeat and job.status == "succeeded"))
     ):
         # These keys describe the work itself: asking again means trying again.
         job = await jobs.again(db, job)
@@ -462,6 +487,108 @@ async def make_proxy(
         "proxy",
         body.model_dump(),
         repeat=True,
+    )
+
+
+@router.post(
+    PROJECT + "/overviews",
+    response_model=StudioJobOut,
+    status_code=202,
+    openapi_extra=HIDDEN,
+    dependencies=[Heavy],
+)
+async def make_overview(
+    project_id: ProjectId, body: StudioProxyIn, ctx: CanEdit, db: DbSession
+) -> Any:
+    """Make the small pictures and the loudness of a video or sound for the timeline. New files get
+    theirs without being asked."""
+    await projects.get_project(db, ctx.brand, project_id, active=True)
+    source = (await projects.get_assets(db, ctx.brand, project_id, [body.asset_id]))[body.asset_id]
+    if overview.strip_of(source) is None and overview.wave_of(source) is None:
+        raise StudioError(422, "no_overview", "Only videos and sounds have an overview.")
+    require_available(source)
+    return await queue_work(
+        db, ctx, project_id, "overview", body.model_dump(), repeat=True,
+        priority=overview.PRIORITY, max_attempts=overview.ATTEMPTS, rest=overview.REST,
+    )  # fmt: skip
+
+
+@router.get(
+    PROJECT + "/assets/{asset_id}/overview",
+    response_model=StudioOverviewOut,
+    openapi_extra=HIDDEN,
+)
+async def get_overview(
+    project_id: ProjectId, asset_id: AssetIdPath, ctx: CanView, db: DbSession, files: FilesDep
+) -> Any:
+    """What the timeline can draw of this file, and whether it exists yet."""
+    asset = (await projects.get_assets(db, ctx.brand, project_id, [asset_id]))[asset_id]
+    await db.commit()
+    strip, wave = overview.strip_of(asset), overview.wave_of(asset)
+    drawn, heard = await anyio.to_thread.run_sync(overview.ready, files, asset)
+    base = f"/api/v1/studio/brands/{ctx.brand}/projects/{project_id}/assets/{asset_id}"
+    return {
+        "ready": bool(strip or wave) and drawn == bool(strip) and heard == bool(wave),
+        "strip": {**asdict(strip), "url": f"{base}/strip", "ready": drawn} if strip else None,
+        "wave": {**asdict(wave), "url": f"{base}/wave", "ready": heard} if wave else None,
+    }
+
+
+async def _made(
+    files: StudioFiles, brand: str, key: str | None, suffix: str, kind: str, have: str | None
+) -> Response:
+    if key is None or await anyio.to_thread.run_sync(files.cached, brand, key, suffix) is None:
+        raise StudioError(404, "overview_missing", "This has not been made yet.")
+    headers = {
+        "ETag": f'"{key}"',
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    }
+    if have is not None and have.strip() == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    data = await anyio.to_thread.run_sync(files.piece, brand, key, suffix)
+    return Response(data, media_type=kind, headers=headers)
+
+
+@router.get(
+    PROJECT + "/assets/{asset_id}/strip",
+    response_class=Response,
+    openapi_extra=HIDDEN,
+)
+async def get_strip(
+    project_id: ProjectId, asset_id: AssetIdPath, ctx: CanView, db: DbSession, files: FilesDep,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:  # fmt: skip
+    """The small pictures of a video, as one JPEG."""
+    asset = (await projects.get_assets(db, ctx.brand, project_id, [asset_id]))[asset_id]
+    await db.commit()
+    part = overview.strip_of(asset)
+    return await _made(
+        files, ctx.brand, part.key if part else None, ".jpg", "image/jpeg", if_none_match
+    )  # fmt: skip
+
+
+@router.get(
+    PROJECT + "/assets/{asset_id}/wave",
+    response_class=Response,
+    openapi_extra=HIDDEN,
+)
+async def get_wave(
+    project_id: ProjectId, asset_id: AssetIdPath, ctx: CanView, db: DbSession, files: FilesDep,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:  # fmt: skip
+    """The loudness of a video or sound, one byte for each step."""
+    asset = (await projects.get_assets(db, ctx.brand, project_id, [asset_id]))[asset_id]
+    await db.commit()
+    part = overview.wave_of(asset)
+    return await _made(
+        files,
+        ctx.brand,
+        part.key if part else None,
+        ".wave",
+        "application/octet-stream",
+        if_none_match,
     )
 
 

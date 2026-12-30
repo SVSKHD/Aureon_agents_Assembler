@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from app.core.config import Settings
-from app.studio import media, renders
+from app.studio import media, overview, renders
 from app.studio.errors import StudioError
 from app.studio.run import Cancelled
 
@@ -253,3 +253,58 @@ async def test_a_stop_ends_ffmpeg_and_a_failure_names_itself(
             settings, ["-v", "error", "-i", "file:/nothing.mp4", "-f", "null", "-"], tmp_path
         )
     assert exc.value.code == "render_failed"
+
+
+def test_the_small_pictures_show_the_whole_video(
+    settings: Settings, source: Path, tmp_path: Path
+) -> None:
+    """Every half second one picture, in order, and none is missing at the end."""
+    out = tmp_path / "strip.jpg"
+    argv = media.strip_args(
+        source, out, every=0.5, tiles=8, columns=5, rows=2, width=56, height=96, threads=1
+    )
+    ffmpeg(*argv[argv.index("-y") + 1 :])
+    raw = ffmpeg("-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1")
+    assert len(raw) == 280 * 192
+    seen = [raw[(n // 5 * 96 + 48) * 280 + n % 5 * 56 + 28] for n in range(8)]
+    # The source gets brighter with every frame.
+    assert seen == sorted(seen) and len(set(seen)) == 8
+
+
+def test_each_small_picture_shows_its_own_time(tmp_path: Path) -> None:
+    """Not the middle of its step; and a video of one frame has a picture too."""
+    src, out = tmp_path / "steps.mp4", tmp_path / "s.jpg"
+    # Brighter with every second: 0, 20, 40 ...
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=64x64:r=10:d=10,format=gray,geq=lum='20*floor(T)'",
+           "-c:v", "libx264", "-qp", "0", str(src))  # fmt: skip
+
+    def tiles(video: Path, every: float, n: int) -> list[int]:
+        argv = media.strip_args(
+            video, out, every=every, tiles=n, columns=n, rows=1, width=64, height=64, threads=1
+        )
+        ffmpeg(*argv[argv.index("-y") + 1 :])
+        raw = ffmpeg("-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1")
+        return [round(raw[32 * 64 * n + 64 * i + 32] / 20) for i in range(n)]
+
+    assert tiles(src, 2, 5) == [0, 2, 4, 6, 8]
+    one = tmp_path / "one.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=white:s=64x64:r=30", "-frames:v", "1", str(one))
+    out.unlink()
+    assert tiles(one, 0.5, 1)[0] > 10
+
+
+def test_a_late_sound_is_silent_until_it_starts(tmp_path: Path) -> None:
+    src, out = tmp_path / "late.mkv", tmp_path / "sound.pcm"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=64x64:r=10:d=4", "-itsoffset", "2", "-f", "lavfi",
+           "-i", "sine=1000:d=1", "-c:a", "pcm_s16le", str(src))  # fmt: skip
+    argv = media.pcm_args(src, out, rate=8000, seconds=4.0, threads=1)
+    ffmpeg(*argv[argv.index("-y") + 1 :])
+    loud = [i / 100 for i, v in enumerate(overview.peaks(out, 400)) if v > 5]
+    assert 1.95 < loud[0] < 2.05 and 2.9 < loud[-1] < 3.1
+
+
+def test_the_sound_becomes_plain_samples(settings: Settings, source: Path, tmp_path: Path) -> None:
+    out = tmp_path / "sound.pcm"
+    argv = media.pcm_args(source, out, rate=8000, seconds=3.0, threads=1)
+    ffmpeg(*argv[argv.index("-y") + 1 :])
+    assert out.stat().st_size == 2 * 8000 * 3

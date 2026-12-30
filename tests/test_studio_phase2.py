@@ -299,3 +299,20 @@ def test_a_locked_scene_is_not_sent_to_a_model() -> None:
     unlock = SetScene(op="scene.set", id=sid, changes={"meta": {"locked": None}})
     with pytest.raises(StudioError, match="something else"):
         proposals.check(p, [unlock], {}, p["brandId"], p["id"], sid, set())
+
+
+def test_the_last_frame_of_a_file_may_be_used() -> None:
+    """301 frames are 10.03333 s, kept as 10.033: the rounding must not cost a frame."""
+    for fps in (24, 25, 30, 50, 60):
+        for frames in range(1, 2000, 7):
+            clip = {"id": "c", "assetId": "a", "extend": "none", "sourceIn": 0, "sourceFps": fps,
+                    "speed": 1, "duration": frames}  # fmt: skip
+            length = {"a": round(frames / fps, 3)}
+            documents._check_sources({"fps": fps, "clips": [clip]}, length)
+            assert (
+                patches._source_max({"fps": fps}, clip, lambda _: {"seconds": length["a"]})
+                == frames
+            )
+            with pytest.raises(StudioError):
+                longer = {**clip, "duration": frames + 1}
+                documents._check_sources({"fps": fps, "clips": [longer]}, length)

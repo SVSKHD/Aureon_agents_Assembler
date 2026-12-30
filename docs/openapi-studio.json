@@ -4073,6 +4073,39 @@
     ],
     "type": "object"
    },
+   "StudioOverviewOut": {
+    "properties": {
+     "ready": {
+      "type": "boolean"
+     },
+     "strip": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioStripOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "wave": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioWaveOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "ready",
+     "strip",
+     "wave"
+    ],
+    "type": "object"
+   },
    "StudioPartIn": {
     "additionalProperties": false,
     "properties": {
@@ -7133,6 +7166,46 @@
     ],
     "type": "object"
    },
+   "StudioStripOut": {
+    "description": "Small pictures in one JPEG, row by row: picture n shows the second n * every.",
+    "properties": {
+     "columns": {
+      "type": "integer"
+     },
+     "every": {
+      "type": "number"
+     },
+     "ready": {
+      "type": "boolean"
+     },
+     "rows": {
+      "type": "integer"
+     },
+     "tile_height": {
+      "type": "integer"
+     },
+     "tile_width": {
+      "type": "integer"
+     },
+     "tiles": {
+      "type": "integer"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "ready",
+     "every",
+     "tiles",
+     "columns",
+     "rows",
+     "tile_width",
+     "tile_height"
+    ],
+    "type": "object"
+   },
    "StudioTemplateEditsOut": {
     "properties": {
      "base_revision": {
@@ -7566,6 +7639,30 @@
     },
     "required": [
      "voice"
+    ],
+    "type": "object"
+   },
+   "StudioWaveOut": {
+    "description": "One byte for each step of time: its loudest sample, 0..255.",
+    "properties": {
+     "points": {
+      "type": "integer"
+     },
+     "points_per_second": {
+      "type": "integer"
+     },
+     "ready": {
+      "type": "boolean"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "ready",
+     "points",
+     "points_per_second"
     ],
     "type": "object"
    },
@@ -8890,6 +8987,62 @@
      }
     },
     "summary": "List Creative Runs",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/events": {
+   "get": {
+    "description": "Server-Sent Events: `job` with the state of every open or changed job, live progress\nincluded, and `project` when a project got a new revision. Polling keeps working without it.",
+    "operationId": "brand_events_api_v1_studio_brands__brand__events_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "last-event-id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "text/event-stream": {}
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Brand Events",
     "tags": [
      "studio"
     ],
@@ -10522,6 +10675,208 @@
     "x-permission": "view"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/overview": {
+   "get": {
+    "description": "What the timeline can draw of this file, and whether it exists yet.",
+    "operationId": "get_overview_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__overview_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioOverviewOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Overview",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/strip": {
+   "get": {
+    "description": "The small pictures of a video, as one JPEG.",
+    "operationId": "get_strip_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__strip_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "if-none-match",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Strip",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/wave": {
+   "get": {
+    "description": "The loudness of a video or sound, one byte for each step.",
+    "operationId": "get_wave_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__wave_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "if-none-match",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Wave",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/cuts": {
    "post": {
     "description": "Keep only these frames of a flattened video. The imported file never changes.",
@@ -11357,6 +11712,78 @@
      }
     },
     "summary": "Set Narration",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/overviews": {
+   "post": {
+    "description": "Make the small pictures and the loudness of a video or sound for the timeline. New files get\ntheirs without being asked.",
+    "operationId": "make_overview_api_v1_studio_brands__brand__projects__project_id__overviews_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioProxyIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Make Overview",
     "tags": [
      "studio"
     ],
