@@ -4,7 +4,12 @@ export type TrackType = (typeof TRACKS)[number]
 export const AUDIO_TRACKS: TrackType[] = ['voiceover', 'music', 'sfx']
 export type Aspect = '9:16' | '1:1' | '4:5' | '16:9'
 export interface Transform { x: number; y: number; scale: number; rotation: number; opacity: number; scaleX?: number; scaleY?: number; anchorX?: number; anchorY?: number }
-export interface TextStyle { font: 'Geist' | 'Geist Mono' | 'Georgia'; size: number; color: string; weight: number; align: 'left' | 'center' | 'right' }
+/** Fonts of text layers. Georgia belongs to the computer, so the server cannot draw it. */
+export const FONTS = ['Geist', 'Geist Mono', 'Montserrat', 'Anton', 'Baloo Tammudu 2', 'Ramabhadra', 'Georgia'] as const
+export type Font = (typeof FONTS)[number]
+/** Made in one weight only: a browser would smear a bolder one out of it. */
+export const ONE_WEIGHT: readonly Font[] = ['Anton', 'Ramabhadra']
+export interface TextStyle { font: Font; size: number; color: string; weight: number; align: 'left' | 'center' | 'right' }
 export const EASINGS = ['linear', 'in', 'out', 'inout', 'hold', 'bezier', 'spring', 'bounce', 'elastic', 'back'] as const
 export type Easing = (typeof EASINGS)[number]
 /**
@@ -39,6 +44,10 @@ export interface Clip {
   volume: number; speed: number; fadeIn: number; fadeOut: number
   /** the footage or sound runs backwards; sourceIn is then the end it starts from, exclusive */
   reverse?: boolean
+  /** faster or slower without sounding higher or lower */
+  keepPitch?: boolean
+  /** the file this sound is a treated copy of */
+  soundFrom?: string
   keyframes: Keyframe[]; effect?: 'none' | 'mono' | 'warm' | 'cool'; locked: boolean; hidden: boolean
   fit?: 'contain' | 'cover'; crop?: Crop; mask?: 'none' | 'circle' | 'rounded'; adjust?: Adjust; groupId?: string
   effects?: Fx[]; shape?: Shape; blend?: BlendMode; audioFx?: AudioFx; words?: Word[]

@@ -77,7 +77,8 @@ export function pathAt(path: MotionPath, t: number) {
 }
 export function transformAt(c: Clip, local: number): Transform & Record<TransformProp, number> {
   const t = { ...PROP_DEFAULT } as Record<TransformProp, number>
-  const at = playbackFrame(c, local + (c.lead ?? 0)) - (c.lead ?? 0)
+  // the keys of a part count from its own start, so a part repeats what the whole did
+  const at = playbackFrame(c, local)
   for (const prop of PROPS) t[prop] = valueAt(keysOf(c, prop), at, c.transform[prop] ?? PROP_DEFAULT[prop])
   const path = c.motionPath
   if (path && path.points.length > 1) {

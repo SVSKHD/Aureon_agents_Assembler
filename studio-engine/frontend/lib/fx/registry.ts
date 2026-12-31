@@ -144,6 +144,17 @@ export const EFFECTS: EffectDef[] = [
     o.text = src.includes('{n}') ? src.replaceAll('{n}', v) : v
   }),
   text('highlight', 'Text highlight', [col('color', 'Colour', '#ff7a1a'), dur(0.6)], (p, c, o) => { o.highlight = { progress: outC(prog(p, c)), color: S(p, 'color') } }),
+  text('keywords', 'Highlight chosen words', [{ key: 'words', label: 'Words, with commas between', type: 'text', def: '' }, col('color', 'Colour', '#ffd23f'), num('scale', 'Size', 1.08, 1, 1.6, 0.01, false)], (p, c, o) => {
+    // 10,000 and 1,00,000 are one number each, 1,2,3 are three, and 2.5 is not 25
+    const plain = (s: string) => s.normalize('NFC').toLowerCase().replace(/(?<!\p{N})\.|\.(?!\p{N})|[^\p{L}\p{M}\p{N}.]+/gu, ''), want = S(p, 'words').replace(/(?<!\p{N}|\p{N},)\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d|,\d)/gu, (n) => n.replaceAll(',', '')).split(',').map((x) => x.trim().split(/\s+/).map(plain).filter(Boolean)).filter((x) => x.length)
+    if (!want.length) return
+    const said = (o.text ?? c.text ?? '').split(/\s+/).filter(Boolean).map((w, at) => ({ w: plain(w), at })).filter((x) => x.w), hot = new Set<number>()
+    for (const w of want) for (let i = 0; i + w.length <= said.length; i++) if (w.every((x, k) => said[i + k]!.w === x)) w.forEach((_, k) => hot.add(said[i + k]!.at))
+    // an entrance or karaoke before it keeps its part; one that works letter by letter does not know words
+    const before = o.unit === 'word' ? o.units : undefined
+    if (o.units && !before) return
+    o.unit = 'word'; o.units = (i, n) => { const u = before?.(i, n) ?? {}; return hot.has(i) ? { ...u, color: S(p, 'color'), scale: (u.scale ?? 1) * N(p, 'scale') } : u }
+  }, { animated: false, still: true, note: 'Put it after an entrance or karaoke in the list.' }),
   text('karaoke', 'Karaoke captions', [col('color', 'Spoken word', '#ffd23f'), num('dim', 'Unspoken opacity', 0.55, 0, 1, 0.05, false)], (p, c, o) => {
     o.unit = 'word'
     // real word timing when the clip has it, otherwise words are spread evenly

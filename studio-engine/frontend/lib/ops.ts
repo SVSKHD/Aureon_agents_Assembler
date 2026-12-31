@@ -8,7 +8,7 @@
  */
 import type { Project, Clip, Scene, TrackType, Transform, TextStyle, Asset, Transition, Marker } from './types'
 import { AUDIO_TRACKS } from './types'
-import { uid } from './ids'
+import { partId, uid } from './ids'
 import { sceneStarts, sceneAt, projectFrames, sourceSpan, sourceTime, clipStart, framesWithin, hasRamp, played, speedAt, MIN_SPEED, MAX_SPEED } from './frames'
 import { sliceKeyframes, joinKeyframes, transformAt, keyValue, PROP_DEFAULT, type TransformProp } from './keyframes'
 import { makeTrack, trackLabel } from './tracks'
@@ -155,11 +155,12 @@ function piece(p: Project, c: Clip, from: number, to: number, info?: SourceInfo,
   const out: Clip = { ...c, id, start: c.start + from, duration: to - from,
     // fractional source positions are kept, so repeated cuts never drift
     sourceIn: isTimed(c) && c.extend !== 'freeze' ? settled(c, c.sourceIn + sourceSpan(p, c, from), info) : c.sourceIn,
-    keyframes: sliceKeyframes(c, from, to) }
+    // repeated movement goes by the whole span of its keys
+    keyframes: (c.playback?.mode ?? 'once') === 'once' ? sliceKeyframes(c, from, to) : c.keyframes.map((k) => ({ ...k, frame: k.frame - from })) }
   const lead = (c.lead ?? 0) + from, trail = (c.trail ?? 0) + (c.duration - to)
   if (lead) out.lead = lead; else delete out.lead
   if (trail) out.trail = trail; else delete out.trail
-  if (c.words) out.words = c.words.map((w) => ({ ...w, from: w.from - from, to: w.to - from })).filter((w) => w.to > 0 && w.from < to - from)
+  if (c.words) out.words = c.words.map((w) => ({ ...w, from: w.from - from, to: w.to - from })) // all of them: an effect finds its word by counting, and the text stays whole
   return out
 }
 /** Split at an absolute timeline frame. */
@@ -167,7 +168,7 @@ export function splitClip(p: Project, id: string, frame: number, info?: SourceIn
   const c = need(p, id); guard(p, c, 'Split')
   const local = int(frame, 'Frame') - clipStart(p, c)
   if (local <= 0 || local >= c.duration) fail('Move the playhead inside the clip to split it.')
-  return replace(p, id, piece(p, c, 0, local, info), piece(p, c, local, c.duration, info, uid('clip')))
+  return replace(p, id, piece(p, c, 0, local, info), piece(p, c, local, c.duration, info, partId(c.id)))
 }
 export function trimClip(p: Project, id: string, edge: 'start' | 'end', delta: number, info?: SourceInfo): Project {
   const c = need(p, id); guard(p, c, 'Trim')
@@ -230,7 +231,7 @@ export function mergeBlocker(p: Project, a: Clip, b: Clip, info?: SourceInfo): s
   if (a.trackId !== b.trackId || a.sceneId !== b.sceneId || a.start + a.duration !== b.start) return 'Only adjacent clips on one track in one scene can be merged.'
   if (a.assetId !== b.assetId || a.text !== b.text) return 'The clips come from different sources.'
   const json = (v: unknown) => JSON.stringify(v ?? null)
-  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['direction', a.reverse ?? false, b.reverse ?? false], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
+  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['direction', a.reverse ?? false, b.reverse ?? false], ['pitch', a.keepPitch ?? false, b.keepPitch ?? false], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
     ['audio processing', a.audioFx, b.audioFx], ['position or size', a.transform, b.transform], ['text style', a.style, b.style], ['effects', a.effects?.map((e) => [e.id, e.on, e.params]), b.effects?.map((e) => [e.id, e.on, e.params])],
     ['colour preset', a.effect, b.effect], ['crop, mask or fit', [a.crop, a.mask, a.fit], [b.crop, b.mask, b.fit]], ['adjustments', a.adjust, b.adjust], ['blend mode', a.blend, b.blend], ['shape', a.shape, b.shape], ['visibility', a.hidden, b.hidden]]
   const differ = settings.filter(([, x, y]) => json(x) !== json(y)).map(([n]) => n)
@@ -243,6 +244,18 @@ export function mergeBlocker(p: Project, a: Clip, b: Clip, info?: SourceInfo): s
   return null
 }
 export const canMerge = (p: Project, a: Clip, b: Clip, info?: SourceInfo) => !mergeBlocker(p, a, b, info)
+/** The words of two parts of one caption, each with the time at which it is seen. One that was cut out between them has no time left. */
+function joinWords(a: Clip, b: Clip): Clip['words'] {
+  const count = (a.text ?? '').split(/\s+/).filter(Boolean).length
+  if (!a.words || !b.words || a.words.length !== count || b.words.length !== count || a.words.some((w, i) => w.t !== b.words![i]!.t)) return undefined
+  const seen = (c: Clip, w: { from: number; to: number }) => w.to > 0 && w.from < c.duration, d = a.duration
+  return a.words.map((w, i) => {
+    const v = b.words![i]!, x = seen(a, w), y = seen(b, v)
+    if (x || y) return { t: w.t, from: x ? w.from : d + Math.max(0, v.from), to: y ? d + v.to : Math.min(d, w.to) }
+    // in neither part: cut off before the first, still to come after the second, or cut out between them
+    return w.to <= 0 ? w : v.from >= b.duration ? { t: w.t, from: d + v.from, to: d + v.to } : { t: w.t, from: d, to: d }
+  })
+}
 export function mergeClips(p: Project, ids: string[], info?: SourceInfo): Project {
   const list = ids.map((i) => need(p, i)).sort((a, b) => a.start - b.start)
   if (list.length < 2) fail('Select two or more adjacent clips to merge.')
@@ -254,8 +267,8 @@ export function mergeClips(p: Project, ids: string[], info?: SourceInfo): Projec
     const side = (x: Clip) => ({ keyframes: x.keyframes, duration: x.duration, base: (prop: string) => x.transform[prop as TransformProp] ?? (prop === 'volume' ? x.volume : prop === 'speed' ? x.speed : PROP_DEFAULT[prop as TransformProp]) })
     const keys = joinKeyframes(side(acc), side(c)) ?? fail('The two animations cannot be joined into one without changing them.')
     const continues = (c.lead ?? 0) === (acc.lead ?? 0) + acc.duration && acc.fadeIn === c.fadeIn && acc.fadeOut === c.fadeOut
-    const words = acc.words || c.words ? [...(acc.words ?? []), ...(c.words ?? []).map((w) => ({ ...w, from: w.from + acc.duration, to: w.to + acc.duration }))] : undefined
-    const merged: Clip = { ...acc, duration: acc.duration + c.duration, keyframes: keys!, ...(words ? { words: words.filter((w, i) => words.findIndex((v) => v.t === w.t && v.from === w.from) === i) } : {}) }
+    const all = joinWords(acc, c), words = all ?? (acc.words || c.words ? [...(acc.words ?? []), ...(c.words ?? []).map((w) => ({ ...w, from: w.from + acc.duration, to: w.to + acc.duration }))] : undefined)
+    const merged: Clip = { ...acc, duration: acc.duration + c.duration, keyframes: keys!, ...(words ? { words: all ?? words.filter((w, i) => words.findIndex((v) => v.t === w.t && v.from === w.from) === i) } : {}) }
     if (hasRamp(merged) && Math.abs(sourceSpan(p, merged, merged.duration) - sourceSpan(p, acc, acc.duration) - sourceSpan(p, c, c.duration)) > 0.5) fail('The two speed ramps cannot be joined without moving the footage.')
     if (!continues) merged.fadeOut = c.fadeOut
     if (c.trail) merged.trail = c.trail; else delete merged.trail
@@ -292,7 +305,7 @@ export function duplicateClip(p: Project, id: string): Project {
 export function replaceSource(p: Project, id: string, assetId: string, info?: SourceInfo, sourceFps = p.fps): Project {
   const c = need(p, id); guard(p, c, 'Replace')
   guardAsset(p, assetId, info)
-  const next: Clip = { ...c, assetId, sourceIn: 0, sourceFps }
+  const next: Clip = { ...c, assetId, sourceIn: 0, sourceFps, soundFrom: undefined }
   if (c.reverse && c.extend !== 'freeze') {
     // backwards, it begins where the footage it plays ends, or at the end of a shorter file
     const sec = info?.(assetId)?.durationSec, span = -sourceSpan(p, next, c.duration)
@@ -377,7 +390,7 @@ export function removeFrameRange(p: Project, from: number, to: number, info?: So
     if ((!isTimed(c) || c.extend === 'freeze') && !isAnimated(c)) return [{ ...c, start: rel(Math.min(s, a)), duration: head + tail }]
     const out: Clip[] = []
     if (head) out.push({ ...piece(p, c, 0, head, info), start: rel(s) })
-    if (tail) out.push({ ...piece(p, c, c.duration - tail, c.duration, info, head ? uid('clip') : c.id), start: rel(a) })
+    if (tail) out.push({ ...piece(p, c, c.duration - tail, c.duration, info, head ? partId(c.id) : c.id), start: rel(a) })
     return out
   }).map((c) => (c.sceneId ? c : { ...c, duration: Math.min(c.duration, newTotal - c.start) })).filter((c) => c.duration > 0)
   return { ...next, clips }
@@ -394,11 +407,11 @@ function rippleGap(p: Project, at: number, n: number, hostGrows: boolean, grow: 
     const base = inScene ? starts[c.sceneId!]! : 0
     if (s >= at) return [{ ...c, start: s + n - base }]
     const cut = at - s
-    const after = { ...piece(p, c, cut, c.duration, info, uid('clip')), start: at + n - base }
+    const after = { ...piece(p, c, cut, c.duration, info, partId(c.id)), start: at + n - base }
     if (isTimed(c) && c.extend !== 'freeze') return [piece(p, c, 0, cut, info), after]
     if (!isAnimated(c)) return [{ ...c, duration: c.duration + n }]
     // the layer holds its pose through the inserted frames, then carries on where it was
-    const held: Clip = { ...c, id: uid('clip'), name: `${c.name} (held)`, start: s + cut - base, duration: n, transform: transformAt(c, cut), keyframes: [], fadeIn: 0, fadeOut: 0, words: undefined, lead: undefined, trail: undefined }
+    const held: Clip = { ...c, id: partId(c.id), name: `${c.name} (held)`, start: s + cut - base, duration: n, transform: transformAt(c, cut), keyframes: [], fadeIn: 0, fadeOut: 0, words: undefined, lead: undefined, trail: undefined }
     return [piece(p, c, 0, cut, info), held, after]
   })
   return grow({ ...p, clips })
@@ -531,7 +544,7 @@ export function pasteAttributes(p: Project, from: Clip, ids: string[], what: Att
     if (what.includes('style') && from.style && c.text !== undefined) v.style = { ...from.style }
     if (what.includes('volume')) v.volume = from.volume
     if (what.includes('speed')) {
-      v.speed = from.speed
+      v.speed = from.speed; v.keepPitch = from.keepPitch
       const own = v.keyframes ?? c.keyframes, ramp = from.keyframes.filter((k) => k.prop === 'speed')
       if (ramp.length || own.some((k) => k.prop === 'speed')) v.keyframes = [...own.filter((k) => k.prop !== 'speed'), ...ramp.map((k) => ({ ...k }))]
     }

@@ -4,8 +4,10 @@
  */
 import type { Clip, Composition, Project } from './types'
 import { EditError, makeClip, addTrack, isLocked } from './ops'
-import { uid } from './ids'
+import { partId, uid } from './ids'
 
+const TRANSFORM = new Set<string>(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'anchorX', 'anchorY'])
+const EMPTY = { kind: 'rect', fill: 'transparent', stroke: 'transparent', strokeWidth: 0, w: 1, h: 1 } as const
 const cache = new WeakMap<Project, Project>()
 /** Composition layers live on a shape track; older projects may not have one. */
 const withShapeTrack = (p: Project) => (p.tracks.some((t) => t.type === 'shape') ? p : addTrack(p, 'shape'))
@@ -40,30 +42,38 @@ export function precompose(p: Project, ids: string[], name: string, existingId?:
   const start = Math.min(...chosen.map((c) => c.start)), end = Math.max(...chosen.map((c) => c.start + c.duration))
   const comp: Composition = { id: existingId ?? uid('comp'), name, duration: end - start, clips: chosen.map((c) => ({ ...c, sceneId: null, start: c.start - start })) }
   const base = withShapeTrack(p), track = base.tracks.find((t) => t.type === 'shape')!
-  const instance = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name, start, duration: end - start, shape: { kind: 'rect', fill: 'transparent', stroke: 'transparent', strokeWidth: 0, w: 1, h: 1 } }), comp: comp.id }
+  const instance = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name, start, duration: end - start, shape: { ...EMPTY } }), comp: comp.id }
   return { ...base, compositions: [...(p.compositions ?? []).filter((x) => x.id !== comp.id), comp], clips: [...p.clips.filter((c) => !ids.includes(c.id)), instance] }
 }
 export function insertComposition(p: Project, compId: string, sceneId: string): Project {
   const comp = p.compositions?.find((x) => x.id === compId), scene = p.scenes.find((s) => s.id === sceneId)
   if (!comp || !scene) throw new EditError('That composition or scene no longer exists.')
   const base = withShapeTrack(p), track = base.tracks.find((t) => t.type === 'shape')!
-  const c = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name: comp.name, start: 0, duration: Math.min(comp.duration, scene.duration), shape: { kind: 'rect', fill: 'transparent', stroke: 'transparent', strokeWidth: 0, w: 1, h: 1 } }), comp: comp.id }
+  const c = { ...makeClip({ sceneId, track: 'shape', trackId: track.id, name: comp.name, start: 0, duration: Math.min(comp.duration, scene.duration), shape: { ...EMPTY } }), comp: comp.id }
   return { ...base, clips: [...p.clips, c] }
 }
 /** Put an instance's layers back on the timeline, keeping the definition for other instances. */
 export function unpack(p: Project, clipId: string): Project {
   const c = p.clips.find((x) => x.id === clipId), comp = p.compositions?.find((x) => x.id === c?.comp)
   if (!c || !comp) throw new EditError('Select a composition layer.')
-  const map = new Map(comp.clips.map((k) => [k.id, uid('clip')]))
-  const t = c.transform
+  const map = new Map(comp.clips.map((k) => [k.id, partId(`${c.id}:${k.id}`)]))
+  const t = c.transform, moves = (k: Clip) => !!k.motionPath || k.keyframes.some((x) => TRANSFORM.has(x.prop))
+  // a placement that moves, turns, stretches or mirrors cannot be written into still values: the layers then follow an empty one that keeps it
+  const holds = moves(c) || !!t.rotation || (t.scaleX ?? 1) !== 1 || (t.scaleY ?? 1) !== 1 || comp.clips.some((k) => !k.parentId && moves(k))
+    // the same when it follows another layer, or another layer follows it
+    || !!c.parentId || p.clips.some((x) => x.parentId === c.id)
   const own = comp.clips.flatMap((k) => {
     const duration = Math.min(k.duration, c.duration - k.start)
     if (duration < 1) return []
     // top-level children take on the instance's placement
-    const transform = k.parentId ? k.transform : { ...k.transform, x: t.x + (k.transform.x - 50) * t.scale, y: t.y + (k.transform.y - 50) * t.scale, scale: k.transform.scale * t.scale, opacity: k.transform.opacity * t.opacity, rotation: k.transform.rotation + t.rotation }
-    return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, transform, parentId: k.parentId ? map.get(k.parentId) : undefined }]
+    const transform = holds || k.parentId ? k.transform : { ...k.transform, x: t.x + (k.transform.x - 50) * t.scale, y: t.y + (k.transform.y - 50) * t.scale, scale: k.transform.scale * t.scale, opacity: k.transform.opacity * t.opacity, rotation: k.transform.rotation + t.rotation }
+    return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, hidden: k.hidden || c.hidden, volume: Math.min(2, k.volume * c.volume), transform, parentId: k.parentId ? map.get(k.parentId) : holds ? c.id : undefined }]
   })
-  return { ...p, clips: [...p.clips.filter((x) => x.id !== clipId), ...own] }
+  if (!holds) return { ...p, clips: p.clips.flatMap((x) => (x.id === clipId ? own : [x])) }
+  // a composition shows nothing of itself; what stays in its place must not either, whatever track it came on
+  const base = withShapeTrack(p), holder: Clip = { ...c, name: `${c.name} (place)`.slice(0, 80), track: 'shape', trackId: base.tracks.find((t) => t.type === 'shape')!.id, shape: { ...EMPTY } }
+  delete holder.comp; delete holder.text; delete holder.style; delete holder.assetId; delete holder.words
+  return { ...base, clips: p.clips.flatMap((x) => (x.id === clipId ? [holder, ...own] : [x])) }
 }
 /** Changes one layer inside a composition, and with it every place the composition is used. */
 export function updateInside(p: Project, compId: string, clipId: string, patch: Pick<Partial<Clip>, 'text' | 'style'>): Project {

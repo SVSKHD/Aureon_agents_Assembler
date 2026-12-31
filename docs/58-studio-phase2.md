@@ -30,6 +30,9 @@ its page too, so a new version of it draws them once more at the next export; fi
   place in the file. `app/studio/footage.py` does what the editor's `frames.ts` does; the test compares
   them on clips the editor worked out (`footage.json`). A project may change speed over at most
   200,000 frames (almost two hours at 30 fps), because each of them has to be worked out.
+- clip `keepPitch`: sound at another speed that does not sound higher or lower. Only the engine can do it.
+- text fonts Montserrat, Anton, Baloo Tammudu 2 and Ramabhadra, all part of the engine's page.
+- effect `keywords`.
 - clip `reverse`: `sourceIn` is the later end, up to 2 ms past the end of the file.
 - track `pan`, -1 to 1.
 - effects `colorWheels`, `curves`, `keyer` and `shapeMask`.

@@ -127,33 +127,79 @@ export function warp(data: Float32Array, rate: number, fps: number, from: number
   }
   return out
 }
+/** Sound read at another speed with its own pitch: short pieces of the file, each laid over the last where the two fit best (WSOLA).
+ *  Gives the samples in order, a block at a time. `first`: the sample of the clip it begins with, `to` samples a second. All channels are cut at the same places. */
+export function stretcher(channels: Float32Array[], rate: number, fps: number, first: number, place: (frame: number) => number, back: boolean, loop: boolean, to = rate): (count: number) => Float32Array<ArrayBuffer>[] {
+  const H = Math.round(to * 0.02), reach = Math.round(to * 0.012), step = (back ? -1 : 1) * (rate / to), size = channels[0]!.length, K = channels.length, COARSE = 6
+  const read = (d: Float32Array, at: number) => { if (loop) at = ((at % size) + size) % size; const j = Math.floor(at), k = at - j; if (j < 0 || j >= size) return 0; const a = d[j]!, b = j + 1 < size ? d[j + 1]! : loop ? d[0]! : 0; return a + (b - a) * k }
+  const mono = (at: number) => { let s = 0; for (const d of channels) s += read(d, at); return s / K }
+  const rise = Float32Array.from({ length: H }, (_, i) => 0.5 - 0.5 * Math.cos((Math.PI * i) / H)), want = new Float32Array(H)
+  let pos = first, piece = Math.floor(first / H), middle = place((piece * H * fps) / to) * rate, next = 0
+  /** Where the piece after this one is taken from: near its due place, where it goes on from this one. */
+  const follow = () => {
+    const due = place(((piece + 1) * H * fps) / to) * rate
+    let loud = 0
+    for (let i = 0; i < H; i++) { want[i] = mono(middle + step * i); loud += want[i]! * want[i]! }
+    if (loud < 1e-7 * H) return due
+    const fit = (o: number, by: number) => { let s = 0, e = 1e-9; for (let i = 0; i < H; i += by) { const v = mono(due + step * (o - H + i)); s += v * want[i]!; e += v * v } return s / Math.sqrt(e) }
+    let best = 0, most = fit(0, COARSE)
+    for (let o = -reach; o <= reach; o += COARSE) { const f = fit(o, COARSE); if (f > most) { most = f; best = o } }
+    const near = best; most = -Infinity
+    for (let o = near - COARSE + 1; o < near + COARSE; o++) { const f = fit(o, 2); if (f > most) { most = f; best = o } }
+    return due + step * best
+  }
+  next = follow()
+  return (count) => {
+    const out = channels.map(() => new Float32Array(count))
+    for (let i = 0; i < count; i++, pos++) {
+      if (pos >= (piece + 1) * H) { piece++; middle = next; next = follow() }
+      const x = pos - piece * H, up = rise[x]!
+      for (let c = 0; c < K; c++) out[c]![i] = read(channels[c]!, middle + step * x) * (1 - up) + read(channels[c]!, next + step * (x - H)) * up
+    }
+    return out
+  }
+}
+/** Whether a clip is heard at another speed with its own pitch. */
+export const keepsPitch = (c: Clip) => !!c.keepPitch && (c.speed !== 1 || hasRamp(c))
 /** Something that plays and can be stopped. */
 export interface Playing { stop(): void; disconnect(): void }
 /** Makes the sound that is due before a second of the context's clock. False when all of it is made. */
 export type Fill = (until: number) => boolean
 /** Seconds of bent sound made at a time: a long clip neither holds up the page nor fills the memory. */
 export const BLOCK = 2
-/** The sound of a clip that changes speed or runs backwards. `when`: the moment on the context's clock that plays `skip` seconds into the clip.
+/** The same while it plays. Short, because the page stands still meanwhile; three of them lie ready. */
+const LIVE = 0.5
+/** Seconds in which a sound that keeps its pitch rises and falls at its ends: where a layer is cut, the two parts are not made of the same pieces and would click. */
+const EDGE = 0.003
+/** The sound of a clip that changes speed, keeps its pitch or runs backwards. `when`: the moment on the context's clock that plays `skip` seconds into the clip.
  *  Every block begins on a whole sample of the context and is read from the exact place of its samples, so the joints cannot be heard. */
 function bent(ac: BaseAudioContext, into: AudioNode, p: Project, c: Clip, buf: AudioBuffer, when: number, skip: number, seconds: number, feed?: (fill: Fill) => void): Playing {
   const at = c.sourceIn / c.sourceFps, dir = c.reverse ? -1 : 1, place = (f: number) => at + (dir * played(c, f)) / p.fps
-  const rate = ac.sampleRate, end = Math.ceil((when + seconds) * rate - 1e-6), size = Math.round(BLOCK * rate), live = new Set<AudioBufferSourceNode>()
-  let next = Math.ceil(when * rate - 1e-6), stopped = false
+  const rate = ac.sampleRate, end = Math.ceil((when + seconds) * rate - 1e-6), offline = ac instanceof OfflineAudioContext, size = Math.round((offline ? BLOCK : LIVE) * rate), live = new Set<AudioBufferSourceNode>()
+  const begins = Math.ceil(when * rate - 1e-6), edge = Math.round(EDGE * rate)
+  let next = begins, stopped = false, timer: ReturnType<typeof setTimeout> | undefined
+  const stretch = keepsPitch(c) ? stretcher(Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i)), buf.sampleRate, p.fps, Math.max(0, Math.round((skip + next / rate - when) * rate)), place, dir < 0, c.extend === 'loop', rate) : null
   const make = () => {
     const from = next, n = Math.min(size, end - from), begin = from / rate; next += n
     const out = ac.createBuffer(buf.numberOfChannels, n, rate)
-    for (let i = 0; i < buf.numberOfChannels; i++) out.copyToChannel(warp(buf.getChannelData(i), buf.sampleRate, p.fps, skip + begin - when, n / rate, place, c.extend === 'loop', rate), i)
+    if (stretch) stretch(n).forEach((d, i) => { for (let k = 0; k < edge; k++) for (const at of [begins + k - from, end - 1 - k - from]) if (at >= 0 && at < n) d[at]! *= (k + 0.5) / edge; out.copyToChannel(d, i) })
+    else for (let i = 0; i < buf.numberOfChannels; i++) out.copyToChannel(warp(buf.getChannelData(i), buf.sampleRate, p.fps, skip + begin - when, n / rate, place, c.extend === 'loop', rate), i)
     const src = ac.createBufferSource(); src.buffer = out; src.connect(into); live.add(src)
     // the work took time: what should have sounded meanwhile is left out, so that the rest is in its place
-    const late = ac instanceof OfflineAudioContext || ac.currentTime <= begin ? 0 : ac.currentTime + 0.01 - begin
-    src.onended = () => { live.delete(src); src.disconnect(); if (!feed && !stopped) fill(ac.currentTime + 2 * BLOCK) }
+    const late = offline || ac.currentTime <= begin ? 0 : ac.currentTime + 0.01 - begin
+    src.onended = () => { live.delete(src); src.disconnect(); if (!feed && !stopped) fill(ac.currentTime + 3 * LIVE) }
     src.start(begin + late, Math.min(late, n / rate))
   }
   const fill: Fill = (until) => { while (!stopped && next < end && next / rate < until) make(); return next < end }
   if (feed) feed(fill)
-  // two blocks lie ready; the end of each makes the next. Without anyone to ask for more, a file gets everything at once
-  else fill(ac instanceof OfflineAudioContext ? Infinity : when + 2 * BLOCK)
-  return { stop: () => { stopped = true; for (const s of live) s.stop() }, disconnect: () => { for (const s of live) s.disconnect(); live.clear() } }
+  // without anyone to ask for more, a file gets everything at once
+  else if (offline) fill(Infinity)
+  else {
+    // a sound is begun shortly before it is due, its first block alone; from then on the end of each makes the next
+    const soon = when - ac.currentTime - 2 * LIVE, begin = () => { fill(when + LIVE); timer = setTimeout(() => fill(when + 3 * LIVE), 0) }
+    if (soon > 0) timer = setTimeout(begin, soon * 1000); else begin()
+  }
+  return { stop: () => { stopped = true; clearTimeout(timer); for (const s of live) s.stop() }, disconnect: () => { for (const s of live) s.disconnect(); live.clear() } }
 }
 /** Place one clip on a live or offline context. `from` is the timeline second that context time t0 plays. `feed` gets the way to ask for more of a bent sound. */
 export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c: Clip, buf: AudioBuffer, from: number, t0: number, feed?: (fill: Fill) => void): Playing | null {
@@ -163,7 +209,7 @@ export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c
   const skip = Math.max(0, elapsed - start), left = dur - skip
   if (left <= 0) return null
   const when = Math.max(ac.currentTime, t0 + start - from)
-  const bend = !!c.reverse || hasRamp(c)
+  const bend = !!c.reverse || hasRamp(c) || keepsPitch(c)
   let offset = bend ? 0 : c.sourceIn / c.sourceFps + skip * c.speed
   if (c.extend === 'loop') offset %= buf.duration
   if (offset >= buf.duration) return null

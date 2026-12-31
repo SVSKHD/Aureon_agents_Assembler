@@ -152,6 +152,13 @@ def new_id(kind: str) -> str:
     return f"{kind}_{uuid.uuid4().hex[:12]}"
 
 
+def part_id(of: Doc) -> str:
+    """A new id for a part of a clip. Chance in effects goes by what stands before the first "_",
+    so the part keeps it and looks the same."""
+    head = str(of["id"]).split("_", 1)[0]
+    return new_id(head if 0 < len(head) <= 80 else "clip")
+
+
 def total(p: Doc) -> int:
     return sum(s["duration"] for s in p["scenes"])
 
@@ -291,15 +298,18 @@ def _piece(p: Doc, c: Doc, a: int, b: int, info: Info, cid: str | None = None) -
     out = {
         **c, "id": cid or c["id"], "start": c["start"] + a, "duration": b - a,
         "sourceIn": _shifted(p, c, a, info),
-        "keyframes": _slice_keys(c, a, b),
+        # Repeated movement goes by the whole span of its keys.
+        "keyframes": _slice_keys(c, a, b)
+        if (c.get("playback") or {}).get("mode", "once") == "once"
+        else [{**k, "frame": k["frame"] - a} for k in c["keyframes"]],
     }  # fmt: skip
     for name, more in (("lead", a), ("trail", c["duration"] - b)):
         out.pop(name, None)
         if value := (c.get(name) or 0) + more:
             out[name] = value
     if c.get("words") is not None:
-        words = [{**w, "from": w["from"] - a, "to": w["to"] - a} for w in c["words"]]
-        out["words"] = [w for w in words if w["to"] > 0 and w["from"] < b - a]
+        # All of them: an effect finds its word by counting, and the text stays whole.
+        out["words"] = [{**w, "from": w["from"] - a, "to": w["to"] - a} for w in c["words"]]
     return out
 
 
@@ -356,7 +366,7 @@ def _split(p: Doc, cid: str, frame: int, info: Info) -> Doc:
     at = frame - begin(p, c)
     if not 0 < at < c["duration"]:
         raise fail("The frame must be inside the clip.")
-    after = _piece(p, c, at, c["duration"], info, new_id("clip"))
+    after = _piece(p, c, at, c["duration"], info, part_id(c))
     return _put(p, cid, _piece(p, c, 0, at, info), after)
 
 
@@ -444,7 +454,7 @@ def _remove(p: Doc, a: int, b: int, info: Info) -> Doc:
             clips.append({**_piece(p, c, 0, head, info), "start": first - base})
         if tail:
             n = c["duration"]
-            part = _piece(p, c, n - tail, n, info, new_id("clip") if head else c["id"])
+            part = _piece(p, c, n - tail, n, info, part_id(c) if head else c["id"])
             clips.append({**part, "start": a - base})
     rows = [
         c if c["sceneId"] else {**c, "duration": min(c["duration"], left - c["start"])}
@@ -468,7 +478,7 @@ def _gap(p: Doc, at: int, n: int, host: str | None, info: Info) -> Doc:
             continue
         cut = at - first
         before = _piece(p, c, 0, cut, info)
-        after = _piece(p, c, cut, c["duration"], info, new_id("clip"))
+        after = _piece(p, c, cut, c["duration"], info, part_id(c))
         after["start"] = at + n - base
         if _moves(c):
             clips += [before, after]
@@ -477,7 +487,7 @@ def _gap(p: Doc, at: int, n: int, host: str | None, info: Info) -> Doc:
         else:  # it holds its pose through the new frames, then goes on
             held = {k: v for k, v in c.items() if k not in ("words", "lead", "trail")}
             held |= {
-                "id": new_id("clip"), "name": f"{c['name']} (held)", "start": first + cut - base,
+                "id": part_id(c), "name": f"{c['name']} (held)", "start": first + cut - base,
                 "duration": n, "transform": _pose_at(c, cut), "keyframes": [], "fadeIn": 0,
                 "fadeOut": 0,
             }  # fmt: skip

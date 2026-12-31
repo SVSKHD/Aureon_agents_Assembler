@@ -192,6 +192,10 @@
            "enum": [
             "Geist",
             "Geist Mono",
+            "Montserrat",
+            "Anton",
+            "Baloo Tammudu 2",
+            "Ramabhadra",
             "Georgia"
            ]
           },
@@ -505,6 +509,15 @@
         },
         "reverse": {
          "type": "boolean"
+        },
+        "keepPitch": {
+         "type": "boolean"
+        },
+        "soundFrom": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 120,
+         "pattern": "^[\\w.:-]+$"
         },
         "fadeIn": {
          "type": "integer",
@@ -2011,6 +2024,10 @@
         "enum": [
          "Geist",
          "Geist Mono",
+         "Montserrat",
+         "Anton",
+         "Baloo Tammudu 2",
+         "Ramabhadra",
          "Georgia"
         ]
        },
@@ -2324,6 +2341,15 @@
      },
      "reverse": {
       "type": "boolean"
+     },
+     "keepPitch": {
+      "type": "boolean"
+     },
+     "soundFrom": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[\\w.:-]+$"
      },
      "fadeIn": {
       "type": "integer",

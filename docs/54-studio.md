@@ -169,7 +169,7 @@ everything the editor shows. How it works, what it costs and how exact it is: do
 | position, scale, rotation, opacity, fades, all eight blend modes | anchors, parents, motion paths, camera, depth, particles, 3D, effects, looks, adjustment layers |
 | keyframes: linear, hold, bezier, in, out, inout | spring, bounce, elastic, back, effect and camera keyframes |
 | cut, fade, crossfade, dissolve, slide, push, wipe | zoom, blur, flash, glitch, brand and the other transitions |
-| sound: volume of clip and track, volume keyframes, fades, mute, solo, speed, loop | equaliser, compressor, limiter |
+| sound: volume of clip and track, volume keyframes, fades, mute, solo, speed, loop | equaliser, compressor, limiter, speed with the pitch kept |
 
 Sound louder than full level is cut off, as in a browser. The export's `sound` says how often that
 happened.

@@ -38,7 +38,7 @@ log = get_logger("studio.engine")
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
 # The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
 # the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
-EDITOR = "93720a38ef2da6c2"
+EDITOR = "d63719534fbf5870"
 DECODERS = 6  # videos kept open at a time
 RESTS = 12  # finished pictures without a new one of a video, after which nothing is kept of it
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
@@ -47,6 +47,10 @@ KINDS = {"video": "video", "image": "image", "audio": "music"}
 FAMILIES = {
     "Geist": ("Geist Variable", "Noto Sans Telugu Variable"),
     "Geist Mono": ("Geist Mono Variable",),
+    "Montserrat": ("Montserrat Variable", "Noto Sans Telugu Variable"),
+    "Anton": ("Anton", "Ramabhadra", "Noto Sans Telugu Variable"),
+    "Baloo Tammudu 2": ("Baloo Tammudu 2 Variable", "Noto Sans Telugu Variable"),
+    "Ramabhadra": ("Ramabhadra", "Noto Sans Telugu Variable"),
 }
 
 
