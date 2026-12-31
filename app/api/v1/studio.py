@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -38,6 +39,7 @@ from app.schemas.studio import (
     StudioAssetOut,
     StudioBrandOut,
     StudioCampaignVersionIn,
+    StudioChangesIn,
     StudioGrantIn,
     StudioGrantOut,
     StudioHealthOut,
@@ -53,7 +55,17 @@ from app.schemas.studio import (
 )
 from app.services import audit
 from app.services.audit import ClientInfo
-from app.studio import creative_delivery, events, health, jobs, projects, protection, qa, sync
+from app.studio import (
+    creative_delivery,
+    events,
+    health,
+    jobs,
+    lifecycle,
+    projects,
+    protection,
+    qa,
+    sync,
+)
 from app.studio.access import BrandContext, BrandPath, CanApprove, CanEdit, CanView
 from app.studio.documents import IDENT
 from app.studio.errors import StudioError
@@ -630,6 +642,22 @@ async def withdraw_approval(
     ctx.record(db, "approval_withdrawn", project=project_id, approval=str(a.id))
     await db.commit()
     return a
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/changes", status_code=204, response_class=Response,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def request_changes(
+    project_id: ProjectId, body: StudioChangesIn, ctx: CanApprove, db: DbSession
+) -> Response:
+    """Send a version back with what should change. Saving another version answers it."""
+    await lifecycle.request_changes(
+        db, ctx.brand, project_id, body.revision, body.note, ctx.user_id, datetime.now(UTC)
+    )
+    ctx.record(db, "changes_requested", project=project_id, revision=body.revision)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/brands/{brand}/accounts", response_model=list[StudioAccountOut], openapi_extra=HIDDEN)

@@ -622,6 +622,71 @@
     ],
     "type": "object"
    },
+   "StudioAccountDay": {
+    "description": "An account as it was read on one day. Null: the platform did not say.",
+    "properties": {
+     "day": {
+      "format": "date",
+      "type": "string"
+     },
+     "followers": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "observed_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "of_day": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "posts": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "day",
+     "observed_at",
+     "followers",
+     "posts",
+     "views",
+     "of_day"
+    ],
+    "type": "object"
+   },
    "StudioAccountInsightsOut": {
     "properties": {
      "account_id": {
@@ -1001,6 +1066,18 @@
      "ended_by",
      "ended_at",
      "ended_reason"
+    ],
+    "type": "object"
+   },
+   "StudioAskedOut": {
+    "properties": {
+     "asked_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "asked_at"
     ],
     "type": "object"
    },
@@ -1490,6 +1567,25 @@
     ],
     "type": "object"
    },
+   "StudioChangesIn": {
+    "additionalProperties": false,
+    "properties": {
+     "note": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     },
+     "revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "revision",
+     "note"
+    ],
+    "type": "object"
+   },
    "StudioClipsOut": {
     "properties": {
      "items": {
@@ -1688,6 +1784,16 @@
        }
       ]
      },
+     "retention": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioRetention"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "series": {
       "anyOf": [
        {
@@ -1727,7 +1833,8 @@
      "picture",
      "work",
      "quality",
-     "youtube"
+     "youtube",
+     "retention"
     ],
     "type": "object"
    },
@@ -1960,6 +2067,14 @@
      "observed_at": {
       "format": "date-time",
       "type": "string"
+     },
+     "older": {
+      "additionalProperties": {
+       "format": "date-time",
+       "type": "string"
+      },
+      "default": {},
+      "type": "object"
      },
      "platform": {
       "enum": [
@@ -4350,6 +4465,340 @@
     ],
     "type": "object"
    },
+   "StudioLifecycleItem": {
+    "description": "One video of a brand and how far it is, whoever makes and posts it.",
+    "properties": {
+     "approved_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "changed": {
+      "anyOf": [
+       {
+        "enum": [
+         "edited",
+         "newer_video"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "content_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "destinations": {
+      "items": {
+       "$ref": "#/components/schemas/StudioLifecyclePlace"
+      },
+      "type": "array"
+     },
+     "managed": {
+      "enum": [
+       "studio",
+       "outside"
+      ],
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "production": {
+      "anyOf": [
+       {
+        "enum": [
+         "planned",
+         "approved",
+         "queued",
+         "rendering",
+         "retry",
+         "completed",
+         "scheduled",
+         "published",
+         "replaced"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "stage": {
+      "enum": [
+       "draft",
+       "rendering",
+       "checking",
+       "waiting",
+       "changes_requested",
+       "approved",
+       "scheduled",
+       "publishing",
+       "published",
+       "partly_published",
+       "failed",
+       "unconfirmed",
+       "archived"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "video_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "video_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "title",
+     "stage",
+     "managed",
+     "project_id",
+     "content_id",
+     "revision",
+     "approved_revision",
+     "at",
+     "updated_at",
+     "production",
+     "changed",
+     "note",
+     "destinations",
+     "video_asset_id",
+     "cover_asset_id",
+     "video_path",
+     "cover_path"
+    ],
+    "type": "object"
+   },
+   "StudioLifecycleOut": {
+    "properties": {
+     "counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "propertyNames": {
+       "enum": [
+        "draft",
+        "rendering",
+        "checking",
+        "waiting",
+        "changes_requested",
+        "approved",
+        "scheduled",
+        "publishing",
+        "published",
+        "partly_published",
+        "failed",
+        "unconfirmed",
+        "archived"
+       ]
+      },
+      "type": "object"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioLifecycleItem"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "counts",
+     "total",
+     "items"
+    ],
+    "type": "object"
+   },
+   "StudioLifecyclePlace": {
+    "properties": {
+     "account_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "scheduled",
+       "publishing",
+       "published",
+       "failed",
+       "unconfirmed"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "state",
+     "at",
+     "published_at",
+     "url",
+     "note"
+    ],
+    "type": "object"
+   },
    "StudioLookupIn": {
     "additionalProperties": false,
     "properties": {
@@ -4768,6 +5217,44 @@
      "duration",
      "transition",
      "clips"
+    ],
+    "type": "object"
+   },
+   "StudioOutsideAccount": {
+    "properties": {
+     "account_id": {
+      "type": "string"
+     },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/StudioAccountDay"
+      },
+      "type": "array"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "username": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "username",
+     "days"
     ],
     "type": "object"
    },
@@ -5569,6 +6056,122 @@
     "required": [
      "observed_at",
      "metrics"
+    ],
+    "type": "object"
+   },
+   "StudioPostResult": {
+    "properties": {
+     "content_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "earlier": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "earlier_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "metrics": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "observed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "older": {
+      "additionalProperties": {
+       "format": "date-time",
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "published_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "readings": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "content_id",
+     "project_id",
+     "title",
+     "platform",
+     "url",
+     "published_at",
+     "observed_at",
+     "metrics",
+     "older",
+     "earlier_at",
+     "earlier",
+     "readings"
     ],
     "type": "object"
    },
@@ -6964,6 +7567,35 @@
     ],
     "type": "object"
    },
+   "StudioReadError": {
+    "properties": {
+     "part": {
+      "enum": [
+       "posts",
+       "private",
+       "account"
+      ],
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "part",
+     "text"
+    ],
+    "type": "object"
+   },
    "StudioRecommendation": {
     "properties": {
      "code": {
@@ -7381,6 +8013,114 @@
     },
     "required": [
      "outcome"
+    ],
+    "type": "object"
+   },
+   "StudioResultsOut": {
+    "description": "What the platforms say about posts and accounts that a program outside Studio is in charge\nof. Read there; Studio holds no login for them.",
+    "properties": {
+     "accounts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioOutsideAccount"
+      },
+      "type": "array"
+     },
+     "asked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "can_ask": {
+      "type": "boolean"
+     },
+     "errors": {
+      "items": {
+       "$ref": "#/components/schemas/StudioReadError"
+      },
+      "type": "array"
+     },
+     "next_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "posts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPostResult"
+      },
+      "type": "array"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "taken_at",
+     "next_at",
+     "asked_at",
+     "can_ask",
+     "errors",
+     "accounts",
+     "posts"
+    ],
+    "type": "object"
+   },
+   "StudioRetention": {
+    "description": "How much of the video people watched, as the platform draws it.",
+    "properties": {
+     "observed_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "points": {
+      "items": {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "platform",
+     "observed_at",
+     "points"
     ],
     "type": "object"
    },
@@ -11111,6 +11851,97 @@
     "x-permission": "view"
    }
   },
+  "/api/v1/studio/brands/{brand}/lifecycle": {
+   "get": {
+    "description": "Where every video of the brand stands: made, waiting for a decision, released, posted. One\nlist for what Studio posts and what a program outside posts, with each platform's own state.",
+    "operationId": "get_lifecycle_api_v1_studio_brands__brand__lifecycle_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Only these; all if left out",
+      "in": "query",
+      "name": "stage",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "enum": [
+           "draft",
+           "rendering",
+           "checking",
+           "waiting",
+           "changes_requested",
+           "approved",
+           "scheduled",
+           "publishing",
+           "published",
+           "partly_published",
+           "failed",
+           "unconfirmed",
+           "archived"
+          ],
+          "type": "string"
+         },
+         "maxItems": 13,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only these; all if left out"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 500,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLifecycleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Lifecycle",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/media/recheck": {
    "post": {
     "description": "After a restore from backup: accept files that still have their registered content.",
@@ -12204,6 +13035,71 @@
      "studio"
     ],
     "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/changes": {
+   "post": {
+    "description": "Send a version back with what should change. Saving another version answers it.",
+    "operationId": "request_changes_api_v1_studio_brands__brand__projects__project_id__changes_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioChangesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Request Changes",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "approve"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/cuts": {
@@ -15413,6 +16309,103 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/results": {
+   "get": {
+    "description": "Numbers of posts and accounts that a program outside Studio is in charge of, each with the\ntime it was read. What a platform did not say is left out or null, never 0.",
+    "operationId": "get_results_api_v1_studio_brands__brand__results_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioResultsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Results",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/results/refresh": {
+   "post": {
+    "description": "Asks the program outside for a new reading. It reads only, and nothing is posted.",
+    "operationId": "refresh_results_api_v1_studio_brands__brand__results_refresh_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioAskedOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Refresh Results",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/retention": {

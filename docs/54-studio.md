@@ -495,8 +495,59 @@ or stored numbers changed, it asks for a scan by itself, at most every ten minut
 - `plan.json` is mounted as one file: after it was replaced the worker reads the old one until it restarts.
   `plan_outdated` says so. Times, stages and the state of posts do not depend on it.
 
+### Numbers from outside
+
+An account that a program outside is in charge of keeps its login there. That program asks the platforms, only
+reading, and leaves one file per brand in `STUDIO_NUMBERS_DIR`; the header of `app/studio/numbers.py` describes
+it. It holds for every brand, and there is no login, address or key in it.
+
+| | |
+|---|---|
+| `GET /brands/{brand}/results` | Each post with its newest numbers, those of a day before, and the account by day. Every number with the time it was read |
+| `POST /brands/{brand}/results/refresh` | Leaves `<brand>.ask`, the wish for a new reading. Not within five minutes of the last complete one |
+
+The folder belongs to the user of the program outside. Studio's user must be able to create files in it, for
+example `setfacl -m u:<uid of the API container>:rwx <folder>`; without that `can_ask` is false.
+
+- The worker takes the file over within a minute. The numbers are in `content/{id}` too, and so in
+  `performance` and the weekly report. An older reading never replaces a newer one.
+- Each hour keeps one reading during the first four days, later each day.
+- What the platform did not say is missing or null, never 0. Why a platform did not answer is in `errors`, with
+  the `part` that failed. A number that only an older reading had is shown with its own time in `older`.
+- A wish that nobody took up ends after 30 minutes.
+- `details.retention` is YouTube's curve of how much was watched. Instagram gives none.
+- When the file is gone or cannot be understood, everything stays as it was, with its old time.
+
 Set `STUDIO_RENDER_QUEUE_DIR` and add `deploy/compose.studio-monitor.yaml` to see the queue and to play the
 videos. Without it the schedule is shown all the same.
+
+## Where every video stands
+
+`GET /brands/{brand}/lifecycle?stage=&limit=` is one list of every video of a brand, whoever posts it: Studio
+or a program outside whose folder Studio reads (`app/studio/lifecycle.py`). A project and the reel it follows
+are one entry. `managed` says who decides (`studio` or `outside`), `counts` holds the size of every stage.
+
+| Stage | Meaning |
+|---|---|
+| `draft` | being edited, planned, or changed after its last export |
+| `rendering`, `checking` | a render or the check of the export is waiting or running |
+| `waiting` | finished, and a person has to decide |
+| `changes_requested` | a person sent exactly this version back; `note` says why |
+| `approved` | released, no post planned |
+| `scheduled`, `publishing` | a post waits for its time, or is on its way |
+| `published` | every planned platform has it |
+| `partly_published` | at least one platform has it and another has not; each place says its own state |
+| `failed`, `unconfirmed` | a post failed, or nobody knows whether it went out |
+| `archived` | put away, or replaced by another reel; only listed with `stage=archived` |
+
+- What a program outside planned or posted never waits for an approval here: that program released it.
+- `changed` is `edited` when a video was changed in Studio after it was posted, or after its own program finished
+  it (that program still posts its own video and texts), and `newer_video` when the folder has a newer video.
+- An unchanged copy of a video in another project stands where the video stands.
+- A post that failed for an earlier version stays among `destinations` and does not hold back the new version.
+- `POST .../projects/{id}/changes {revision, note}` sends a version back (`approve`). It belongs to that
+  revision, so the next save answers it. An approved version has to be withdrawn first. It does not stop a
+  program outside. AI tools cannot call it.
 
 ## Checks before approval
 

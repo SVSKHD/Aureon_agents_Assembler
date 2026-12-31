@@ -115,7 +115,7 @@ async def list_projects(
             & (StudioRevision.project_id == StudioProject.id)
             & (StudioRevision.number == StudioProject.current_revision),
         )
-        .options(*_no_documents())
+        .options(*no_documents())
         .where(StudioProject.brand_id == brand, StudioProject.state == state)
     )
     if cursor:
@@ -134,7 +134,7 @@ async def list_projects(
     return page, _cursor(page[-1][0]) if len(rows) > limit else None
 
 
-def _no_documents() -> list[Any]:
+def no_documents() -> list[Any]:
     from sqlalchemy.orm import defer
 
     return [
@@ -148,7 +148,7 @@ async def list_revisions(
 ) -> list[StudioRevision]:
     q = (
         select(StudioRevision)
-        .options(*_no_documents())
+        .options(*no_documents())
         .where(StudioRevision.brand_id == brand, StudioRevision.project_id == project_id)
     )
     if before is not None:

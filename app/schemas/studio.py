@@ -972,6 +972,66 @@ class StudioExternalPost(BaseModel):
     video_path: str | None
 
 
+LifecycleStage = Literal[
+    "draft", "rendering", "checking", "waiting", "changes_requested", "approved", "scheduled",
+    "publishing", "published", "partly_published", "failed", "unconfirmed", "archived",
+]  # fmt: skip
+
+
+class StudioLifecyclePlace(BaseModel):
+    platform: PlatformName
+    # Null: a program outside Studio posts it, with its own account.
+    account_id: uuid.UUID | None
+    # unconfirmed: sent, but not seen online. Look at the account before anything is sent again.
+    state: Literal["scheduled", "publishing", "published", "failed", "unconfirmed"]
+    at: datetime | None
+    published_at: datetime | None
+    url: str | None
+    note: str | None
+
+
+class StudioLifecycleItem(Out):
+    """One video of a brand and how far it is, whoever makes and posts it."""
+
+    title: str
+    stage: LifecycleStage
+    # outside: another program plans and posts it. Studio shows it and changes nothing there.
+    managed: Literal["studio", "outside"]
+    project_id: str | None
+    content_id: uuid.UUID | None
+    revision: int | None
+    approved_revision: int | None
+    # The next post; of a published video the last one.
+    at: datetime | None
+    updated_at: datetime | None
+    production: ProductionStage | None
+    # edited: changed in Studio since it was posted, or since its own program finished it (that
+    # program goes on with its own video and texts). newer_video: that program made another video.
+    changed: Literal["edited", "newer_video"] | None
+    # What a person asked to be changed.
+    note: str | None
+    destinations: list[StudioLifecyclePlace]
+    video_asset_id: str | None
+    cover_asset_id: str | None
+    # For .../content/{id}/file.
+    video_path: str | None
+    cover_path: str | None
+
+
+class StudioLifecycleOut(BaseModel):
+    # How many videos are at each stage, whatever is asked for.
+    counts: dict[LifecycleStage, int]
+    total: int
+    items: list[StudioLifecycleItem]
+
+
+class StudioChangesIn(In):
+    revision: int = Field(ge=1)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+    _text = field_validator("note")(_no_nul)
+
+
 class StudioCalendarOut(BaseModel):
     start: date
     end: date
@@ -1572,6 +1632,8 @@ class StudioContentReading(BaseModel):
     observed_at: datetime
     # As in publication insights. A missing name is unknown, not 0.
     metrics: dict[str, Number]
+    # Numbers of an earlier reading of the same hour or day, which this one did not have.
+    older: dict[str, datetime] = {}
 
 
 # Every field is always in the answer, also where a folder said nothing.
@@ -1619,6 +1681,16 @@ class StudioContentYouTube(BaseModel):
     tags: list[str]
 
 
+class StudioRetention(BaseModel):
+    """How much of the video people watched, as the platform draws it."""
+
+    platform: Literal["instagram", "youtube", "threads"]
+    observed_at: datetime
+    # [how far in the video from 0 to 1, how many watched there compared with all views]. Above 1:
+    # that part was watched again.
+    points: list[tuple[float, float]]
+
+
 class StudioContentDetails(BaseModel):
     model_config = _ALL_SAID
     series: StudioContentSeries | None = None
@@ -1630,6 +1702,8 @@ class StudioContentDetails(BaseModel):
     work: StudioContentWork | None = None
     quality: StudioContentQuality | None = None
     youtube: StudioContentYouTube | None = None
+    # Null: the platform gave no curve. It needs some views first.
+    retention: StudioRetention | None = None
 
 
 class StudioContentSummary(BaseModel):
@@ -1678,6 +1752,75 @@ class StudioContentOut(BaseModel):
     files_left_out: int
     readings: list[StudioContentReading]
     details: StudioContentDetails
+
+
+class StudioAccountDay(BaseModel):
+    """An account as it was read on one day. Null: the platform did not say."""
+
+    day: date
+    observed_at: datetime
+    # YouTube rounds these above 999 to three digits.
+    followers: int | None
+    posts: int | None
+    # All views the account ever had.
+    views: int | None
+    # Of the whole day before: views, reach, profile_visits, interactions.
+    of_day: dict[str, Number]
+
+
+class StudioOutsideAccount(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    account_id: str
+    username: str | None
+    # Oldest first; the last one is the newest reading.
+    days: list[StudioAccountDay]
+
+
+class StudioPostResult(BaseModel):
+    content_id: uuid.UUID
+    project_id: str | None
+    title: str
+    platform: Literal["instagram", "youtube", "threads"]
+    url: str | None
+    published_at: datetime
+    # Null: no number was read yet.
+    observed_at: datetime | None
+    # Counted since the post went online. A missing name is unknown, not 0.
+    metrics: dict[str, Number]
+    # Of the numbers above, those that the newest reading did not have, with their own time.
+    older: dict[str, datetime]
+    # What it was about a day earlier (at least half a day); null when nothing that old is known.
+    # A number is only here when it was read again since.
+    earlier_at: datetime | None
+    earlier: dict[str, Number]
+    readings: int
+
+
+class StudioReadError(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    # The posts, the numbers only the owner sees (YouTube Analytics), or the account.
+    part: Literal["posts", "private", "account"]
+    text: str
+
+
+class StudioResultsOut(BaseModel):
+    """What the platforms say about posts and accounts that a program outside Studio is in charge
+    of. Read there; Studio holds no login for them."""
+
+    # When the platforms last answered, and when they will be asked next. Null: not known.
+    taken_at: datetime | None
+    next_at: datetime | None
+    # A new reading was asked for and is not there yet.
+    asked_at: datetime | None
+    can_ask: bool
+    errors: list[StudioReadError]
+    accounts: list[StudioOutsideAccount]
+    # Newest first.
+    posts: list[StudioPostResult]
+
+
+class StudioAskedOut(BaseModel):
+    asked_at: datetime
 
 
 class StudioFolderStatus(BaseModel):

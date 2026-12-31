@@ -5,6 +5,9 @@ GET  /brands/{brand}/content            what the scans found, newest post first
 GET  /brands/{brand}/content/{id}       one item with its files and stored numbers
 GET  /brands/{brand}/content/{id}/file  one of its files: the video, the cover, a text
 GET  /brands/{brand}/production         schedules and render queue outside Studio
+GET  /brands/{brand}/lifecycle          where every video stands, on every platform
+GET  /brands/{brand}/results            numbers of posts and accounts that are run outside
+POST /brands/{brand}/results/refresh    ask for a new reading of them
 PUT  .../projects/{id}/labels           topic, format and opening of a Studio project
 """
 
@@ -13,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any
 
@@ -20,21 +24,27 @@ import anyio
 from fastapi import APIRouter, Header, Query, Response
 from sqlalchemy import and_, func, or_, select
 
-from app.api.v1.studio import HIDDEN, Heavy, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioContentItem, StudioContentSource
 from app.schemas.studio import (
+    LifecycleStage,
     ProductionStage,
+    StudioAskedOut,
     StudioContentOut,
     StudioContentPage,
     StudioContentSourceOut,
     StudioContentSummary,
     StudioJobOut,
     StudioLabels,
+    StudioLifecycleItem,
+    StudioLifecycleOut,
+    StudioPostResult,
     StudioProductionOut,
+    StudioResultsOut,
     StudioScanIn,
 )
-from app.studio import calendar, jobs, projects, watch
+from app.studio import calendar, jobs, lifecycle, numbers, projects, watch
 from app.studio.access import CanEdit, CanView
 from app.studio.errors import StudioError
 from app.studio.files import media_type_for, open_below, stream
@@ -162,6 +172,39 @@ async def get_content(content_id: uuid.UUID, ctx: CanView, db: DbSession) -> Any
     )  # fmt: skip
 
 
+@router.get("/brands/{brand}/lifecycle", response_model=StudioLifecycleOut, openapi_extra=HIDDEN)
+async def get_lifecycle(
+    ctx: CanView,
+    db: DbSession,
+    files: FilesDep,
+    studio: StudioSettingsDep,
+    stage: Annotated[
+        list[LifecycleStage] | None, Query(max_length=13, description="Only these; all if left out")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> Any:
+    """Where every video of the brand stands: made, waiting for a decision, released, posted. One
+    list for what Studio posts and what a program outside posts, with each platform's own state."""
+    found = await lifecycle.entries(
+        db, files, ctx.brand, studio.STUDIO_CONTENT_ROOTS.get(ctx.brand, {}),
+        archived="archived" in (stage or ()),
+    )  # fmt: skip
+    counts: dict[str, int] = {}
+    for e in found:
+        counts[e.stage] = counts.get(e.stage, 0) + 1
+    picked = [e for e in found if stage is None or e.stage in stage]
+    # What comes next goes first; what is done, the last one first.
+    done = {"published", "partly_published", "failed", "unconfirmed", "archived"}
+    ahead = sorted((e for e in picked if e.stage not in done), key=lifecycle.order)
+    past = sorted((e for e in picked if e.stage in done), key=lifecycle.order, reverse=True)
+    past.sort(key=lambda e: e.at is None)
+    items = [*ahead, *past][:limit]
+    return StudioLifecycleOut.model_validate(
+        {"counts": counts, "total": len(picked),
+         "items": [StudioLifecycleItem.model_validate(e) for e in items]}
+    )  # fmt: skip
+
+
 # What a person may look at. Archives, sources and data files stay on the server.
 SHOWN = ("video", "other_video", "cover", "image", "audio", "narration", "script", "caption",
          "document")  # fmt: skip
@@ -237,6 +280,75 @@ async def production(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> 
         every_seconds=studio.STUDIO_CONTENT_WATCH_SECONDS if wanted else 0,
         stages=dict(counts.tuples().all()),
     )  # fmt: skip
+
+
+# The platforms' own numbers move slowly; asking more often only uses up their limits.
+ASK_GAP = timedelta(minutes=5)
+
+
+@router.get("/brands/{brand}/results", response_model=StudioResultsOut, openapi_extra=HIDDEN)
+async def get_results(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> Any:
+    """Numbers of posts and accounts that a program outside Studio is in charge of, each with the
+    time it was read. What a platform did not say is left out or null, never 0."""
+    row = await db.get(StudioContentSource, (ctx.brand, watch.NUMBERS))
+    said = row.status if row else {}
+    items = await db.scalars(
+        select(Item).where(Item.brand_id == ctx.brand, func.jsonb_array_length(Item.posts) > 0)
+    )
+    posts = []
+    for i in items:
+        for p in i.posts:
+            if p["status"] != "published" or not p["published_at"]:
+                continue
+            posts.append(
+                StudioPostResult(
+                    content_id=i.id, project_id=i.project_id, title=i.title,
+                    platform=p["platform"], url=p["url"], published_at=p["published_at"],
+                    **numbers.result(i.readings, p["platform"]),
+                )
+            )  # fmt: skip
+    where = studio.STUDIO_NUMBERS_DIR
+
+    def wish() -> tuple[datetime | None, bool]:
+        folder = Path(where)
+        return numbers.asked(folder, ctx.brand), numbers.can_ask(folder)
+
+    asked, can = await anyio.to_thread.run_sync(wish) if where and row else (None, False)
+    return StudioResultsOut.model_validate(
+        {"taken_at": said.get("taken"), "next_at": said.get("next"), "asked_at": asked,
+         "can_ask": can, "errors": said.get("errors", []),
+         "accounts": said.get("accounts", []),
+         "posts": sorted(posts, key=lambda p: (p.published_at, p.platform), reverse=True)}
+    )  # fmt: skip
+
+
+@router.post(
+    "/brands/{brand}/results/refresh", response_model=StudioAskedOut, status_code=202,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def refresh_results(ctx: CanEdit, db: DbSession, studio: StudioSettingsDep) -> StudioAskedOut:
+    """Asks the program outside for a new reading. It reads only, and nothing is posted."""
+    row = await db.get(StudioContentSource, (ctx.brand, watch.NUMBERS))
+    if not studio.STUDIO_NUMBERS_DIR or row is None:
+        raise StudioError(409, "no_outside_numbers", "No program outside reads numbers for this "
+                          "brand.")  # fmt: skip
+    folder, now = Path(studio.STUDIO_NUMBERS_DIR), datetime.now(UTC)
+    if had := await anyio.to_thread.run_sync(numbers.asked, folder, ctx.brand):
+        return StudioAskedOut(asked_at=had)
+    # A run that read one post is no reason to refuse; one that read everything is.
+    # The file may be newer than what the worker has taken over.
+    told = await anyio.to_thread.run_sync(numbers.read, folder, ctx.brand)
+    full = max(row.status.get("full") or "", (told[0]["full"] if told else None) or "")
+    if full and now - datetime.fromisoformat(full) < ASK_GAP:
+        raise StudioError(409, "just_read", "The numbers were read less than five minutes ago.")
+    try:
+        await anyio.to_thread.run_sync(numbers.ask, folder, ctx.brand)
+    except OSError:
+        raise StudioError(503, "content_unavailable", "The folder for the numbers cannot be "
+                          "written.") from None  # fmt: skip
+    ctx.record(db, "numbers_asked")
+    await db.commit()
+    return StudioAskedOut(asked_at=now)
 
 
 @router.put(

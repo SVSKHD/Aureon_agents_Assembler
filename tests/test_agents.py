@@ -290,6 +290,20 @@ async def _make_due(env: Env, job_id: str) -> None:
     )
 
 
+async def test_a_result_may_use_the_names_of_the_log(make_env: EnvFactory) -> None:
+    """The instrument refresh answers with the `run_id` of its sync, which ended the scheduler."""
+
+    async def refresh(ctx: TaskContext) -> dict[str, Any]:
+        return {"run_id": 7, "job_id": "other", "message": "done", "rows": 3}
+
+    async with make_env() as env:
+        sched = await _scheduler(env, {"refresh": refresh})
+        await _add_job(env, "j", "refresh")
+        assert await sched.tick()
+        j = await _job(env, "j")
+        assert (j.last_status, j.locked_until) == ("succeeded", None)
+
+
 async def test_retry_with_backoff_then_success(make_env: EnvFactory) -> None:
     calls = 0
 

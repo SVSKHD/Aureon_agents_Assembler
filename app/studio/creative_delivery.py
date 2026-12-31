@@ -244,9 +244,11 @@ def validate_source_facts(
         facts = asset.get("meta", {}).get("media", {})
         if facts.get("kind") != media_type:
             raise _refuse(f"Clip {clip['id']} has no readable source media.")
+        # A video on a sound track is its sound alone: that is how the editor detaches it.
+        sound = {"audio", "video"} if facts.get("audio") else {"audio"}
         expected = {
             "video": {"video"}, "image": {"image"},
-            "voiceover": {"audio"}, "music": {"audio"}, "sfx": {"audio"},
+            "voiceover": sound, "music": sound, "sfx": sound,
         }  # fmt: skip
         if clip["track"] in expected and media_type not in expected[clip["track"]]:
             raise _refuse(f"Clip {clip['id']} has an incompatible source file.")

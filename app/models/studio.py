@@ -202,6 +202,8 @@ class StudioProject(Base):
     keep_media: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # topic, format, hook: what a person calls them, for comparing posts.
     labels: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    # {revision, note, by, at}: a person sent this revision back. Another one answers it.
+    review: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
