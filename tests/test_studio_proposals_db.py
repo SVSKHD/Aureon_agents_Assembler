@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from app.ai.gateway import BudgetRefused
-from app.ai.pricing import TokenUsage
+from app.ai.pricing import TokenUsage, worst_case_usd
 from app.core.config import Settings
 from app.studio.creative_delivery import example_timeline
 from app.studio.settings import set_studio_settings
@@ -183,3 +183,60 @@ async def test_no_edit_leaves_a_project_its_editor_cannot_open(
         t["scenes"][0]["transition"] = {"type": "teleport", "frames": 3}
         r = await env.send("a", "POST", f"{P}/revisions", json={"base_revision": 1, "timeline": t})
         assert "scenes/0/transition/type" in r.json()["detail"]["message"], r.text
+
+
+async def test_only_the_chosen_frames_may_change(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        ai = await _setup(env, settings)
+        clip = (await env.get("a", f"{P}/revisions/1/clips?scene_id=hook")).json()["items"]
+        title = next(c for c in clip if c["id"] == "hook-title")
+        start, end = title["start"], title["start"] + title["duration"]
+        part = [start + 10, start + 20]
+        key = {"prop": "scale", "easing": "linear"}
+        inside = [key | {"frame": 12, "value": 1.1}, key | {"frame": 18, "value": 1}]
+
+        ai.answer = _says(_set(keyframes=[*(title.get("keyframes") or []), *inside]))
+        got = await _ask(env, frames=part)
+        assert got["changed_parts"] == ["scene:hook"]
+        assert f'"frames": [{part[0]}, {part[1]}]' in ai.calls[0]["messages"][0]["content"]
+
+        late = {**title, "id": "late", "start": part[0], "duration": end - part[0]}
+        for bad in (
+            _set(keyframes=[key | {"frame": 2, "value": 2}]),
+            _set(start=start + 5, duration=title["duration"] - 5),
+            {"op": "clip.remove", "id": "hook-title"},
+            {"op": "clip.add", "clip": late},
+            {"op": "scene.set", "id": "hook", "changes": {"name": "Other"}},
+        ):
+            ai.answer = _says(bad)
+            await _ask(env, "proposal_refused", frames=part)
+
+        ai.calls.clear()
+        await _ask(env, "range_outside", frames=[0, 100_000])
+        r = await env.send("a", "POST", f"{P}/edit-proposals", json=WISH | {"frames": [9, 9]})
+        assert r.status_code == 422 and ai.calls == []
+
+
+async def test_the_estimate_is_free_and_not_below_what_is_set_aside(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        ai = await _setup(env, settings)
+        url = f"{P}/edit-proposals/estimate"
+        ai.settings = settings  # type: ignore[assignment]
+        r = await env.send("a", "POST", url, json=WISH)
+        assert r.status_code == 200, r.text
+        got = r.json()
+        ai.answer = _says()
+        await _ask(env)
+        call = ai.calls[0]
+        chars = len(call["system"]) + len(call["messages"][0]["content"]) + 2  # no tools: "[]"
+        most = worst_case_usd(settings, settings.AI_MODEL_MAIN, chars, call["max_tokens"])
+        assert Decimal(got["max_cost_usd"]) == most > 0
+        assert got["max_output_tokens"] == call["max_tokens"] and len(ai.calls) == 1
+        assert (await env.send("b", "POST", url, json=WISH)).status_code == 403
+        set_studio_settings(STUDIO)  # paid answers switched off
+        r = await env.send("a", "POST", url, json=WISH)
+        assert r.json()["detail"]["code"] == "texts_disabled"

@@ -210,7 +210,9 @@ scene (its clips, the tracks, names of the assets) and answers in the editor's o
 may touch only that scene, or only the clips named, never a locked clip or track; the result must be a
 valid timeline and, for a project the editor can open, still open there. The answer shows which
 parts would be rendered again. A person applies it with `.../edits`; a newer revision in between makes
-that a conflict. Same budget as texts. Edits by hand never use a model.
+that a conflict. Same budget as texts. Edits by hand never use a model. `frames: [from, to)` limits it
+to what is seen in that part of the scene: no layer begins, ends or has other keys outside it.
+`.../edit-proposals/estimate` takes the same body and says, for nothing, the most the answer can cost.
 
 **Limits.** A request names a reason and the most it may cost (`max_usd`). That amount is reserved
 under a lock before anything starts, and the request is refused when it does not fit. Model, turns,

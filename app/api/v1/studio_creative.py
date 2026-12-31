@@ -15,11 +15,13 @@ A job is watched and cancelled like every other: GET|POST /brands/{brand}/jobs/{
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from decimal import Decimal
 from typing import Annotated, Any
 
 import anyio
 from fastapi import APIRouter, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.studio import HIDDEN, FilesDep, Paid, ProjectId, StudioRoute
 from app.auth.deps import DbSession, SettingsDep
@@ -35,6 +37,7 @@ from app.schemas.studio import (
     StudioJobOut,
     StudioNarrationIn,
     StudioNarrationOut,
+    StudioProposalEstimateOut,
     StudioProposalIn,
     StudioProposalOut,
     StudioSegmentOut,
@@ -48,7 +51,7 @@ from app.schemas.studio import (
 from app.studio import creative, images, narration, projects, proposals, texts
 from app.studio.access import CanEdit, CanView
 from app.studio.errors import StudioError
-from app.studio.settings import StudioSettingsDep
+from app.studio.settings import StudioSettings, StudioSettingsDep
 
 router = APIRouter(prefix="/v1/studio", tags=["studio"], route_class=StudioRoute)
 
@@ -227,6 +230,46 @@ async def set_narration(
     return {**row, "asset_id": body.asset_id, "seconds": seconds}
 
 
+async def _to_edit(
+    db: AsyncSession, studio: StudioSettings, ctx: Any, project_id: str, revision: int
+) -> tuple[Any, Any]:
+    """The version a wish is about, and its files."""
+    if studio.STUDIO_TEXT_BUDGET_USD <= 0:
+        raise StudioError(409, "texts_disabled", "Edits by Claude are switched off.")
+    p = await projects.get_project(db, ctx.brand, project_id, active=True)
+    if p.current_revision != revision:
+        raise StudioError(
+            409, "revision_conflict", f"The project is at revision {p.current_revision}; reload it."
+        )
+    rev = await projects.get_revision(db, ctx.brand, project_id, revision)
+    assets = await projects.get_assets(db, ctx.brand, project_id)
+    return rev, assets
+
+
+@router.post(
+    "/brands/{brand}/projects/{project_id}/edit-proposals/estimate",
+    response_model=StudioProposalEstimateOut,
+    openapi_extra=HIDDEN,
+)
+async def estimate_edits(
+    project_id: ProjectId,
+    body: StudioProposalIn,
+    request: Request,
+    ctx: CanEdit,
+    db: DbSession,
+    studio: StudioSettingsDep,
+) -> Any:
+    """The most `propose_edits` can cost for this wish. Asks nobody and spends nothing."""
+    rev, assets = await _to_edit(db, studio, ctx, project_id, body.revision)
+    return asdict(
+        proposals.estimate(
+            getattr(request.app.state, "ai", None), rev, assets, brand_name=ctx.name,
+            scene_id=body.scene_id, clip_ids=body.clip_ids, instructions=body.instructions,
+            frames=(body.frames[0], body.frames[1]) if body.frames else None,
+        )
+    )  # fmt: skip
+
+
 @router.post(
     "/brands/{brand}/projects/{project_id}/edit-proposals",
     response_model=StudioProposalOut,
@@ -242,20 +285,13 @@ async def propose_edits(
     studio: StudioSettingsDep,
 ) -> Any:
     """Edits for one scene from a wish in words. Costs one answer of Claude and saves nothing."""
-    if studio.STUDIO_TEXT_BUDGET_USD <= 0:
-        raise StudioError(409, "texts_disabled", "Edits by Claude are switched off.")
-    p = await projects.get_project(db, ctx.brand, project_id, active=True)
-    if p.current_revision != body.revision:
-        raise StudioError(
-            409, "revision_conflict", f"The project is at revision {p.current_revision}; reload it."
-        )
-    rev = await projects.get_revision(db, ctx.brand, project_id, body.revision)
-    assets = await projects.get_assets(db, ctx.brand, project_id)
+    rev, assets = await _to_edit(db, studio, ctx, project_id, body.revision)
     await db.commit()  # no transaction is held while Claude answers
     got = await proposals.propose(
         getattr(request.app.state, "ai", None), rev, assets,
         brand=ctx.brand, brand_name=ctx.name, scene_id=body.scene_id, clip_ids=body.clip_ids,
         instructions=body.instructions,
+        frames=(body.frames[0], body.frames[1]) if body.frames else None,
     )  # fmt: skip
     return StudioProposalOut(
         base_revision=rev.number, summary=got.answer.summary, edits=got.answer.edits,
