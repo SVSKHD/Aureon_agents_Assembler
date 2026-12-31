@@ -243,8 +243,11 @@ class Running:
                 return None
             return mimetypes.guess_type(f.name)[0] or "application/octet-stream", f.read_bytes()
         if area == "asset" and (src := self.st.sources.get(rest)):
-            if self.sounding:  # a silent video is no sound to the page
-                return ("audio/wav", self._sound(src)) if src.media.get("audio") else None
+            if self.sounding:
+                # A silent video arrives and holds no sound. "Not found" would be a file that is
+                # missing, and the page then refuses to finish the mix.
+                sound = self._sound(src) if src.media.get("audio") else b"no sound"
+                return "audio/wav", sound
             kind = mimetypes.guess_type(src.path.name)[0] or "application/octet-stream"
             return kind, src.path.read_bytes()
         if area == "frame":

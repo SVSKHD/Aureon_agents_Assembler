@@ -214,6 +214,36 @@ def test_every_frame_shows_its_own_picture_of_the_video(
             assert np.abs(seen - want).max() <= 3.5, (n, seen, want)  # a step is 8
 
 
+@needs_engine
+@needs_ffmpeg
+def test_a_silent_video_does_not_stop_the_mix(made: engine.Engine, tmp_path: Path) -> None:
+    """Motion graphics and Blender shots have no sound; the narration beside them is mixed."""
+    voice = tmp_path / "voice.wav"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=440:d=1", "-ac", "1", str(voice)],
+        check=True,
+    )
+    sources = {
+        "graphic": clip_of(tmp_path, "graphic", "color=red:s=64x64:r=30:d=1", "64x64"),
+        "voice": Source(voice, {"kind": "audio", "seconds": 1.0, "audio": True}),
+    }
+    p = with_videos(30, {"graphic": 50})
+    graphic = {**p["clips"][0], "volume": 1}
+    said = {
+        **graphic,
+        "id": "said",
+        "assetId": "voice",
+        "track": "voiceover",
+        "trackId": "voiceover",
+    }
+    with engine.Running(
+        made, Studio("ffmpeg", sources, tmp_path), p | {"clips": [graphic, said]}
+    ) as page:
+        page.mix(30, Fraction(30), tmp_path / "mix.wav")
+    raw = (tmp_path / "mix.wav").read_bytes()
+    assert np.abs(np.frombuffer(raw[-40_000:], np.int16)).max() > 300
+
+
 def test_the_worker_says_whose_code_it_draws_with(tmp_path: Path) -> None:
     assert engine.find(tmp_path, "/none", "/none") is None
     engine.announce(tmp_path, engine.Engine("v:1", {}, editor="abc"))
