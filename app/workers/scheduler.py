@@ -1001,8 +1001,11 @@ class Scheduler:
         async with self.maker() as db, db.begin():
             await db.execute(update(ScheduledJob).where(ScheduledJob.id == job.id).values(**values))
         await self.registry.finish_run(run_id, status, error=error, details=result)
+        # A task may answer with a `run_id` of its own. The run keeps the whole answer.
+        own = {"agent_id", "level", "message", "run_id", "job_id", "error"}
+        extra = {k: v for k, v in result.items() if k not in own}
         await self.registry.log(
-            job.agent_id, level, msg, run_id=run_id, job_id=job.id, error=error, **result
+            job.agent_id, level, msg, run_id=run_id, job_id=job.id, error=error, **extra
         )
         log.info("scheduled_job", job_id=job.id, status=status, attempt=attempt, error=error)
 
