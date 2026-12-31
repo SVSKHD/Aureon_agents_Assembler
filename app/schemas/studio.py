@@ -1005,8 +1005,8 @@ class StudioLifecycleItem(Out):
     at: datetime | None
     updated_at: datetime | None
     production: ProductionStage | None
-    # edited: changed in Studio after its own program finished it, which still posts its own
-    # video. newer_video: that program made another video, which waits for a decision.
+    # edited: changed in Studio since it was posted, or since its own program finished it (that
+    # program goes on with its own video and texts). newer_video: that program made another video.
     changed: Literal["edited", "newer_video"] | None
     # What a person asked to be changed.
     note: str | None

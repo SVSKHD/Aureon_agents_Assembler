@@ -26,8 +26,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 import anyio
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer, load_only
 
 from app.models.studio import (
     StudioApproval,
@@ -105,8 +106,9 @@ def _time(v: Any) -> datetime | None:
     return datetime.fromisoformat(v) if isinstance(v, str) else None
 
 
-def outside(item: StudioContentItem) -> list[dict[str, Any]]:
-    """The platforms of a folder's video, as its own publisher wrote it down."""
+def outside(item: StudioContentItem, *, followed: bool = True) -> list[dict[str, Any]]:
+    """The platforms of a folder's video, as its own publisher wrote it down. `followed`: the
+    folder is still read. After a hand-over its plans are void; what went out stays."""
     out = {
         p["platform"]: {
             "platform": p["platform"], "account_id": None, "state": _OUTSIDE[p["state"]],
@@ -115,14 +117,19 @@ def outside(item: StudioContentItem) -> list[dict[str, Any]]:
         }
         for p in item.schedule
     }  # fmt: skip
-    # Seen online by a scan, whatever the publisher's record says.
+    # What a scan saw goes before the publisher's record; what it only sent fills a gap in it.
     for p in item.posts:
-        if p["status"] == "published" and out.get(p["platform"], {}).get("state") != "published":
+        seen, had = p["status"] == "published", out.get(p["platform"])
+        if had is None or (seen and had["state"] != "published"):
             when = _time(p["published_at"])
             out[p["platform"]] = {
-                "platform": p["platform"], "account_id": None, "state": "published", "at": when,
-                "published_at": when, "url": p["url"], "note": None,
+                "platform": p["platform"], "account_id": None,
+                "state": "published" if seen else "unconfirmed", "at": when,
+                "published_at": when if seen else None, "url": p["url"], "note": None,
             }  # fmt: skip
+    if not followed:
+        gone = ("published", "unconfirmed")
+        out = {k: d for k, d in out.items() if d["state"] in gone}
     return sorted(out.values(), key=lambda d: d["platform"])
 
 
@@ -152,8 +159,31 @@ def order(e: Entry) -> tuple[bool, datetime, str]:
     return (e.at is None, at or datetime.max.replace(tzinfo=UTC), e.title)
 
 
-def from_outside(item: StudioContentItem) -> Entry:
-    places = outside(item)
+def merged(
+    mine: list[dict[str, Any]], theirs: list[dict[str, Any]], old: set[int]
+) -> tuple[list[dict[str, Any]], str | None]:
+    """All places, and the stage they give. `old`: which of `mine` failed for an earlier version.
+
+    A platform that has the video by one way is not failed or waiting by the other, and a post
+    that failed for an earlier version says nothing about this one."""
+    here = {d["platform"] for d in mine if d["state"] != "failed"}
+    online = {d["platform"] for d in mine if d["state"] == "published"}
+    theirs = [
+        d for d in theirs
+        if d["state"] == "published"
+        or d["platform"] not in (here if d["state"] == "failed" else online)
+    ]  # fmt: skip
+    seen = {d["platform"] for d in theirs if d["state"] == "published"}
+    out = bool(online or seen)
+    count = [
+        d["state"] for n, d in enumerate(mine)
+        if d["state"] != "failed" or not (d["platform"] in seen or (n in old and not out))
+    ]  # fmt: skip
+    return mine + theirs, together(count + [d["state"] for d in theirs])
+
+
+def from_outside(item: StudioContentItem, *, followed: bool = True) -> Entry:
+    places = outside(item, followed=followed)
     stage = together(d["state"] for d in places)
     if item.stage == "replaced":
         stage = "archived"
@@ -170,39 +200,59 @@ def from_outside(item: StudioContentItem) -> Entry:
     )  # fmt: skip
 
 
+def _edited(item: StudioContentItem, r: StudioRevision, cover: str | None) -> bool:
+    """Is this another video, cover or text than the project last had from its folder?"""
+    left = item.synced.get("left") or {}
+    return bool(
+        r.render_required
+        or ("title" in left and left["title"] and left["title"] != r.title)
+        or ("caption" in left and left["caption"] and left["caption"] != r.caption)
+        or (cover and left.get("cover") and left["cover"] != cover)
+    )
+
+
 def from_project(
     p: StudioProject, r: StudioRevision, *, finished: bool, busy: set[str],
     approval: StudioApproval | None, posts: Iterable[StudioPublication],
-    item: StudioContentItem | None,
+    item: StudioContentItem | None, followed: bool = True, cover: str | None = None,
+    versions: Mapping[uuid.UUID, int] | None = None,
 ) -> Entry:  # fmt: skip
-    """`finished`: there is a video of exactly this revision. `busy`: kinds of open jobs."""
-    e = (
-        from_outside(item)
-        if item is not None and (item.stage or item.schedule or item.posts)
-        else None
+    """`finished`: there is a video of exactly this revision. `busy`: kinds of open jobs. `cover`:
+    the checksum of the cover. `versions`: the revision that each approval was given for."""
+    known = item is not None and bool(item.stage or item.schedule or item.posts)
+    e = from_outside(item, followed=followed) if item is not None and known else None
+    theirs, their_stage = (e.destinations, e.stage) if e else ([], None)
+    sent = sorted(
+        (q for q in posts if q.status != "cancelled"), key=lambda q: (q.platform, str(q.account_id))
     )
-    places = own(posts) + (e.destinations if e else [])
+    old = {n for n, q in enumerate(sent) if approval is None or q.approval_id != approval.id}
+    places, stage = merged(own(sent), theirs, old)
     e = e or Entry(title=r.title, stage="draft", managed="studio")
     e.title, e.project_id, e.revision = r.title, p.id, p.current_revision
     e.video_asset_id, e.cover_asset_id = r.video_asset_id, r.cover_asset_id
     e.updated_at = p.updated_at
     e.destinations, e.approved_revision = places, approval.revision if approval else None
+    went = {(versions or {}).get(q.approval_id) for q in sent if q.status == "published"} - {None}
+    edited = bool(went) and p.current_revision not in went
     if item is not None:
         e.content_id = item.id
-        if item.synced.get("waiting"):
-            e.changed = "newer_video"
-        elif e.managed == "outside" and r.render_required:
-            e.changed = "edited"
+        edited = edited or (known and not went and _edited(item, r, cover))
+    if item is not None and item.synced.get("waiting"):
+        e.changed = "newer_video"
+    elif edited:
+        e.changed = "edited"
     asked = p.review if p.review and p.review.get("revision") == p.current_revision else None
     if asked and approval is None:  # also told where another program goes on with its plan
         e.note = asked.get("note") or None
+    # What was changed, sent back or approved here needs its decision here, unless the other
+    # program has a post of it that waits or is out.
+    touched = bool(asked or edited or approval)
     if p.state == "archived":
         e.stage = "archived"
-    elif on := together(d["state"] for d in places):
-        if not (e.managed == "outside" and e.stage in ("draft", "rendering", "archived")):
-            e.stage = on
-    elif e.managed == "outside" and (e.stage != "approved" or not (asked or e.changed == "edited")):
-        pass  # its own program released it; only what was changed here needs a decision here
+    elif sent and stage:
+        e.stage = stage
+    elif their_stage and not (touched and their_stage in ("approved", "archived", "failed")):
+        e.stage = their_stage
     elif busy & {"render", "part"}:
         e.stage = "rendering"
     elif approval is not None:
@@ -217,6 +267,10 @@ def from_project(
     return e
 
 
+def _rank(item: StudioContentItem) -> tuple[bool, bool]:
+    return (any(d["state"] == "published" for d in outside(item)), bool(item.schedule))
+
+
 async def entries(
     db: AsyncSession, files: StudioFiles, brand: str, sources: Iterable[str],
     *, archived: bool = False,
@@ -227,23 +281,26 @@ async def entries(
         select(p, r)
         .join(r, and_(r.brand_id == p.brand_id, r.project_id == p.id,
                       r.number == p.current_revision))
+        .options(*projects.no_documents())
         .where(p.brand_id == brand)
-        .order_by(p.updated_at.desc())
+        .order_by(p.updated_at.desc(), p.id)
         .limit(MAX)
     )  # fmt: skip
     if not archived:
         query = query.where(p.state == "active")
     rows = list((await db.execute(query)).tuples())
     ids = [x.id for x, _ in rows]
-    active = {
-        x.project_id: x
-        for x in await db.scalars(
-            select(StudioApproval).where(
-                StudioApproval.brand_id == brand, StudioApproval.status == "active",
-                StudioApproval.project_id.in_(ids),
-            )
-        )
-    }  # fmt: skip
+    active: dict[str, StudioApproval] = {}
+    versions: dict[uuid.UUID, int] = {}
+    c = StudioApproval
+    for given in await db.scalars(
+        select(c)
+        .options(load_only(c.id, c.project_id, c.revision, c.status, raiseload=True))
+        .where(c.brand_id == brand, c.project_id.in_(ids))
+    ):
+        versions[given.id] = given.revision
+        if given.status == "active":
+            active[given.project_id] = given
     posts: dict[str, list[StudioPublication]] = defaultdict(list)
     for q in await db.scalars(
         select(StudioPublication).where(
@@ -259,14 +316,19 @@ async def entries(
         )
     ):  # fmt: skip
         busy[str(pid)].add(kind)
+    covers = {(y.project_id, y.cover_asset_id) for _, y in rows if y.cover_asset_id}
     made = list(
         await db.scalars(
-            select(a).where(
+            select(a)
+            .where(
                 a.brand_id == brand, a.project_id.in_(ids), a.purged_at.is_(None),
-                a.role.in_(("export", "original_video")),
+                or_(a.role.in_(("export", "original_video")),
+                    a.id.in_({k for _, k in covers})),
             )
+            .order_by(a.created_at, a.id)
         )
     )  # fmt: skip
+    sha = {(x.project_id, x.id): x.sha256 for x in made}
     looks = {(x.id, y.visual_hash) for x, y in rows if y.render_required}
     drawn = [x for x in made if x.role == "export" and (x.project_id, x.visual_hash) in looks]
     # A row can outlive its file. Asked only for the few that decide something.
@@ -277,46 +339,52 @@ async def entries(
     items = list(
         await db.scalars(
             select(i)
+            .options(defer(i.caption), defer(i.readings), defer(i.details))
             .where(
                 i.brand_id == brand,
                 or_(i.project_id.is_not(None), i.stage.is_not(None), i.scheduled_at.is_not(None),
                     i.posts != []),
             )
-            .order_by(i.scheduled_at.desc().nulls_last())
-            .limit(MAX)
+            .order_by(
+                func.coalesce(i.project_id.in_(ids), False).desc(),
+                i.scheduled_at.desc().nulls_last(), i.id,
+            )
+            .limit(2 * MAX)
         )
     )  # fmt: skip
-    # After a hand-over the folder is not read any more; only what was posted still counts.
-    items = [
-        x for x in items
-        if x.source_key.startswith(known)
-        or any(d["state"] == "published" for d in outside(x))
-    ]  # fmt: skip
+    # After a hand-over the folder is not read any more; only what went out still counts.
+    read = {x.id for x in items if x.source_key.startswith(known)}
+    items = [x for x in items if x.id in read or outside(x, followed=False)]
     follows = {x.project_id: x for x in items if x.project_id is not None}
-    same = {x.video_sha256: x for x in items if x.video_sha256 and x.project_id is None}
-    for m in made:  # an older import of the same video, made before projects followed a folder
-        if m.project_id not in follows and (x := same.pop(m.sha256, None)) is not None:
-            follows[m.project_id] = x
+    # The same video, unchanged, in a project that does not follow the folder: an earlier import.
+    same: dict[str, StudioContentItem] = {}
+    for x in items:
+        had = same.get(x.video_sha256 or "")
+        if x.video_sha256 and (had is None or _rank(x) > _rank(had)):
+            same[x.video_sha256] = x
     out: list[Entry] = []
     told: set[uuid.UUID] = set()
     for proj, rev in rows:
         mine = follows.get(proj.id)
+        if mine is None and not rev.render_required:
+            mine = same.get(sha.get((proj.id, rev.video_asset_id or ""), ""))
         if mine is not None:
             told.add(mine.id)
         whole = rev.video_asset_id is not None
         if rev.render_required:
             whole = (proj.id, rev.visual_hash) in there
-        out.append(
-            from_project(
-                proj, rev, finished=whole, busy=busy[proj.id], approval=active.get(proj.id),
-                posts=posts[proj.id], item=mine,
-            )
+        e = from_project(
+            proj, rev, finished=whole, busy=busy[proj.id], approval=active.get(proj.id),
+            posts=posts[proj.id], item=mine, followed=mine is not None and mine.id in read,
+            cover=sha.get((proj.id, rev.cover_asset_id or "")), versions=versions,
         )  # fmt: skip
+        if archived or e.stage != "archived":
+            out.append(e)
     for item in items:
         # A project that is not among the rows is archived, and was not asked for.
         if item.id in told or item.project_id is not None:
             continue
-        e = from_outside(item)
+        e = from_outside(item, followed=item.id in read)
         if archived or e.stage != "archived":
             out.append(e)
     return out

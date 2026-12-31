@@ -34,25 +34,34 @@ def item(stage: str | None = "completed", *states: tuple[str, str], **more: Any)
 
 def project(
     *, finished: bool = True, busy: tuple[str, ...] = (), approved: bool = False,
-    posts: tuple[tuple[str, str], ...] = (), content: Any = None, edited: bool = False, **more: Any,
+    posts: tuple[tuple[str, str], ...] = (), content: Any = None, edited: bool = False,
+    caption: str = "", cover: str | None = None, sent_revision: int | None = None, **more: Any,
 ) -> lifecycle.Entry:  # fmt: skip
     p = StudioProject(
         **{"id": "p", "brand_id": "b", "state": "active", "current_revision": 3, "updated_at": NOW,
            "review": None, **more}
     )  # fmt: skip
     r = StudioRevision(
-        number=3, title="P", render_required=edited, video_asset_id="v", cover_asset_id=None
+        number=3,
+        title="P",
+        caption=caption,
+        render_required=edited,
+        video_asset_id="v",
+        cover_asset_id=None,
     )
+    old = uuid.uuid4()
     sent = [
         StudioPublication(
+            approval_id=old,
             platform=k, status=s, account_id=uuid.uuid4(), publish_at=NOW, permalink=None,
             published_at=NOW if s == "published" else None, error=None,
         )
         for k, s in posts
     ]  # fmt: skip
     return lifecycle.from_project(
-        p, r, finished=finished, busy=set(busy), posts=sent, item=content,
-        approval=StudioApproval(revision=3) if approved else None,
+        p, r, finished=finished, busy=set(busy), posts=sent, item=content, cover=cover,
+        versions={old: sent_revision} if sent_revision else None,
+        approval=StudioApproval(id=uuid.uuid4(), revision=3) if approved else None,
     )  # fmt: skip
 
 
@@ -135,6 +144,62 @@ def test_what_was_edited_after_its_program_finished_it() -> None:
     # A reserve that was changed here needs a decision here.
     assert project(edited=True, content=item("completed")).stage == "waiting"
     assert project(content=item("completed", synced={"waiting": "v2"})).changed == "newer_video"
+
+
+def test_a_failed_post_of_an_earlier_version_does_not_hide_the_new_one() -> None:
+    e = project(posts=(("instagram", "failed"),))
+    assert e.stage == "waiting" and e.destinations[0]["state"] == "failed"
+    assert project(approved=True, posts=(("instagram", "failed"),)).stage == "approved"
+    # Online on another platform: that stays the news.
+    both = project(posts=(("instagram", "failed"), ("youtube", "published")))
+    assert both.stage == "partly_published"
+
+
+def test_studios_own_posts_go_before_the_folders_stage() -> None:
+    for own, stage in (("scheduled", "scheduled"), ("published", "published")):
+        for theirs in ("replaced", "retry"):
+            e = project(approved=True, posts=(("instagram", own),), content=item(theirs))
+            assert e.stage == stage
+    assert project(edited=True, content=item("replaced")).stage == "waiting"
+    assert project(content=item("replaced")).stage == "archived"
+
+
+def test_an_edit_needs_a_decision_also_when_the_folder_has_a_newer_video() -> None:
+    e = project(edited=True, content=item("completed", synced={"waiting": "v2"}))
+    assert (e.stage, e.changed) == ("waiting", "newer_video")
+
+
+def test_other_words_than_the_folder_gave_are_an_edit() -> None:
+    left = {"video": "v", "cover": "c", "title": "P", "caption": "Old"}
+    plan = item("scheduled", ("instagram", "waiting"), synced={"left": left})
+    assert project(content=plan, caption="Old").changed is None
+    e = project(content=plan, caption="New")
+    assert (e.stage, e.changed) == ("scheduled", "edited")
+    assert project(content=plan, caption="Old", cover="other").changed == "edited"
+
+
+def test_an_unknown_outcome_is_never_released_again() -> None:
+    sent = {"platform": "instagram", "status": "unconfirmed", "published_at": None, "url": None,
+            "post_id": "1"}  # fmt: skip
+    assert lifecycle.from_outside(item("completed", posts=[sent])).stage == "unconfirmed"
+
+
+def test_one_platform_by_two_ways_is_one_place() -> None:
+    theirs = item("scheduled", ("instagram", "published"), ("youtube", "failed"))
+    e = project(approved=True, posts=(("youtube", "published"),), content=theirs)
+    assert e.stage == "published" and len(e.destinations) == 2
+
+
+def test_after_a_hand_over_the_folders_plans_are_void() -> None:
+    old = item("scheduled", ("instagram", "published"), ("youtube", "scheduled"))
+    e = lifecycle.from_outside(old, followed=False)
+    assert e.stage == "published" and len(e.destinations) == 1
+
+
+def test_a_video_changed_after_it_was_posted_says_so() -> None:
+    e = project(posts=(("instagram", "published"),), sent_revision=2)
+    assert (e.stage, e.changed) == ("published", "edited")
+    assert project(posts=(("instagram", "published"),), sent_revision=3).changed is None
 
 
 def test_the_time_that_matters() -> None:

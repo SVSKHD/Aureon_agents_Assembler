@@ -518,8 +518,10 @@ are one entry. `managed` says who decides (`studio` or `outside`), `counts` hold
 | `archived` | put away, or replaced by another reel; only listed with `stage=archived` |
 
 - What a program outside planned or posted never waits for an approval here: that program released it.
-- `changed` is `edited` when such a reel was changed in Studio (its program still posts its own video) and
-  `newer_video` when the folder has a newer video than the project shows.
+- `changed` is `edited` when a video was changed in Studio after it was posted, or after its own program finished
+  it (that program still posts its own video and texts), and `newer_video` when the folder has a newer video.
+- An unchanged copy of a video in another project stands where the video stands.
+- A post that failed for an earlier version stays among `destinations` and does not hold back the new version.
 - `POST .../projects/{id}/changes {revision, note}` sends a version back (`approve`). It belongs to that
   revision, so the next save answers it. An approved version has to be withdrawn first. It does not stop a
   program outside. AI tools cannot call it.

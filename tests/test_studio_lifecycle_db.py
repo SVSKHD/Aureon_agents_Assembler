@@ -11,7 +11,12 @@ from sqlalchemy import event, func, select, update
 
 from app.core.config import Settings
 from app.models.auth import AuditEvent
-from app.models.studio import StudioContentItem, StudioProject
+from app.models.studio import (
+    StudioAsset,
+    StudioContentItem,
+    StudioProject,
+    StudioRevision,
+)
 from app.studio.settings import set_studio_settings
 from tests.studio_helpers import (
     BRAND,
@@ -163,6 +168,32 @@ async def test_archived_ones_only_when_asked_and_other_brands_never(follow: Foll
     assert (await env.get("b", f"{URL}/lifecycle")).status_code == 404
     assert (await env.get("a", f"{URL.replace(BRAND, 'svskhd')}/lifecycle")).status_code == 404
     assert (await env.get("a", f"{URL}/lifecycle?stage=nonsense")).status_code == 422
+
+
+async def test_every_unchanged_copy_of_a_posted_video_is_published(follow: Follow) -> None:
+    """An import from before projects followed the folder never waits for a decision."""
+    await follow.minutes()
+    async with follow.env.maker() as db, db.begin():
+        item = await db.scalar(select(StudioContentItem).where(StudioContentItem.project_id == PID))
+        assert item is not None
+        old = {"brand_id": BRAND, "project_id": "old-import"}
+        made = await db.get(StudioProject, (BRAND, PID))
+        assert made is not None
+        rev = await db.scalar(select(StudioRevision).where(StudioRevision.project_id == PID))
+        files = list(await db.scalars(select(StudioAsset).where(StudioAsset.project_id == PID)))
+        assert rev is not None and files
+        for row, over in (
+            (made, {"id": "old-import", "folder": "old-import"}), (rev, old), *((x, old) for x in files)
+        ):  # fmt: skip
+            columns = {c.key for c in type(row).__mapper__.column_attrs}
+            skip = {"created_at", "updated_at"}
+            values = {k: getattr(row, k) for k in columns - skip if k not in over}
+            db.add(type(row)(**{**values, **over}))
+            await db.flush()
+    for pid in (PID, "old-import"):
+        x = await one(follow.env, pid)
+        assert (x["stage"], x["managed"]) == ("partly_published", "outside"), pid
+    assert (await look(follow.env, query="?stage=waiting"))["items"] == []
 
 
 async def test_the_number_of_queries_does_not_grow_with_the_projects(follow: Follow) -> None:

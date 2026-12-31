@@ -191,6 +191,7 @@ async def get_lifecycle(
     done = {"published", "partly_published", "failed", "unconfirmed", "archived"}
     ahead = sorted((e for e in picked if e.stage not in done), key=lifecycle.order)
     past = sorted((e for e in picked if e.stage in done), key=lifecycle.order, reverse=True)
+    past.sort(key=lambda e: e.at is None)
     items = [*ahead, *past][:limit]
     return StudioLifecycleOut.model_validate(
         {"counts": counts, "total": len(picked),
