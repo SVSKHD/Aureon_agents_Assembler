@@ -25,4 +25,4 @@ once more and never mixes with old ones.
 | three | MIT |
 | idb-keyval | Apache-2.0 |
 | vite (build only) | MIT |
-| Geist, Geist Mono, Noto Sans Telugu (`@fontsource-variable/*`) | SIL Open Font License 1.1 |
+| Geist, Geist Mono, Noto Sans Telugu, Montserrat, Baloo Tammudu 2 (`@fontsource-variable/*`), Anton, Ramabhadra (`@fontsource/*`) | SIL Open Font License 1.1 |

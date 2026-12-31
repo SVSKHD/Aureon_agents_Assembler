@@ -18,6 +18,11 @@ the editor nor a browser.
 
 ## Making them again
 
+The answers to the patches alone, for a newer editor: `make/again.py`. On 31 December 2026 it changed 26 of 500, all of them cuts
+through a layer with word times: the parts keep every word since then.
+
+Everything:
+
 Only when the editor changes. Copy `make/main.ts`, `index.html` and `vite.config.mjs` beside a
 checkout of the editor with its packages installed, build, and run `make/make.py` (its first lines
 say how; `CHROME` names the browser). Look at every difference before committing it: each is a change of

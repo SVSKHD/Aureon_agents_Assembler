@@ -13,7 +13,16 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from app.studio import claude_project, compose, documents, patches, proposals, renders, templates
+from app.studio import (
+    claude_project,
+    compose,
+    documents,
+    drawable,
+    patches,
+    proposals,
+    renders,
+    templates,
+)
 from app.studio.edits import SetScene
 from app.studio.errors import StudioError
 
@@ -316,3 +325,25 @@ def test_the_last_frame_of_a_file_may_be_used() -> None:
             with pytest.raises(StudioError):
                 longer = {**clip, "duration": frames + 1}
                 documents._check_sources({"fps": fps, "clips": [longer]}, length)
+
+
+def test_a_cut_keeps_repeated_movement_and_keeping_the_pitch_only_mixes_again() -> None:
+    p = copy.deepcopy(PROJECTS["demo-motiondozze"])
+    c = next(c for c in p["clips"] if c.get("words") and c["duration"] > 20)
+    c |= {"playback": {"mode": "loop"}, "keyframes": [
+        {"prop": "x", "frame": f, "value": v, "easing": "linear"} for f, v in ((0, 10), (9, 90))
+    ]}  # fmt: skip
+    for part, a in ((patches._piece(p, c, 0, 15, lambda i: None), 0),
+                    (patches._piece(p, c, 15, 20, lambda i: None), 15)):  # fmt: skip
+        assert len(part["words"]) == len(c["words"])
+        for f in range(part["duration"]):
+            assert drawable.moving(part, f) + a == pytest.approx(drawable.moving(c, f + a))
+
+    def keys(p: dict[str, Any]) -> dict[str, str]:
+        return {x.id: x.key for x in renders.native_parts(p, {k: k for k in ASSETS}, MEDIA)}
+
+    q = copy.deepcopy(p)
+    heard = next(c for c in q["clips"] if c["track"] == "voiceover" and c["volume"])
+    heard["keepPitch"] = True
+    a, b = keys(p), keys(q)
+    assert [k for k in a if a[k] != b[k]] == ["sound"]

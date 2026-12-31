@@ -276,7 +276,8 @@ _PHASE_2 = """- Give every scene its "meta": the role in the story, the spoken s
 - Layers that come back in several scenes belong in "compositions" once; each use is a clip with
   "comp". A composition cannot contain another one.
 - effects.json lists the effects of the editor with their parameters; use no others.
-- Use the fonts Geist or Geist Mono for text layers. List scripts that made a picture as assets
+- Use the fonts Geist, Geist Mono, Montserrat, Anton, Baloo Tammudu 2 or Ramabhadra for text
+  layers; the last two are drawn for Telugu. List scripts that made a picture as assets
   with role source. Leave out "origin" and "rendered": Studio fills them in.
 """
 EDITABLE_PROJECT = {

@@ -291,15 +291,18 @@ def _piece(p: Doc, c: Doc, a: int, b: int, info: Info, cid: str | None = None) -
     out = {
         **c, "id": cid or c["id"], "start": c["start"] + a, "duration": b - a,
         "sourceIn": _shifted(p, c, a, info),
-        "keyframes": _slice_keys(c, a, b),
+        # Repeated movement goes by the whole span of its keys.
+        "keyframes": _slice_keys(c, a, b)
+        if (c.get("playback") or {}).get("mode", "once") == "once"
+        else [{**k, "frame": k["frame"] - a} for k in c["keyframes"]],
     }  # fmt: skip
     for name, more in (("lead", a), ("trail", c["duration"] - b)):
         out.pop(name, None)
         if value := (c.get(name) or 0) + more:
             out[name] = value
     if c.get("words") is not None:
-        words = [{**w, "from": w["from"] - a, "to": w["to"] - a} for w in c["words"]]
-        out["words"] = [w for w in words if w["to"] > 0 and w["from"] < b - a]
+        # All of them: an effect finds its word by counting, and the text stays whole.
+        out["words"] = [{**w, "from": w["from"] - a, "to": w["to"] - a} for w in c["words"]]
     return out
 
 

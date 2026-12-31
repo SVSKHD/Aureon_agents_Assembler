@@ -4,7 +4,7 @@
  * Drawing is a pure function of (project, frame, loaded resources).
  */
 import { expand } from '../compose'
-import type { Asset, Clip, Project, Scene } from '../types'
+import { ONE_WEIGHT, type Asset, type Clip, type Font, type Project, type Scene } from '../types'
 import { sceneAt, sceneStarts } from '../frames'
 import { transformAt, valueAt, keysOf } from '../keyframes'
 import { lookAt, fadeAt } from '../fx/evaluate'
@@ -49,19 +49,19 @@ function buffer(name: string, W: number, H: number) {
   return g
 }
 
-export interface World { x: number; y: number; scaleX: number; scaleY: number; rotation: number; opacity: number; anchorX: number; anchorY: number }
+export interface World { x: number; y: number; scaleX: number; scaleY: number; rotation: number; opacity: number; anchorX: number; anchorY: number; /** -1 where the layers it follows mirror it: its own turn and the ways of its effects run the other way */ mx: number; my: number }
 /** A layer's transform in frame pixels, following its parent chain. */
 export function worldAt(p: Project, c: Clip, frame: number, W: number, H: number, seen = new Set<string>()): World {
   const starts = c.sceneId ? sceneStarts(p)[c.sceneId] ?? 0 : 0
   const local = Math.max(0, Math.min(c.duration - 1, frame - starts - c.start))
   const t = transformAt(c, local)
-  const own = { scaleX: t.scale * t.scaleX, scaleY: t.scale * t.scaleY, rotation: t.rotation, opacity: t.opacity, anchorX: t.anchorX, anchorY: t.anchorY }
+  const own = { scaleX: t.scale * t.scaleX, scaleY: t.scale * t.scaleY, rotation: t.rotation, opacity: t.opacity, anchorX: t.anchorX, anchorY: t.anchorY, mx: 1, my: 1 }
   const parent = c.parentId && !seen.has(c.id) ? p.clips.find((x) => x.id === c.parentId) : undefined
   if (!parent) return { ...own, x: (t.x / 100) * W, y: (t.y / 100) * H }
   seen.add(c.id)
   const up = worldAt(p, parent, frame, W, H, seen)
-  const dx = ((t.x - 50) / 100) * W * up.scaleX, dy = ((t.y - 50) / 100) * H * up.scaleY, a = (up.rotation * Math.PI) / 180
-  return { ...own, x: up.x + dx * Math.cos(a) - dy * Math.sin(a), y: up.y + dx * Math.sin(a) + dy * Math.cos(a), scaleX: own.scaleX * up.scaleX, scaleY: own.scaleY * up.scaleY, rotation: own.rotation + up.rotation, opacity: own.opacity * up.opacity }
+  const dx = ((t.x - 50) / 100) * W * up.scaleX, dy = ((t.y - 50) / 100) * H * up.scaleY, a = (up.rotation * Math.PI) / 180, mx = up.scaleX < 0 ? -1 : 1, my = up.scaleY < 0 ? -1 : 1
+  return { ...own, mx, my, x: up.x + dx * Math.cos(a) - dy * Math.sin(a), y: up.y + dx * Math.sin(a) + dy * Math.cos(a), scaleX: own.scaleX * up.scaleX, scaleY: own.scaleY * up.scaleY, rotation: own.rotation * mx * my + up.rotation, opacity: own.opacity * up.opacity }
 }
 export function cameraAt(scene: Scene, local: number) {
   const k = scene.camera?.keyframes ?? [], at = (prop: string, d: number) => valueAt(keysOf({ keyframes: k }, prop), local, d)
@@ -74,15 +74,20 @@ function applyCamera(g: CanvasRenderingContext2D, cam: ReturnType<typeof cameraA
   g.translate(W / 2, H / 2); g.scale(z, z); g.rotate((-cam.roll * depth * Math.PI) / 180); g.translate(-W / 2 - (cam.x / 100) * W * depth, -H / 2 - (cam.y / 100) * H * depth)
 }
 
-const family = (f?: string) => (f === 'Geist Mono' ? "'Geist Mono Variable', monospace" : f === 'Georgia' ? 'Georgia, serif' : "'Geist Variable', 'Noto Sans Telugu Variable', sans-serif")
-export const fontSpecs = (p: Project) => [...new Set(expand(p).clips.filter((c) => c.text !== undefined && c.style).map((c) => `${c.style!.weight} 40px ${family(c.style!.font)}`))]
+const TELUGU = "'Noto Sans Telugu Variable', sans-serif", FAMILY: Record<Font, string> = {
+  Geist: `'Geist Variable', ${TELUGU}`, 'Geist Mono': "'Geist Mono Variable', monospace", Georgia: 'Georgia, serif',
+  Montserrat: `'Montserrat Variable', ${TELUGU}`, Anton: `'Anton', 'Ramabhadra', ${TELUGU}`, 'Baloo Tammudu 2': `'Baloo Tammudu 2 Variable', ${TELUGU}`, Ramabhadra: `'Ramabhadra', ${TELUGU}`,
+}
+const family = (f?: Font) => FAMILY[f ?? 'Geist'] ?? FAMILY.Geist
+const weightOf = (s?: { font: Font; weight: number }) => (s && ONE_WEIGHT.includes(s.font) ? 400 : s?.weight ?? 700)
+export const fontSpecs = (p: Project) => [...new Set(expand(p).clips.filter((c) => c.text !== undefined && c.style).map((c) => `${weightOf(c.style)} 40px ${family(c.style!.font)}`))]
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
 /** Telugu and other complex scripts must be split by grapheme, not code point. */
 export const graphemes = (w: string) => (segmenter ? [...segmenter.segment(w)].map((s) => s.segment) : [...w])
 
 interface TextLayout { lines: string[]; size: number; lh: number; w: number; h: number; font: string }
 function layoutText(g: CanvasRenderingContext2D, c: Clip, look: Look, text: string, W: number): TextLayout {
-  const size = ((c.style?.size ?? 7) / 100) * W, font = `${c.style?.weight ?? 700} ${size}px ${family(c.style?.font)}`
+  const size = ((c.style?.size ?? 7) / 100) * W, font = `${weightOf(c.style)} ${size}px ${family(c.style?.font)}`
   g.font = font; g.letterSpacing = `${(look.textStyle.tracking ?? 0) * size}px`
   const paras = text.split('\n'), lines: string[] = []
   const max = c.track === 'logo' ? Math.max(1, ...paras.map((l) => g.measureText(l).width)) : W * 0.86
@@ -255,9 +260,9 @@ const blendOf = (b?: string) => (b && b !== 'normal' ? b : 'source-over') as Glo
 export function layerBox(p: Project, frame: number, item: Item, res: Resources, W: number, H: number) {
   const { clip: c, local } = item, g = buffer('measure', 2, 2)
   const look = lookAt(c, local, p.fps), t = worldAt(p, c, frame, W, H), size = contentOf(g, p, c, local, look, res, W, H)
-  const sx = t.scaleX * look.sx, sy = t.scaleY * look.sy, rot = t.rotation + look.rotate
+  const sx = t.scaleX * look.sx, sy = t.scaleY * look.sy, rot = t.rotation + look.rotate * t.mx * t.my
   const a = (rot * Math.PI) / 180, ox = (0.5 - t.anchorX / 100) * size.w * sx, oy = (0.5 - t.anchorY / 100) * size.h * sy
-  let cx = t.x + (look.dx / 100) * W + ox * Math.cos(a) - oy * Math.sin(a), cy = t.y + (look.dy / 100) * H + ox * Math.sin(a) + oy * Math.cos(a)
+  let cx = t.x + (look.dx / 100) * t.mx * W + ox * Math.cos(a) - oy * Math.sin(a), cy = t.y + (look.dy / 100) * t.my * H + ox * Math.sin(a) + oy * Math.cos(a)
   let w = size.w * sx, h = size.h * sy
   const scene = p.scenes.find((s) => s.id === c.sceneId), depth = depthOf(c)
   if (scene && depth) {
@@ -275,8 +280,8 @@ function drawLayer(into: CanvasRenderingContext2D, p: Project, frame: number, it
   const size = contentOf(into, p, c, local, look, res, W, H), cam = cameraAt(scene, local0)
   const place = (g: CanvasRenderingContext2D) => {
     applyCamera(g, cam, depthOf(c), W, H)
-    g.translate(t.x + (look.dx / 100) * W, t.y + (look.dy / 100) * H)
-    g.rotate(((t.rotation + look.rotate) * Math.PI) / 180); g.scale(t.scaleX * look.sx, t.scaleY * look.sy)
+    g.translate(t.x + (look.dx / 100) * t.mx * W, t.y + (look.dy / 100) * t.my * H)
+    g.rotate(((t.rotation + look.rotate * t.mx * t.my) * Math.PI) / 180); g.scale(t.scaleX * look.sx, t.scaleY * look.sy)
     g.translate((0.5 - t.anchorX / 100) * size.w, (0.5 - t.anchorY / 100) * size.h)
   }
   const filter = filterOf(c, look, W)

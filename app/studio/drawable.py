@@ -148,6 +148,8 @@ def sound(heard: list[dict[str, Any]], tracks: list[dict[str, Any]]) -> list[str
             no.add("reverse")
         if any(k["prop"] == "speed" for k in c.get("keyframes") or []):
             no.add("keyframes:speed")
+        if c.get("keepPitch") and c.get("speed", 1) != 1:
+            no.add("keepPitch")
         fx = c.get("audioFx") or {}
         if any(fx.get(k) for k in ("low", "mid", "high", "compress", "limit")):
             no.add("audioFx")
@@ -218,8 +220,7 @@ def value(rows: list[dict[str, Any]], prop: str, frame: float, base: float) -> f
 
 def moving(c: dict[str, Any], frame: float) -> float:
     """The frame at which the keyframes are read. `playback` repeats the animation, not the film."""
-    lead = c.get("lead") or 0
-    at = frame + lead
+    at = frame  # counted from the start of a part, as its keys are
     mode = (c.get("playback") or {}).get("mode", "once")
     frames = [k["frame"] for k in c.get("keyframes") or [] if k["prop"] != "speed"]
     if mode != "once" and frames and (span := max(frames) - min(frames)) > 0:
@@ -229,7 +230,7 @@ def moving(c: dict[str, Any], frame: float) -> float:
         elif at >= a:
             m = (at - a) % (span if mode == "loop" else 2 * span)
             at = a + (m if m <= span else 2 * span - m)
-    return at - lead
+    return at
 
 
 def fade(c: dict[str, Any], frame: float) -> float:

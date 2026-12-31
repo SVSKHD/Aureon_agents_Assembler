@@ -500,6 +500,45 @@
   "category": "text"
  },
  {
+  "id": "keywords",
+  "version": 1,
+  "params": [
+   {
+    "key": "words",
+    "label": "Words, with commas between",
+    "type": "text",
+    "def": ""
+   },
+   {
+    "key": "color",
+    "label": "Colour",
+    "type": "color",
+    "def": "#ffd23f",
+    "keyframe": true
+   },
+   {
+    "key": "scale",
+    "label": "Size",
+    "type": "number",
+    "def": 1.08,
+    "min": 1,
+    "max": 1.6,
+    "step": 0.01,
+    "keyframe": false
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": true,
+  "kinds": [
+   "text"
+  ],
+  "deps": [],
+  "name": "Highlight chosen words",
+  "category": "text",
+  "note": "Put it after an entrance or karaoke in the list."
+ },
+ {
   "id": "karaoke",
   "version": 1,
   "params": [

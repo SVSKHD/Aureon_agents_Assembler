@@ -155,11 +155,12 @@ function piece(p: Project, c: Clip, from: number, to: number, info?: SourceInfo,
   const out: Clip = { ...c, id, start: c.start + from, duration: to - from,
     // fractional source positions are kept, so repeated cuts never drift
     sourceIn: isTimed(c) && c.extend !== 'freeze' ? settled(c, c.sourceIn + sourceSpan(p, c, from), info) : c.sourceIn,
-    keyframes: sliceKeyframes(c, from, to) }
+    // repeated movement goes by the whole span of its keys
+    keyframes: (c.playback?.mode ?? 'once') === 'once' ? sliceKeyframes(c, from, to) : c.keyframes.map((k) => ({ ...k, frame: k.frame - from })) }
   const lead = (c.lead ?? 0) + from, trail = (c.trail ?? 0) + (c.duration - to)
   if (lead) out.lead = lead; else delete out.lead
   if (trail) out.trail = trail; else delete out.trail
-  if (c.words) out.words = c.words.map((w) => ({ ...w, from: w.from - from, to: w.to - from })).filter((w) => w.to > 0 && w.from < to - from)
+  if (c.words) out.words = c.words.map((w) => ({ ...w, from: w.from - from, to: w.to - from })) // all of them: an effect finds its word by counting, and the text stays whole
   return out
 }
 /** Split at an absolute timeline frame. */
@@ -230,7 +231,7 @@ export function mergeBlocker(p: Project, a: Clip, b: Clip, info?: SourceInfo): s
   if (a.trackId !== b.trackId || a.sceneId !== b.sceneId || a.start + a.duration !== b.start) return 'Only adjacent clips on one track in one scene can be merged.'
   if (a.assetId !== b.assetId || a.text !== b.text) return 'The clips come from different sources.'
   const json = (v: unknown) => JSON.stringify(v ?? null)
-  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['direction', a.reverse ?? false, b.reverse ?? false], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
+  const settings: [string, unknown, unknown][] = [['volume', a.volume, b.volume], ['speed', a.speed, b.speed], ['direction', a.reverse ?? false, b.reverse ?? false], ['pitch', a.keepPitch ?? false, b.keepPitch ?? false], ['source frame rate', a.sourceFps, b.sourceFps], ['end-of-source mode', a.extend, b.extend],
     ['audio processing', a.audioFx, b.audioFx], ['position or size', a.transform, b.transform], ['text style', a.style, b.style], ['effects', a.effects?.map((e) => [e.id, e.on, e.params]), b.effects?.map((e) => [e.id, e.on, e.params])],
     ['colour preset', a.effect, b.effect], ['crop, mask or fit', [a.crop, a.mask, a.fit], [b.crop, b.mask, b.fit]], ['adjustments', a.adjust, b.adjust], ['blend mode', a.blend, b.blend], ['shape', a.shape, b.shape], ['visibility', a.hidden, b.hidden]]
   const differ = settings.filter(([, x, y]) => json(x) !== json(y)).map(([n]) => n)
@@ -531,7 +532,7 @@ export function pasteAttributes(p: Project, from: Clip, ids: string[], what: Att
     if (what.includes('style') && from.style && c.text !== undefined) v.style = { ...from.style }
     if (what.includes('volume')) v.volume = from.volume
     if (what.includes('speed')) {
-      v.speed = from.speed
+      v.speed = from.speed; v.keepPitch = from.keepPitch
       const own = v.keyframes ?? c.keyframes, ramp = from.keyframes.filter((k) => k.prop === 'speed')
       if (ramp.length || own.some((k) => k.prop === 'speed')) v.keyframes = [...own.filter((k) => k.prop !== 'speed'), ...ramp.map((k) => ({ ...k }))]
     }

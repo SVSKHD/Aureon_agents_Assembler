@@ -45,7 +45,7 @@ SILENT_TRACKS = frozenset(
     }
 )  # fmt: skip
 LABELS = frozenset({"name", "locked", "groupId"})
-SOUND_FIELDS = frozenset({"volume", "audioFx"})
+SOUND_FIELDS = frozenset({"volume", "audioFx", "keepPitch"})
 LOOK_FIELDS = frozenset(
     {
         "transform", "style", "effects", "effect", "crop", "mask", "adjust", "blend", "fit", "text",

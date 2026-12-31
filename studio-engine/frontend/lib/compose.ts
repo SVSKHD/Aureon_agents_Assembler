@@ -6,6 +6,7 @@ import type { Clip, Composition, Project } from './types'
 import { EditError, makeClip, addTrack, isLocked } from './ops'
 import { uid } from './ids'
 
+const TRANSFORM = new Set<string>(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'anchorX', 'anchorY'])
 const cache = new WeakMap<Project, Project>()
 /** Composition layers live on a shape track; older projects may not have one. */
 const withShapeTrack = (p: Project) => (p.tracks.some((t) => t.type === 'shape') ? p : addTrack(p, 'shape'))
@@ -55,15 +56,18 @@ export function unpack(p: Project, clipId: string): Project {
   const c = p.clips.find((x) => x.id === clipId), comp = p.compositions?.find((x) => x.id === c?.comp)
   if (!c || !comp) throw new EditError('Select a composition layer.')
   const map = new Map(comp.clips.map((k) => [k.id, uid('clip')]))
-  const t = c.transform
+  const t = c.transform, moves = (k: Clip) => !!k.motionPath || k.keyframes.some((x) => TRANSFORM.has(x.prop))
+  // a placement that moves, turns, stretches or mirrors cannot be written into still values: the layers then follow an empty one that keeps it
+  const holds = moves(c) || !!t.rotation || (t.scaleX ?? 1) !== 1 || (t.scaleY ?? 1) !== 1 || comp.clips.some((k) => !k.parentId && moves(k))
   const own = comp.clips.flatMap((k) => {
     const duration = Math.min(k.duration, c.duration - k.start)
     if (duration < 1) return []
     // top-level children take on the instance's placement
-    const transform = k.parentId ? k.transform : { ...k.transform, x: t.x + (k.transform.x - 50) * t.scale, y: t.y + (k.transform.y - 50) * t.scale, scale: k.transform.scale * t.scale, opacity: k.transform.opacity * t.opacity, rotation: k.transform.rotation + t.rotation }
-    return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, transform, parentId: k.parentId ? map.get(k.parentId) : undefined }]
+    const transform = holds || k.parentId ? k.transform : { ...k.transform, x: t.x + (k.transform.x - 50) * t.scale, y: t.y + (k.transform.y - 50) * t.scale, scale: k.transform.scale * t.scale, opacity: k.transform.opacity * t.opacity, rotation: k.transform.rotation + t.rotation }
+    return [{ ...k, id: map.get(k.id)!, sceneId: c.sceneId, start: c.start + k.start, duration, hidden: k.hidden || c.hidden, volume: k.volume * c.volume, transform, parentId: k.parentId ? map.get(k.parentId) : holds ? c.id : undefined }]
   })
-  return { ...p, clips: [...p.clips.filter((x) => x.id !== clipId), ...own] }
+  const holder: Clip = { ...c, name: `${c.name} (place)`.slice(0, 80) }; delete holder.comp
+  return { ...p, clips: [...p.clips.flatMap((x) => (x.id !== clipId ? [x] : holds ? [holder] : [])), ...own] }
 }
 /** Changes one layer inside a composition, and with it every place the composition is used. */
 export function updateInside(p: Project, compId: string, clipId: string, patch: Pick<Partial<Clip>, 'text' | 'style'>): Project {
