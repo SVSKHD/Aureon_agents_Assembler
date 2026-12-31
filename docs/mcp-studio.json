@@ -144,6 +144,11 @@
    "level": "edit",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/cuts"
   },
+  "estimate_edits": {
+   "about": "The most propose_edits can cost for this wish. Free; asks nobody.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/edit-proposals/estimate"
+  },
   "export_video": {
    "about": "Render a revision. Only changed parts are made again.",
    "level": "edit",

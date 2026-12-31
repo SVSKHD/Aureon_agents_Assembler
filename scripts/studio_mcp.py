@@ -182,6 +182,10 @@ TOOLS: dict[str, Tool] = {
         "COSTS MONEY, at most max_usd. Claude makes a new editable project, or only the missing "
         "parts, narration or files of one.",
     ),
+    "estimate_edits": _t(
+        "edit", "post", f"{P}/edit-proposals/estimate",
+        "The most propose_edits can cost for this wish. Free; asks nobody.",
+    ),
     "propose_edits": _t(
         "spend", "post", f"{P}/edit-proposals",
         "COSTS MONEY (one small AI answer). Edits for one scene from a wish. Nothing is saved.",

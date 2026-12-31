@@ -80,6 +80,12 @@ class TestEditableDelivery(unittest.TestCase):
                 for clip in self.timeline["clips"]:
                     clip["transform"].update(change)
                 self.assert_refused()
+        # A mirrored layer is visible.
+        self.assertTrue(
+            delivery._shown(
+                {"transform": {"opacity": 1, "scale": 1, "scaleX": -1}, "keyframes": []}, {}
+            )
+        )
         # A layer that fades in from nothing is visible.
         for clip in self.timeline["clips"]:
             clip["transform"] = {"x": 50, "y": 50, "scale": 1, "rotation": 0, "opacity": 0}

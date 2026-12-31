@@ -6697,6 +6697,29 @@
     ],
     "type": "object"
    },
+   "StudioProposalEstimateOut": {
+    "properties": {
+     "input_tokens": {
+      "type": "integer"
+     },
+     "max_cost_usd": {
+      "type": "string"
+     },
+     "max_output_tokens": {
+      "type": "integer"
+     },
+     "model": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "model",
+     "input_tokens",
+     "max_output_tokens",
+     "max_cost_usd"
+    ],
+    "type": "object"
+   },
    "StudioProposalIn": {
     "additionalProperties": false,
     "properties": {
@@ -6708,6 +6731,22 @@
       },
       "maxItems": 200,
       "type": "array"
+     },
+     "frames": {
+      "anyOf": [
+       {
+        "items": {
+         "minimum": 0.0,
+         "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "instructions": {
       "maxLength": 2000,
@@ -6813,6 +6852,9 @@
      "frames_before": {
       "type": "integer"
      },
+     "input_tokens": {
+      "type": "integer"
+     },
      "kept_parts": {
       "items": {
        "type": "string"
@@ -6832,6 +6874,9 @@
        }
       ]
      },
+     "output_tokens": {
+      "type": "integer"
+     },
      "summary": {
       "type": "string"
      }
@@ -6846,7 +6891,9 @@
      "frames_before",
      "frames_after",
      "model",
-     "cost_usd"
+     "cost_usd",
+     "input_tokens",
+     "output_tokens"
     ],
     "type": "object"
    },
@@ -13240,6 +13287,78 @@
      }
     },
     "summary": "Propose Edits",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/edit-proposals/estimate": {
+   "post": {
+    "description": "The most `propose_edits` can cost for this wish. Asks nobody and spends nothing.",
+    "operationId": "estimate_edits_api_v1_studio_brands__brand__projects__project_id__edit_proposals_estimate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioProposalIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioProposalEstimateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Estimate Edits",
     "tags": [
      "studio"
     ],

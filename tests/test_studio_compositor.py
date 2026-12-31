@@ -158,6 +158,25 @@ def test_layers_opacity_and_blending(st: Studio) -> None:
         assert shot(st, t)[10, 10].tolist() == want, mode
 
 
+def test_a_mirrored_layer() -> None:
+    from app.studio.compositor import Pose, place
+
+    left = np.zeros((4, 6, 4), np.float32)
+    left[..., 3] = 1
+    left[:, :2, 0] = 1  # red on the left, black on the right
+    for sx, sy in ((1, 1), (-1, 1), (-1, -1), (-2, 2)):
+        canvas = np.zeros((20, 40, 4), np.float32)
+        place(canvas, left, Pose(20, 10, sx, sy, 0, 1), "normal")
+        red = np.flatnonzero(canvas[10, :, 0] > 0.6)
+        reach = (3 * abs(sx), 1 * abs(sx))  # from the centre: where red ends and begins
+        want = (20 - reach[0], 20 - reach[1] - 1) if sx > 0 else (20 + reach[1], 20 + reach[0] - 1)
+        assert (red.min(), red.max()) == want, (sx, sy)
+        assert np.isclose(canvas[10, 20, 3], 1)
+    canvas = np.zeros((20, 40, 4), np.float32)
+    place(canvas, left, Pose(20, 10, 0, 1, 0, 1), "normal")
+    assert not canvas.any()
+
+
 def test_moving_turning_and_fading(st: Studio) -> None:
     keys = [{"prop": "x", "frame": 0, "value": 0}, {"prop": "x", "frame": 20, "value": 100}]
     t = timeline(box("a", "#ffffff", 25, 25, keyframes=keys))

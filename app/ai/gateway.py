@@ -103,6 +103,13 @@ def _content_chars(messages: Sequence[dict[str, Any]]) -> int:
     return total
 
 
+def prompt_chars(
+    system: str, messages: Sequence[dict[str, Any]], tools: Sequence[dict[str, Any]] = ()
+) -> int:
+    """What the cost of a prompt is reserved for. Used by a caller that names a price beforehand."""
+    return len(system) + _content_chars(messages) + len(json.dumps(tools, default=str))
+
+
 class GatewayError(Exception):
     code = "ai_error"
     status = 502
@@ -239,6 +246,10 @@ class CallResult:
     usage_id: int
 
     @property
+    def tokens(self) -> TokenUsage:
+        return _usage(self.message)
+
+    @property
     def text(self) -> str:
         return "".join(b.text for b in self.message.content if b.type == "text").strip()
 
@@ -341,10 +352,9 @@ class ClaudeGateway:
         sent = red.messages(messages)
         system_text = red.text(system)
         tool_defs = _with_cache(tools)
-        prompt_chars = len(system_text) + _content_chars(sent)
-        prompt_chars += len(json.dumps(tool_defs, default=str))
+        chars = prompt_chars(system_text, sent, tool_defs)
         try:
-            estimate = worst_case_usd(s, model, prompt_chars, max_tokens)
+            estimate = worst_case_usd(s, model, chars, max_tokens)
         except NotPriced:
             raise ModelNotPriced(f"{model} has no price (AI_MODEL_PRICES): never called") from None
         try:

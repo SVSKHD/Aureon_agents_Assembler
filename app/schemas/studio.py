@@ -859,9 +859,29 @@ class StudioProposalIn(In):
     scene_id: str | None = Field(max_length=120)
     # Only these clips of it, and no new ones.
     clip_ids: list[Annotated[str, Field(max_length=120)]] = Field(default=[], max_length=200)
+    # Only what is seen from the first to before the second frame, counted from the scene's start.
+    frames: (
+        Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=2, max_length=2)] | None
+    ) = None
     instructions: str = Field(min_length=3, max_length=2000)
 
     _text = field_validator("instructions")(_no_nul)
+
+    @field_validator("frames")
+    @classmethod
+    def _in_order(cls, v: list[int] | None) -> list[int] | None:
+        if v is not None and v[0] >= v[1]:
+            raise ValueError("the second frame must come after the first")
+        return v
+
+
+class StudioProposalEstimateOut(BaseModel):
+    model: str
+    # Counted generously from the length of the text; the answer names the real numbers.
+    input_tokens: int
+    max_output_tokens: int
+    # The most this answer can cost. Nothing was asked and nothing was spent.
+    max_cost_usd: Decimal
 
 
 class StudioProposalOut(BaseModel):
@@ -878,6 +898,9 @@ class StudioProposalOut(BaseModel):
     frames_after: int
     model: str
     cost_usd: Decimal
+    # What Claude read (with what it had kept from before) and what it wrote.
+    input_tokens: int
+    output_tokens: int
 
 
 class StudioTextOut(BaseModel):

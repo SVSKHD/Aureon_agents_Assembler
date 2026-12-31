@@ -83,6 +83,7 @@ def worst_case_usd(
 
 
 __all__ = [
+    "CHARS_PER_TOKEN",
     "CLAUDE_PRICES",
     "NotPriced",
     "TokenUsage",

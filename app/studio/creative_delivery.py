@@ -129,7 +129,7 @@ def _shown(clip: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
     t = clip["transform"]
     moving = {k["prop"] for k in clip["keyframes"]}
     return (t["opacity"] > 0 or "opacity" in moving) and (
-        (t["scale"] > 0 and t.get("scaleX", 1) > 0 and t.get("scaleY", 1) > 0)
+        (t["scale"] > 0 and t.get("scaleX", 1) != 0 and t.get("scaleY", 1) != 0)
         or bool(moving & {"scale", "scaleX", "scaleY"})
     )
 
