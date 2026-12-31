@@ -262,6 +262,7 @@ async def propose_edits(
         new_media=got.answer.new_media, changed_parts=got.changed, kept_parts=got.kept,
         frames_before=got.frames_before, frames_after=got.frames_after,
         model=got.model, cost_usd=got.cost_usd,
+        input_tokens=got.tokens.prompt_tokens, output_tokens=got.tokens.output_tokens,
     )  # fmt: skip
 
 

@@ -123,7 +123,7 @@ def _largest(c: dict[str, Any]) -> float:
         best = 0.0
         for prop in (a, b) if b else (a,):
             keys = [float(k["value"]) for k in c.get("keyframes") or [] if k["prop"] == prop]
-            best = max(best, *(keys or [float(t.get(prop, 1))]))
+            best = max(best, *(abs(v) for v in keys or [float(t.get(prop, 1))]))
         out *= best
     return out
 
@@ -317,7 +317,7 @@ def place(canvas: F32, layer: F32, p: Pose, mode: str) -> None:
     """Draw a premultiplied RGBA layer into the picture."""
     H, W = canvas.shape[:2]
     h, w = layer.shape[:2]
-    if p.opacity <= 0 or p.sx <= 0 or p.sy <= 0:
+    if p.opacity <= 0 or not p.sx or not p.sy:  # below zero: mirrored
         return
     left, top = p.x - w * p.sx / 2, p.y - h * p.sy / 2
     plain = p.turn % 360 == 0

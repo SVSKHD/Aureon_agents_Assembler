@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from app.ai.gateway import BudgetRefused
+from app.ai.pricing import TokenUsage
 from app.core.config import Settings
 from app.studio.creative_delivery import example_timeline
 from app.studio.settings import set_studio_settings
@@ -43,7 +44,10 @@ class Gateway:
             raise self.answer
         text = self.answer if isinstance(self.answer, str) else json.dumps(self.answer)
         return SimpleNamespace(
-            text=text, message=SimpleNamespace(model="m"), cost_usd=Decimal("0.02")
+            text=text,
+            message=SimpleNamespace(model="m"),
+            cost_usd=Decimal("0.02"),
+            tokens=TokenUsage(input_tokens=900, output_tokens=120, cache_read_tokens=100),
         )
 
 
@@ -92,6 +96,7 @@ async def test_a_proposal_saves_nothing_until_a_person_applies_it(
         assert got["changed_parts"] == ["scene:hook"]
         assert got["kept_parts"] == ["scene:explanation"]  # every clip is silent
         assert (got["frames_before"], got["frames_after"], got["cost_usd"]) == (900, 900, "0.02")
+        assert (got["input_tokens"], got["output_tokens"]) == (1000, 120)
         assert ai.calls[0]["budget"] == "studio"
         sent = ai.calls[0]["messages"][0]["content"]
         assert "hook-title" in sent and "explanation-title" not in sent  # only this scene

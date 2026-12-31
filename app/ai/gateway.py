@@ -239,6 +239,10 @@ class CallResult:
     usage_id: int
 
     @property
+    def tokens(self) -> TokenUsage:
+        return _usage(self.message)
+
+    @property
     def text(self) -> str:
         return "".join(b.text for b in self.message.content if b.type == "text").strip()
 

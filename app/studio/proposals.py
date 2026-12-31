@@ -19,6 +19,7 @@ import anyio
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.gateway import ClaudeGateway
+from app.ai.pricing import TokenUsage
 from app.models.studio import StudioAsset, StudioRevision
 from app.studio import creative_delivery, edits, renders
 from app.studio.documents import asset_refs, lengths_of, stable, validate_timeline
@@ -59,6 +60,7 @@ class Proposal:
     frames_after: int
     model: str
     cost_usd: Decimal
+    tokens: TokenUsage
 
 
 def material(
@@ -188,5 +190,5 @@ async def propose(
     return Proposal(
         answer, changed, kept,
         sum(s["duration"] for s in t["scenes"]), sum(s["duration"] for s in new["scenes"]),
-        str(res.message.model), res.cost_usd,
+        str(res.message.model), res.cost_usd, res.tokens,
     )  # fmt: skip

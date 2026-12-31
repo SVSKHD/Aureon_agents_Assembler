@@ -378,12 +378,12 @@
               },
               "scaleX": {
                 "type": "number",
-                "minimum": 0,
+                "minimum": -20,
                 "maximum": 20
               },
               "scaleY": {
                 "type": "number",
-                "minimum": 0,
+                "minimum": -20,
                 "maximum": 20
               },
               "anchorX": {

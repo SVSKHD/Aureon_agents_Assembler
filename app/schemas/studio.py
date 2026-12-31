@@ -878,6 +878,9 @@ class StudioProposalOut(BaseModel):
     frames_after: int
     model: str
     cost_usd: Decimal
+    # What Claude read (with what it had kept from before) and what it wrote.
+    input_tokens: int
+    output_tokens: int
 
 
 class StudioTextOut(BaseModel):

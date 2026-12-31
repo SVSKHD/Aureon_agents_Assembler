@@ -6813,6 +6813,9 @@
      "frames_before": {
       "type": "integer"
      },
+     "input_tokens": {
+      "type": "integer"
+     },
      "kept_parts": {
       "items": {
        "type": "string"
@@ -6832,6 +6835,9 @@
        }
       ]
      },
+     "output_tokens": {
+      "type": "integer"
+     },
      "summary": {
       "type": "string"
      }
@@ -6846,7 +6852,9 @@
      "frames_before",
      "frames_after",
      "model",
-     "cost_usd"
+     "cost_usd",
+     "input_tokens",
+     "output_tokens"
     ],
     "type": "object"
    },
