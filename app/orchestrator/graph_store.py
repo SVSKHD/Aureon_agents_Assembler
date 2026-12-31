@@ -31,7 +31,6 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -1048,8 +1047,8 @@ def _claim(task: OrchTask, s: OrchStep, worker_id: str) -> GraphClaim:
     )
 
 
-def _lookup(values: dict[tuple[str, str], Any]) -> Callable[[str, str], Any]:
-    def get(key: str, path: str) -> Any:
+def _lookup(values: dict[tuple[str, str | None], Any]) -> conditions.Resolver:
+    def get(key: str, path: str | None) -> Any:
         return values.get((key, path), conditions.MISSING)
 
     return get
@@ -1132,7 +1131,9 @@ async def claim_ready_steps(
                     )
                     .where(OrchStep.id.in_([c.step_id for c in claims]))
                 )
-            ).all()
+            )
+            .tuples()
+            .all()
         )
         claims = [replace(c, side_effect=se.get(c.step_id) or "none") for c in claims]
     return claims
@@ -1782,7 +1783,7 @@ async def retry_run(
         if not roots:
             raise TaskError(409, "not_retryable", "none of these steps failed")
     else:
-        roots = {s.step_key for s in top if s.status in retryable}
+        roots = {s.step_key for s in top if s.status in retryable and s.step_key}
     roots = {k for k in roots if k}
     affected = _downstream(steps, roots)
     requeued: list[str] = []

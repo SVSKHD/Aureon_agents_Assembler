@@ -125,15 +125,21 @@ def _install_thread_propagation() -> None:
             function = _with_scope(scope, function)
         return raw_start(function, *args, **kwargs)
 
-    _thread.start_new_thread = start_new_thread  # type: ignore[assignment]
-    _thread.start_new = start_new_thread  # type: ignore[attr-defined]
+    _thread.start_new_thread = start_new_thread
+    _thread.start_new = start_new_thread
 
     pool_submit = concurrent.futures.ThreadPoolExecutor.submit
 
-    def submit(
-        self: concurrent.futures.ThreadPoolExecutor, fn: Callable[..., Any], /, *a: Any, **kw: Any
-    ) -> concurrent.futures.Future[Any]:
-        return pool_submit(self, contextvars.copy_context().run, fn, *a, **kw)
+    # Same signature as Executor.submit (the attribute ThreadPoolExecutor.submit is typed as).
+    def submit[**P, T](
+        self: concurrent.futures.Executor, fn: Callable[P, T], /, *a: P.args, **kw: P.kwargs
+    ) -> concurrent.futures.Future[T]:
+        ctx = contextvars.copy_context()  # captured at submit time, as before
+
+        def call() -> T:
+            return ctx.run(fn, *a, **kw)
+
+        return pool_submit(self, call)
 
     concurrent.futures.ThreadPoolExecutor.submit = submit  # type: ignore[method-assign]
 
