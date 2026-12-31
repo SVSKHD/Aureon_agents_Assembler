@@ -77,8 +77,14 @@ async def test_numbers_from_outside(
             assert (await env.send("a", "POST", f"{url}/refresh")).status_code == 202
             assert (await env.get("a", url)).json()["asked_at"] is not None
             (where / f"{BRAND}.ask").unlink()
-            write(where / f"{BRAND}.json", told(now, views=205))
+            write(where / f"{BRAND}.json", told(now, views=205, full=now.isoformat()))
             await eye.once()
+            # an older file that comes back takes nothing away
+            write(where / f"{BRAND}.json", told(now - timedelta(hours=3), views=1, errors=[]))
+            await eye.once()
+            d = (await env.get("a", url)).json()
+            assert d["posts"][0]["metrics"]["views"] == 205 and len(d["errors"]) == 1
+            assert d["errors"][0]["part"] == "posts"
             r = await env.send("a", "POST", f"{url}/refresh")
             assert (r.status_code, r.json()["detail"]["code"]) == (409, "just_read")
 

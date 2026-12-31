@@ -300,23 +300,23 @@ async def get_results(ctx: CanView, db: DbSession, studio: StudioSettingsDep) ->
         for p in i.posts:
             if p["status"] != "published" or not p["published_at"]:
                 continue
-            now, old = numbers.change(i.readings, p["platform"])
             posts.append(
                 StudioPostResult(
                     content_id=i.id, project_id=i.project_id, title=i.title,
                     platform=p["platform"], url=p["url"], published_at=p["published_at"],
-                    observed_at=now["observed_at"] if now else None,
-                    metrics=now["metrics"] if now else {},
-                    earlier_at=old["observed_at"] if old else None,
-                    earlier=old["metrics"] if old else {},
-                    readings=sum(r["platform"] == p["platform"] for r in i.readings),
+                    **numbers.result(i.readings, p["platform"]),
                 )
             )  # fmt: skip
     where = studio.STUDIO_NUMBERS_DIR
-    asked = await anyio.to_thread.run_sync(numbers.asked, Path(where), ctx.brand) if where else None
+
+    def wish() -> tuple[datetime | None, bool]:
+        folder = Path(where)
+        return numbers.asked(folder, ctx.brand), numbers.can_ask(folder)
+
+    asked, can = await anyio.to_thread.run_sync(wish) if where and row else (None, False)
     return StudioResultsOut.model_validate(
         {"taken_at": said.get("taken"), "next_at": said.get("next"), "asked_at": asked,
-         "can_ask": bool(where and row), "errors": said.get("errors", []),
+         "can_ask": can, "errors": said.get("errors", []),
          "accounts": said.get("accounts", []),
          "posts": sorted(posts, key=lambda p: (p.published_at, p.platform), reverse=True)}
     )  # fmt: skip
@@ -335,7 +335,9 @@ async def refresh_results(ctx: CanEdit, db: DbSession, studio: StudioSettingsDep
     folder, now = Path(studio.STUDIO_NUMBERS_DIR), datetime.now(UTC)
     if had := await anyio.to_thread.run_sync(numbers.asked, folder, ctx.brand):
         return StudioAskedOut(asked_at=had)
-    if now - datetime.fromisoformat(row.status["taken"]) < ASK_GAP:
+    # A run that read one post is no reason to refuse; one that read everything is.
+    full = row.status.get("full")
+    if full and now - datetime.fromisoformat(full) < ASK_GAP:
         raise StudioError(409, "just_read", "The numbers were read less than five minutes ago.")
     try:
         await anyio.to_thread.run_sync(numbers.ask, folder, ctx.brand)

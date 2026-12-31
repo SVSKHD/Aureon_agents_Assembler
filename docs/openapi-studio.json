@@ -6105,6 +6105,13 @@
        }
       ]
      },
+     "older": {
+      "additionalProperties": {
+       "format": "date-time",
+       "type": "string"
+      },
+      "type": "object"
+     },
      "platform": {
       "enum": [
        "instagram",
@@ -6153,6 +6160,7 @@
      "published_at",
      "observed_at",
      "metrics",
+     "older",
      "earlier_at",
      "earlier",
      "readings"
@@ -7553,6 +7561,14 @@
    },
    "StudioReadError": {
     "properties": {
+     "part": {
+      "enum": [
+       "posts",
+       "private",
+       "account"
+      ],
+      "type": "string"
+     },
      "platform": {
       "enum": [
        "instagram",
@@ -7567,6 +7583,7 @@
     },
     "required": [
      "platform",
+     "part",
      "text"
     ],
     "type": "object"

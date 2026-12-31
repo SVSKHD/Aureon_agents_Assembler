@@ -5,16 +5,21 @@ An account that a program outside is in charge of keeps its login there. That pr
 platforms, only reading, and leaves one small file per brand in STUDIO_NUMBERS_DIR. The worker
 takes over what is new. Studio never sees the login, and a number that is missing stays unknown.
 
-    <brand>.json   {"version": 1, "taken": time, "next": time | null,
-                    "errors": [{"platform", "text"}],
+    <brand>.json   {"version": 1, "tried": time of the last attempt, "taken": time of the last
+                    one that brought numbers, "full": the last one that read everything,
+                    "next": time | null,
+                    "errors": [{"platform", "part": posts | private | account, "text"}],
                     "accounts": [{"platform", "account_id", "username",
                                   "days": [{"day", "observed_at", "followers", "posts", "views",
                                             "of_day": {views, reach, profile_visits,
                                                        interactions}}]}],
                     "posts": [{"platform", "post_id", "taken": {platform: time},
                                platform: what the platform answered,
-                               "curve": [[part of the video, watched], …]}]}
-    <brand>.ask    Studio asks for a new reading; the program deletes it when it has begun
+                               "curve": [[part of the video, watched], …], "curve_taken": time}]}
+    <brand>.ask    Studio asks for a new reading; the program deletes it when the answer is there
+
+Both programs write into the folder: it belongs to the program outside, and Studio's user may
+create files in it.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +40,10 @@ PLATFORMS = ("instagram", "youtube", "threads")
 OF_DAY = ("views", "reach", "profile_visits", "interactions")
 # So long each hour keeps its reading; later each day does.
 HOURLY_DAYS = 4
+PARTS = ("posts", "private", "account")
+# A wish that nobody took up; the program outside is not running.
+ASK_LASTS = timedelta(minutes=30)
+DAY = timedelta(days=1)
 
 
 def _time(v: Any) -> str | None:
@@ -105,9 +114,13 @@ def read(folder: Path, brand: str) -> tuple[dict[str, Any], dict[tuple[str, str]
         v = doc.get(name)
         return [as_dict(x) for x in v[:MAX_POSTS]] if isinstance(v, list) else []
 
-    errors = [{"platform": e["platform"], "text": reason(e.get("text")) or "It gave no reason."}
+    errors = [{"platform": e["platform"],
+               "part": e["part"] if e.get("part") in PARTS else "posts",
+               "text": reason(e.get("text")) or "It gave no reason."}
               for e in rows("errors") if e.get("platform") in PLATFORMS]  # fmt: skip
-    status = {"taken": at, "next": _time(doc.get("next")), "errors": errors[:20],
+    status = {"tried": max(at, _time(doc.get("tried")) or at), "taken": at,
+              "full": _time(doc.get("full")), "next": _time(doc.get("next")),
+              "errors": errors[:20],
               "accounts": [a for x in rows("accounts") if (a := _account(x))][:20]}  # fmt: skip
     posts = {}
     for x in rows("posts"):
@@ -115,7 +128,10 @@ def read(folder: Path, brand: str) -> tuple[dict[str, Any], dict[tuple[str, str]
         if platform in PLATFORMS and isinstance(post, str):
             for r in readings_of(x):
                 if r["platform"] == platform:
-                    posts[platform, post] = {**r, "curve": _curve(x.get("curve"))}
+                    posts[platform, post] = {
+                        **r, "curve": _curve(x.get("curve")),
+                        "curve_taken": _time(x.get("curve_taken")) or r["observed_at"],
+                    }  # fmt: skip
     return status, posts
 
 
@@ -142,43 +158,83 @@ def merged(
     first: dict[str, datetime] = {}
     for r in every:
         start = first.setdefault(r["platform"], datetime.fromisoformat(r["observed_at"]))
-        kept[r["platform"], _slot(start, r["observed_at"])] = r
+        key = r["platform"], _slot(start, r["observed_at"])
+        # A later reading that knows less does not take away what the hour or day already had.
+        had = kept.pop(key, None)
+        kept[key] = {**r, "metrics": {**had["metrics"], **r["metrics"]}} if had else r
     return list(kept.values())[-MAX_READINGS:]
 
 
-def retention(posts: list[dict[str, Any]], new: dict[tuple[str, str], Any]) -> Any:
+def retention(
+    posts: list[dict[str, Any]], new: dict[tuple[str, str], Any], had: Any = None
+) -> dict[str, Any] | None:
+    """The curve of one of these posts, or None when there is none newer than the one kept."""
+    since = as_dict(had).get("observed_at") or ""
     for p in posts:
         r = new.get((p["platform"], p["post_id"]))
-        if r and r["curve"]:
+        if r and r["curve"] and r["curve_taken"] > since:
             return {
                 "platform": r["platform"],
-                "observed_at": r["observed_at"],
+                "observed_at": r["curve_taken"],
                 "points": r["curve"],
             }
     return None
+
+
+def can_ask(folder: Path) -> bool:
+    return os.access(folder, os.W_OK | os.X_OK)
 
 
 def ask(folder: Path, brand: str) -> None:
     """Leaves the wish for a new reading. Asking twice is asking once."""
     fd = os.open(folder / f"{brand}.ask", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
                  0o664)  # fmt: skip
-    os.close(fd)
+    try:
+        os.utime(fd)  # one that was never taken up begins anew
+    finally:
+        os.close(fd)
 
 
 def asked(folder: Path, brand: str) -> datetime | None:
     try:
-        return datetime.fromtimestamp((folder / f"{brand}.ask").lstat().st_mtime, UTC)
+        at = datetime.fromtimestamp((folder / f"{brand}.ask").lstat().st_mtime, UTC)
     except OSError:
         return None
+    return at if datetime.now(UTC) - at < ASK_LASTS else None
 
 
-def change(
-    readings: list[dict[str, Any]], platform: str
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """(the newest reading of a platform, the last one at least a day before it)."""
+def newest(own: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Every number that is known with its newest value, and when it was read, from readings in
+    the order of time."""
+    values: dict[str, Any] = {}
+    when: dict[str, str] = {}
+    for r in own:
+        values |= r["metrics"]
+        when |= dict.fromkeys(r["metrics"], r["observed_at"])
+    return values, when
+
+
+def result(readings: list[dict[str, Any]], platform: str) -> dict[str, Any]:
+    """What is known of a post on a platform now, and what was known about a day before."""
     own = sorted((r for r in readings if r["platform"] == platform), key=lambda r: r["observed_at"])
     if not own:
-        return None, None
-    now = datetime.fromisoformat(own[-1]["observed_at"])
-    old = [r for r in own if (now - datetime.fromisoformat(r["observed_at"])).days >= 1]
-    return own[-1], old[-1] if old else None
+        return {"observed_at": None, "metrics": {}, "older": {}, "earlier_at": None, "earlier": {},
+                "readings": 0}  # fmt: skip
+    last = own[-1]["observed_at"]
+    now = datetime.fromisoformat(last)
+    values, when = newest(own)
+
+    def off(r: dict[str, Any]) -> timedelta:
+        return abs(now - datetime.fromisoformat(r["observed_at"]) - DAY)
+
+    # Nearest to a day; two readings of the same half day say little.
+    old = [r for r in own if now - datetime.fromisoformat(r["observed_at"]) >= DAY / 2]
+    then = min(old, key=off)["observed_at"] if old else None
+    return {
+        "observed_at": last, "metrics": values,
+        "older": {k: t for k, t in when.items() if t != last}, "earlier_at": then,
+        # A number that has no newer value since then has not changed as far as anyone knows.
+        "earlier": {k: v for k, v in newest([r for r in own if r["observed_at"] <= then])[0].items()
+                    if when[k] > then} if then else {},
+        "readings": len(own),
+    }  # fmt: skip

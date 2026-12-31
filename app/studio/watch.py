@@ -157,7 +157,8 @@ class Watcher:
 
     async def run(self, stopping: asyncio.Event) -> None:
         every = self.studio.STUDIO_CONTENT_WATCH_SECONDS
-        asked = self.studio.STUDIO_CONTENT_ROOTS or self.studio.STUDIO_RENDER_QUEUE_DIR
+        s = self.studio
+        asked = s.STUDIO_CONTENT_ROOTS or s.STUDIO_RENDER_QUEUE_DIR or s.STUDIO_NUMBERS_DIR
         while every and asked and not stopping.is_set():
             await self.once()
             with contextlib.suppress(TimeoutError):
@@ -177,7 +178,8 @@ async def _numbers(
 ) -> None:
     s, i = StudioContentSource, StudioContentItem
     row = await db.get(s, (brand, NUMBERS))
-    if row and row.status.get("taken") == status["taken"]:  # read before
+    # Read before, or an older file that came back.
+    if row and status["tried"] <= (row.status.get("tried") or row.status.get("taken") or ""):
         return
     await _source(db, brand, NUMBERS, True, status)
     for item in await db.scalars(
@@ -185,7 +187,7 @@ async def _numbers(
     ):
         if (more := numbers.merged(item.readings, item.posts, new)) is not item.readings:
             item.readings = more
-        if curve := numbers.retention(item.posts, new):
+        if curve := numbers.retention(item.posts, new, item.details.get("retention")):
             item.details = {**item.details, "retention": curve}
 
 

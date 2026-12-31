@@ -504,12 +504,17 @@ it. It holds for every brand, and there is no login, address or key in it.
 | | |
 |---|---|
 | `GET /brands/{brand}/results` | Each post with its newest numbers, those of a day before, and the account by day. Every number with the time it was read |
-| `POST /brands/{brand}/results/refresh` | Leaves `<brand>.ask`, the wish for a new reading. Not within five minutes of the last one |
+| `POST /brands/{brand}/results/refresh` | Leaves `<brand>.ask`, the wish for a new reading. Not within five minutes of the last complete one |
+
+The folder belongs to the user of the program outside. Studio's user must be able to create files in it, for
+example `setfacl -m u:<uid of the API container>:rwx <folder>`; without that `can_ask` is false.
 
 - The worker takes the file over within a minute. The numbers are in `content/{id}` too, and so in
   `performance` and the weekly report. An older reading never replaces a newer one.
 - Each hour keeps one reading during the first four days, later each day.
-- What the platform did not say is missing or null, never 0. Why a platform did not answer is in `errors`.
+- What the platform did not say is missing or null, never 0. Why a platform did not answer is in `errors`, with
+  the `part` that failed. A number that only an older reading had is shown with its own time in `older`.
+- A wish that nobody took up ends after 30 minutes.
 - `details.retention` is YouTube's curve of how much was watched. Instagram gives none.
 - When the file is gone or cannot be understood, everything stays as it was, with its old time.
 

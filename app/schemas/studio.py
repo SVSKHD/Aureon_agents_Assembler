@@ -1785,7 +1785,10 @@ class StudioPostResult(BaseModel):
     observed_at: datetime | None
     # Counted since the post went online. A missing name is unknown, not 0.
     metrics: dict[str, Number]
-    # What it was at least a day earlier; null when nothing that old is known.
+    # Of the numbers above, those that the newest reading did not have, with their own time.
+    older: dict[str, datetime]
+    # What it was about a day earlier (at least half a day); null when nothing that old is known.
+    # A number is only here when it was read again since.
     earlier_at: datetime | None
     earlier: dict[str, Number]
     readings: int
@@ -1793,6 +1796,8 @@ class StudioPostResult(BaseModel):
 
 class StudioReadError(BaseModel):
     platform: Literal["instagram", "youtube", "threads"]
+    # The posts, the numbers only the owner sees (YouTube Analytics), or the account.
+    part: Literal["posts", "private", "account"]
     text: str
 
 
@@ -1800,10 +1805,10 @@ class StudioResultsOut(BaseModel):
     """What the platforms say about posts and accounts that a program outside Studio is in charge
     of. Read there; Studio holds no login for them."""
 
-    # When the platforms were last asked, and when they will be. Null: not known.
+    # When the platforms last answered, and when they will be asked next. Null: not known.
     taken_at: datetime | None
     next_at: datetime | None
-    # A new reading was asked for and has not begun.
+    # A new reading was asked for and is not there yet.
     asked_at: datetime | None
     can_ask: bool
     errors: list[StudioReadError]
