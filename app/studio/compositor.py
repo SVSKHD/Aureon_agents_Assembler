@@ -575,12 +575,15 @@ def encode(
     st: Studio, size: tuple[int, int], pixels: str, pictures: Iterator[bytes], out: Path,
     fps: Fraction, on_frame: Callable[[int], None] = lambda n: None,
 ) -> None:  # fmt: skip
-    """Raw pictures as an MP4 that can be joined to every other part without encoding again."""
+    """Raw pictures (or "png" files) as an MP4 that can be joined to every other part without
+    encoding again."""
+    raw_in = ["-f", "rawvideo", "-pix_fmt", pixels, "-s", f"{size[0]}x{size[1]}"]
+    given = ["-f", "image2pipe", "-c:v", "png"] if pixels == "png" else raw_in
     log = tempfile.TemporaryFile(dir=st.work)
     p = _start(
         [
-            st.ffmpeg, *_QUIET, "-f", "rawvideo", "-pix_fmt", pixels, "-s", f"{size[0]}x{size[1]}",
-            "-r", str(fps), "-i", "pipe:0", "-vf",
+            st.ffmpeg, *_QUIET, *given, "-framerate" if pixels == "png" else "-r", str(fps),
+            "-i", "pipe:0", "-vf",
             f"scale=out_color_matrix={matrix()}:out_range=tv,setsar=1,format=yuv420p",
             *_x264(fps, st.threads, 18, "fast"), "-f", "mp4", file_arg(out),
         ],

@@ -234,6 +234,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/jobs/{job_id}"
   },
+  "get_motion_graphic": {
+   "about": "The HTML and the values of one graphic, to change it.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/motions/{asset_id}"
+  },
   "get_outline": {
    "about": "Scenes, tracks and counts of a revision. Small: read it before single clips.",
    "level": "view",
@@ -309,6 +314,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/jobs"
   },
+  "list_motion_graphics": {
+   "about": "The project's graphics made of HTML, and whether this server draws more now.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/motions"
+  },
   "list_posts": {
    "about": "Scheduled and published posts.",
    "level": "view",
@@ -323,6 +333,11 @@
    "about": "Tasks of AI agents, ended ones too.",
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/tasks"
+  },
+  "make_motion_graphic": {
+   "about": "Draw one page of HTML (HyperFrames composition format: data-composition-id, data-width, data-height, data-duration; CSS animations or a seekable window.__timelines) as a video of the project. No network: code, pictures (data:) and styles stand in the page; font families: Geist Variable, Montserrat Variable, Anton, Baloo Tammudu 2 Variable, Noto Sans Telugu Variable. Declare what a person may change in data-composition-variables. Then place the file with apply_edits. To correct a text, a number or a colour send the same page with other values.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/motions"
   },
   "plan_narration": {
    "about": "Which segments of a script are spoken already, and how many characters are missing. Buy only those, then send each file with add_narration. Free.",

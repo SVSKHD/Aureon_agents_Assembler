@@ -31,6 +31,7 @@ from app.api.v1 import (
     studio_editor,
     studio_insights,
     studio_library,
+    studio_motion,
     studio_planner,
     studio_publishing,
     studio_qa,
@@ -47,6 +48,7 @@ PREFIX = "/api/v1/studio"
 MODULES = (
     studio,
     studio_context,
+    studio_motion,
     studio_editor,
     studio_creative,
     studio_publishing,

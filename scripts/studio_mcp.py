@@ -191,6 +191,25 @@ TOOLS: dict[str, Tool] = {
         "Keep a wish with the project. With apply_edits or apply_patches, give `correction` there "
         "instead.",
     ),
+    "list_motion_graphics": _t(
+        "view", "get", f"{P}/motions",
+        "The project's graphics made of HTML, and whether this server draws more now.",
+    ),
+    "get_motion_graphic": _t(
+        "view", "get", f"{P}/motions/{{asset_id}}",
+        "The HTML and the values of one graphic, to change it.",
+    ),
+    "make_motion_graphic": _t(
+        "edit", "post", f"{P}/motions",
+        "Draw one page of HTML (HyperFrames composition format: data-composition-id, data-width, "
+        "data-height, data-duration; CSS animations or a seekable window.__timelines) as a "
+        "video of the project. No network: code, pictures (data:) and styles stand in the page; "
+        "font families: Geist Variable, Montserrat Variable, Anton, Baloo Tammudu 2 Variable, "
+        "Noto Sans Telugu Variable. "
+        "Declare what a person may change in data-composition-variables. "
+        "Then place the file with apply_edits. "
+        "To correct a text, a number or a colour send the same page with other values.",
+    ),
     "change_correction": _t(
         "edit", "post", f"{P}/corrections/{{correction_id}}", "Done, taken back or open again."
     ),

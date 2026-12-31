@@ -63,6 +63,9 @@ class StudioSettings(BaseSettings):
     # Chromium's inner sandbox. The worker's container drops every capability, so it cannot start
     # there; the container and a page without network are the boundary then.
     STUDIO_ENGINE_SANDBOX: bool = True
+    # Draw motion graphics made of HTML (docs/60-studio-motion.md) with the engine's browser. Works
+    # without STUDIO_COMPOSITOR_ENABLED.
+    STUDIO_MOTION_ENABLED: bool = False
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 

@@ -56,6 +56,7 @@ from app.api.v1 import (
     studio_editor,
     studio_insights,
     studio_library,
+    studio_motion,
     studio_planner,
     studio_publishing,
     studio_qa,
@@ -108,6 +109,7 @@ api_router.include_router(devops.router)  # /api/v1/devops (DevOps dashboard, do
 api_router.include_router(storage.router)
 api_router.include_router(studio.router)  # /api/v1/studio (docs/54)
 api_router.include_router(studio_context.router)  # what projects know, and agents' tasks
+api_router.include_router(studio_motion.router)  # graphics made of HTML
 api_router.include_router(studio_editor.router)  # edits, uploads, render plans and renders
 api_router.include_router(studio_creative.router)  # creative Claude jobs, text suggestions
 api_router.include_router(studio_qa.router)  # checks of a finished video

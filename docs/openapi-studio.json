@@ -5537,6 +5537,172 @@
     ],
     "type": "object"
    },
+   "StudioMotionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "height": {
+      "anyOf": [
+       {
+        "maximum": 3840.0,
+        "minimum": 240.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "html": {
+      "description": "One page in the HyperFrames composition format with all it needs inside",
+      "maxLength": 200000,
+      "minLength": 20,
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "maximum": 60.0,
+        "minimum": 0.2,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "values": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "For what data-composition-variables declares",
+      "maxProperties": 60,
+      "propertyNames": {
+       "maxLength": 80
+      },
+      "type": "object"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "maximum": 3840.0,
+        "minimum": 240.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name",
+     "html"
+    ],
+    "type": "object"
+   },
+   "StudioMotionItem": {
+    "properties": {
+     "asset_id": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "height": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "width": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "asset_id",
+     "name",
+     "seconds",
+     "width",
+     "height",
+     "available",
+     "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioMotionOut": {
+    "properties": {
+     "asset_id": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "height": {
+      "type": "integer"
+     },
+     "html": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "values": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "width": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "asset_id",
+     "name",
+     "seconds",
+     "width",
+     "height",
+     "available",
+     "created_at",
+     "html",
+     "values"
+    ],
+    "type": "object"
+   },
+   "StudioMotionsOut": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioMotionItem"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "enabled",
+     "items"
+    ],
+    "type": "object"
+   },
    "StudioNarrationIn": {
     "additionalProperties": false,
     "properties": {
@@ -15688,6 +15854,191 @@
      "studio"
     ],
     "x-permission": "publish"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/motions": {
+   "get": {
+    "description": "The project's motion graphics, newest first, and whether more can be drawn now.",
+    "operationId": "list_motions_api_v1_studio_brands__brand__projects__project_id__motions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioMotionsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Motions",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Draw a page of HTML as a video of the project. Uses no AI. The result names the new file;\nasking again for the same page with the same values gives the same file.",
+    "operationId": "make_motion_api_v1_studio_brands__brand__projects__project_id__motions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioMotionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Make Motion",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/motions/{asset_id}": {
+   "get": {
+    "description": "The page and the values a graphic was made of, so that it can be changed.",
+    "operationId": "get_motion_api_v1_studio_brands__brand__projects__project_id__motions__asset_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioMotionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Motion",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/narration": {

@@ -286,3 +286,28 @@ async def test_a_project_follows_one_content_of_its_own_brand(scratch: str) -> N
         await _sql(scratch, row + "('motiondozze', 'a:4', 't', 'p')")
     r = await asyncio.to_thread(_alembic, scratch, "downgrade", "0070")
     assert r.returncode == 0, r.stderr[-2000:]
+
+
+async def test_context_goes_only_while_it_is_empty(scratch: str) -> None:
+    """0073: what projects know, tasks and corrections. Old revisions stay as they were."""
+
+    async def step(*args: str) -> subprocess.CompletedProcess[str]:
+        return await asyncio.to_thread(_alembic, scratch, *args)
+
+    assert (await step("upgrade", "0072")).returncode == 0
+    await _sql(scratch, "INSERT INTO studio.projects (brand_id, id) VALUES ('svskhd', 'p1')")
+    r = await step("upgrade", "0073")
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert (await step("downgrade", "0072")).returncode == 0
+    gone = "SELECT to_regclass('studio.agent_tasks'), to_regclass('studio.corrections')"
+    assert await _sql(scratch, gone) == [(None, None)]
+    assert (await step("upgrade", "0073")).returncode == 0
+    await _sql(
+        scratch,
+        "INSERT INTO studio.brand_context (brand_id, section, version, body)"
+        " VALUES ('svskhd', 'voice', 1, '{}')",
+    )
+    r = await step("downgrade", "0072")
+    assert r.returncode != 0 and "refusing to drop" in r.stderr
+    assert await _sql(scratch, "SELECT version FROM studio.brand_context") == [(1,)]
+    assert await _sql(scratch, "SELECT id FROM studio.projects") == [("p1",)]

@@ -227,6 +227,18 @@ class Page:
             )
         return out.get("result", {}).get("value")
 
+    def size(self, width: int, height: int) -> None:
+        """The page is exactly this large, one point a pixel."""
+        self._ask(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
+        )
+
+    def picture(self) -> bytes:
+        """What the page shows now, as PNG."""
+        out = self._ask("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})
+        return base64.b64decode(out["data"])
+
     def close(self) -> None:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self._p.pid, signal.SIGKILL)
