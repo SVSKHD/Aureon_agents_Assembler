@@ -27,6 +27,10 @@ down_revision: str | None = "0072"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# While the new tables are empty, as right after a release, a failed deployment goes back by itself.
+ROLLBACK_SAFETY = "keep_data"
+ROLLBACK_TESTED_BY = "tests/test_studio_migration_db.py"
+
 S = "studio"
 TABLES = ("corrections", "project_context", "brand_context", "agent_tasks")
 

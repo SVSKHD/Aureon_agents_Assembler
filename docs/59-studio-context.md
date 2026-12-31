@@ -68,5 +68,16 @@ fence for the agent's tools, not a second login: the session file belongs to the
 
 ## Rolling back
 
-0073 only adds. The code before it runs on the new schema, so going back to the old images needs no
-downgrade; a downgrade is refused while the new tables have rows.
+0073 only adds, and the code before it reads and writes the new schema without a difference. But the
+older release does not know the revision, and its `migrate` step, which every `docker compose up -d`
+runs first, stops there. So:
+
+- **The new tables are empty** (right after a release): the downgrade loses nothing. A failed
+  deployment does it by itself (`ROLLBACK_SAFETY = "keep_data"`). By hand, with the **new** image:
+  `docker compose run --rm --no-deps -T migrate python -m app.workers.migrate --downgrade-to 0072`,
+  then the older images and `docker compose up -d`.
+- **They hold something**: the downgrade refuses, and the database stays at 0073. Put the older images
+  back and start only what runs, without `migrate`:
+  `docker compose up -d --no-deps <the running services>`. What was written stays for the next
+  release. Until then every start by hand needs `--no-deps`; containers that restart by themselves
+  do not.
