@@ -4,7 +4,7 @@
  * No effect carries code of its own into a project file.
  */
 import type { ClipKind } from '../ops'
-import { curveTable, FLAT_CURVE, type CurveTable } from './curves'
+import { FLAT_CURVE, curveTable, writeCurve, type CurveTable } from './curves'
 
 export type ParamValue = number | string | boolean
 export interface Param { key: string; label: string; type: 'number' | 'color' | 'select' | 'text' | 'bool'; def: ParamValue; min?: number; max?: number; step?: number; options?: string[]; keyframe?: boolean }
@@ -46,6 +46,9 @@ export type Pass =
   | { type: 'lut'; id: string; mix: number }
   | { type: 'wheels'; lift: Rgb; gamma: Rgb; gain: Rgb; saturation: number }
   | { type: 'curves'; table: CurveTable; mix: number }
+  | { type: 'hues'; bands: Rgb[] }
+  | { type: 'tilt'; x: number; y: number; depth: number }
+  | { type: 'outline'; color: Rgb; width: number; inside: boolean }
   | { type: 'chroma'; key: Rgb; tolerance: number; softness: number; spill: number; edge: number }
   | { type: 'mask'; shapes: MaskShape[] }
 export interface Unit { opacity?: number; x?: number; y?: number; scale?: number; blur?: number; rotate?: number; color?: string; caret?: boolean }
@@ -99,6 +102,27 @@ const DIRS = ['up', 'down', 'left', 'right']
 const offset = (dir: string, d: number) => (dir === 'up' ? { y: d } : dir === 'down' ? { y: -d } : dir === 'left' ? { x: d } : { x: -d })
 /** The point of a colour wheel (red to the right, green and blue a third of a turn further) as an offset that keeps the brightness of grey. */
 const wheel = (x: number, y: number): Rgb => [x, -x / 2 + y * 0.866, -x / 2 - y * 0.866]
+const rgb = (hex: string): Rgb => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255] }
+/** Warmth and tint as gains of the three channels that leave the brightness of grey as it is. Null when nothing changes. */
+export function balance(warm: number, tint: number): Rgb | null {
+  if (!warm && !tint) return null
+  const g: Rgb = [2 ** (0.45 * warm + 0.15 * tint), 2 ** (-0.3 * tint), 2 ** (-0.45 * warm + 0.15 * tint)], y = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2]
+  return g.map((v) => v / y) as Rgb
+}
+export const TONES = [['blacks', 'Blacks'], ['shadows', 'Shadows'], ['highlights', 'Highlights'], ['whites', 'Whites']] as const
+/** A smooth hill: 1 at `top`, 0 from `left` down and from `right` up. */
+const hill = (x: number, left: number, top: number, right: number) => (x <= left || x >= right ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * (x - top)) / (x < top ? top - left : right - top)))
+const TONE_AT = [0, 12, 24, 40, 56, 72, 90, 108, 128, 147, 165, 183, 199, 215, 231, 255]
+/** The brightness curve of four bands. Each moves its own tones only, and a darker tone never becomes lighter than a lighter one. */
+export function toneCurve(blacks: number, shadows: number, highlights: number, whites: number): string {
+  const y = TONE_AT.map((x) => x + 20 * blacks * hill(x, -80, 12, 72) + 36 * shadows * hill(x, 0, 64, 128) + 36 * highlights * hill(255 - x, 0, 64, 127) + 20 * whites * hill(255 - x, -80, 12, 72)), mid = TONE_AT.indexOf(128)
+  // from the middle outwards, where nothing moves
+  for (let i = mid - 1; i >= 0; i--) y[i] = Math.max(0, Math.min(y[i]!, y[i + 1]! - 1))
+  for (let i = mid + 1; i < y.length; i++) y[i] = Math.min(255, Math.max(y[i]!, y[i - 1]! + 1))
+  return writeCurve(TONE_AT.map((x, i) => [x, y[i]!]))
+}
+/** The colours that can be changed by themselves; the drawing knows their places on the circle (gl.ts, `hc`). */
+export const HUES = [['red', 'Red', '#ff4040'], ['orange', 'Orange', '#ff9f40'], ['yellow', 'Yellow', '#f0e040'], ['green', 'Green', '#40d050'], ['aqua', 'Aqua', '#40d8d8'], ['blue', 'Blue', '#4070ff'], ['purple', 'Purple', '#9050ff'], ['magenta', 'Magenta', '#ff40c0']] as const
 /** Corners of a mask, in per cent of its own box: "x,y x,y". */
 export const readPoints = (text: string): [number, number][] => text.trim().split(/\s+/).slice(0, MASK_POINTS).flatMap((s) => { const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(s); return m ? [[Number(m[1]), Number(m[2])] as [number, number]] : [] })
 export const writePoints = (points: [number, number][]) => points.map((p) => p.map((v) => Math.round(v * 10) / 10).join(',')).join(' ')
@@ -249,9 +273,26 @@ export const EFFECTS: EffectDef[] = [
     const table = curveTable(S(p, 'master'), S(p, 'red'), S(p, 'green'), S(p, 'blue'), S(p, 'luma'))
     if (table && N(p, 'mix')) o.passes.push({ type: 'curves', table, mix: N(p, 'mix') })
   }),
+  vis('whiteBalance', 'White balance', [num('temperature', 'Cool to warm', 0, -1, 1, 0.01), num('tint', 'Green to magenta', 0, -1, 1, 0.01)], (p, _, o) => {
+    const gain = balance(N(p, 'temperature'), N(p, 'tint'))
+    if (gain) o.passes.push({ type: 'wheels', lift: [0, 0, 0], gamma: [1, 1, 1], gain, saturation: 1 })
+  }),
+  vis('tones', 'Blacks, shadows, highlights, whites', TONES.map(([key, label]) => num(key, label, 0, -1, 1, 0.01)), (p, _, o) => {
+    const table = curveTable(FLAT_CURVE, FLAT_CURVE, FLAT_CURVE, FLAT_CURVE, toneCurve(N(p, 'blacks'), N(p, 'shadows'), N(p, 'highlights'), N(p, 'whites')))
+    if (table) o.passes.push({ type: 'curves', table, mix: 1 })
+  }),
+  vis('hueBands', 'Single colours', HUES.flatMap(([key, name]) => [num(`${key}H`, `${name}: hue`, 0, -1, 1, 0.01), num(`${key}S`, `${name}: saturation`, 0, -1, 1, 0.01), num(`${key}L`, `${name}: brightness`, 0, -1, 1, 0.01)]), (p, _, o) => {
+    const bands = HUES.map(([k]): Rgb => [N(p, `${k}H`), N(p, `${k}S`), N(p, `${k}L`)])
+    if (bands.some((b) => b.some((v) => v))) o.passes.push({ type: 'hues', bands })
+  }),
+  def('tilt', { name: 'Tilt in depth', category: 'composite', note: 'Turns the picture of the layer around its middle. What lies outside the frame is not there to be tilted in, and the handles on the picture stay where the layer is without the tilt.', params: [num('x', 'Top away (+) or near (-)', 0, -80, 80, 0.5), num('y', 'Right side away (+) or near (-)', 25, -80, 80, 0.5), num('depth', 'Perspective', 0.5, 0, 1, 0.01)] }, (p, _, o) => {
+    if (N(p, 'x') || N(p, 'y')) o.passes.push({ type: 'tilt', x: (N(p, 'x') * Math.PI) / 180, y: (N(p, 'y') * Math.PI) / 180, depth: N(p, 'depth') })
+  }),
+  def('outline', { name: 'Outline', category: 'composite', kinds: ['media', 'text', 'shape'], note: 'Follows what can be seen of the layer, also after a key or a mask above it in the list. Shadow and glow go around the outline. A layer that reaches out of the frame ends at the frame.', params: [col('color', 'Colour', '#ffffff'), num('width', 'Width', 4, 0, 20, 0.1), sel('side', 'Where', ['outside', 'inside'])] }, (p, _, o) => {
+    if (N(p, 'width') > 0) o.passes.push({ type: 'outline', color: rgb(S(p, 'color')), width: N(p, 'width'), inside: S(p, 'side') === 'inside' })
+  }),
   def('keyer', { name: 'Chroma key (any colour)', category: 'composite', kinds: ['media'], params: [col('color', 'Colour to remove', '#10c040'), num('tolerance', 'Tolerance', 0.3, 0, 1, 0.01), num('softness', 'Softness', 0.12, 0, 1, 0.01), num('spill', 'Remove colour spill', 0.7, 0, 1, 0.01), num('edge', 'Edge: shrink (-) or grow (+)', 0, -4, 4, 0.1)] }, (p, _, o) => {
-    const n = parseInt(S(p, 'color').slice(1), 16)
-    o.passes.push({ type: 'chroma', key: [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255], tolerance: N(p, 'tolerance'), softness: N(p, 'softness'), spill: N(p, 'spill'), edge: N(p, 'edge') })
+    o.passes.push({ type: 'chroma', key: rgb(S(p, 'color')), tolerance: N(p, 'tolerance'), softness: N(p, 'softness'), spill: N(p, 'spill'), edge: N(p, 'edge') })
   }),
   def('shapeMask', { name: 'Mask with a shape', category: 'composite', note: 'Several masks on one layer work together, in their order.', params: [sel('shape', 'Shape', ['rectangle', 'ellipse', 'polygon']), sel('mode', 'With the masks before it', ['add', 'subtract', 'intersect']), num('x', 'Centre X (%)', 50, -100, 200, 0.1), num('y', 'Centre Y (%)', 50, -100, 200, 0.1), num('w', 'Width (%)', 70, 0, 400, 0.1), num('h', 'Height (%)', 50, 0, 400, 0.1), num('rotate', 'Rotation', 0, -720, 720, 0.5), num('round', 'Round corners (%)', 0, 0, 50, 0.5), num('feather', 'Feather (%)', 4, 0, 100, 0.5), num('grow', 'Shrink (-) or grow (+) (%)', 0, -50, 50, 0.5), { key: 'invert', label: 'Invert: keep what is outside', type: 'bool', def: false }, { key: 'points', label: 'Corners (x,y in % of the box)', type: 'text', def: '50,0 100,38 81,100 19,100 0,38' }] }, (p, _, o) => {
     let m = o.passes.find((x) => x.type === 'mask')

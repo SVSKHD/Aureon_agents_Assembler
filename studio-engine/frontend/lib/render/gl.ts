@@ -9,7 +9,7 @@ const VERT = `#version 300 es
 in vec2 p; out vec2 v; void main(){ v = p*.5+.5; gl_Position = vec4(p,0.,1.); }`
 const HEAD = `#version 300 es
 precision highp float; precision highp sampler3D; in vec2 v; out vec4 o;
-uniform sampler2D a; uniform sampler2D b; uniform sampler3D lut; uniform vec2 res; uniform vec4 u; uniform float u4;
+uniform sampler2D a; uniform sampler2D b; uniform sampler3D lut; uniform vec2 res; uniform vec4 u; uniform float u4; uniform vec4 k0, k1;
 float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
 float vn(vec2 q){ vec2 i=floor(q), f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+1.),f.x), f.y); }
 float luma(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
@@ -19,6 +19,14 @@ float luma(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
 const POINT: Record<string, { head: string; code: string }> = {
   wheels: { head: 'uniform vec3 wl, wg, wh; uniform vec4 wu;', code: 's=clamp(s*wh+wl*(1.-s),0.,1.); s=pow(s,1./wg); s=clamp(mix(vec3(luma(s)),s,wu.x),0.,1.); c=vec4(s*c.a,c.a);' },
   curves: { head: 'uniform vec4 cu;', code: 'vec3 t=s*(255./256.)+.5/256.; vec3 m=vec3(texture(b,vec2(t.r,.5)).r,texture(b,vec2(t.g,.5)).g,texture(b,vec2(t.b,.5)).b); float y=luma(m); m=clamp(m+texture(b,vec2(y*(255./256.)+.5/256.,.5)).a-y,0.,1.); c=vec4(mix(s,m,cu.x)*c.a,c.a);' },
+  // a grey has no hue of its own, so what is nearly grey is left alone; between two colours the change goes over smoothly
+  hues: {
+    head: 'uniform vec3 hb[8]; const float hc[9]=float[9](0.,30.,60.,120.,180.,225.,270.,315.,360.);',
+    code: `float hi=max(s.r,max(s.g,s.b)), lo=min(s.r,min(s.g,s.b)), d=hi-lo; if(d>.004){ float hu=60.*mod(hi==s.r?(s.g-s.b)/d:hi==s.g?2.+(s.b-s.r)/d:4.+(s.r-s.g)/d,6.); vec3 t=vec3(0.);
+      for(int i=0;i<8;i++) if(hu>=hc[i]&&hu<hc[i+1]) t=mix(hb[i],hb[i==7?0:i+1],smoothstep(hc[i],hc[i+1],hu));
+      t*=smoothstep(.02,.14,d/max(hi,.05)); vec3 n=lo+d*clamp(abs(mod((hu+t.x*30.)/60.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.); float y=luma(s);
+      n=clamp(n+y-luma(n),0.,1.); n=clamp(mix(vec3(y),n,1.+t.y),0.,1.); n=clamp(n*exp2(t.z),0.,1.); c=vec4(n*c.a,c.a); }`,
+  },
   chroma: {
     head: `uniform vec3 kc; uniform vec4 ku; vec2 cbcr(vec3 c){ return vec2(dot(c,vec3(-.168736,-.331264,.5)), dot(c,vec3(.5,-.418688,-.081312))); }
 float keyed(vec4 c){ return smoothstep(ku.x*.6, ku.x*.6+ku.y*.4+.004, distance(cbcr(c.a>0.?c.rgb/c.a:c.rgb), cbcr(kc))); }`,
@@ -54,6 +62,13 @@ const BODY: Record<string, string> = {
   bloom: `vec4 c=texture(a,v); vec3 s=vec3(0); float w=0.; for(int i=0;i<48;i++){ float r=sqrt((float(i)+.5)/48.), th=float(i)*2.39996; vec3 p=texture(a,v+vec2(cos(th),sin(th))*r*u.z/res).rgb; float g=1.-r*.8; s+=max(p-u.y,0.)/(1.-u.y+.001)*g; w+=g; } s=s/w*u.x*1.8; o=vec4(c.rgb+s*(1.-c.rgb), max(c.a, clamp(luma(s),0.,1.)));`,
   grade: `vec4 c=texture(a,v); vec3 s=c.a>0.?c.rgb/c.a:c.rgb; s=clamp(s*u.z + u.x*(1.-s),0.,1.); s=pow(s, vec3(1./u.y)); o=vec4(s*c.a,c.a);`,
   lut: `vec4 c=texture(a,v); vec3 s=c.a>0.?c.rgb/c.a:c.rgb; vec3 m=texture(lut, s*(u.y-1.)/u.y + .5/u.y).rgb; o=vec4(mix(s,m,u.x)*c.a,c.a);`,
+  // the layer lies on a plane that is turned around its middle (k0.xy, in pixels from the top left); every point of the screen looks back along its line to that plane
+  tilt: `vec2 mid=k0.z>.5?k0.xy:res*.5; float ca=cos(u.x), sa=sin(u.x), cb=cos(u.y), sb=sin(u.y), D=u.z*res.x; vec2 q=vec2(v.x*res.x,(1.-v.y)*res.y)-mid;
+    vec3 ex=vec3(cb,sa*sb,-ca*sb), ey=vec3(0.,ca,sa), n=vec3(sb,-sa*cb,ca*cb); float den=n.z*D-dot(n.xy,q), t=n.z*D/max(den,1e-3); vec3 P=vec3(q*t,D*(1.-t)); vec2 w=(vec2(dot(P,ex),dot(P,ey))+mid)/res; w.y=1.-w.y; vec2 dx=dFdx(w), dy=dFdy(w);
+    if(den<=0.) o=vec4(0.); else { vec4 s=vec4(0.); for(int i=0;i<4;i++) s+=texture(a,w+dx*(float(i%2)*.5-.25)+dy*(float(i/2)*.5-.25)); vec2 e=clamp(min(w,1.-w)/max(abs(dx)+abs(dy),1e-6)+.5,0.,1.); o=s*.25*e.x*e.y; }`,
+  // what is within reach of the edge of the visible part; beyond the frame there is nothing
+  outline: `vec4 c=texture(a,v); float m=k1.y>.5?1.:0., rings=clamp(ceil(k1.x/5.),2.,12.); for(int r=1;r<=12;r++){ if(float(r)>rings) break; for(int i=0;i<24;i++){ float th=(float(i)+float(r)*.38)*.2617994; vec2 z=v+vec2(cos(th),sin(th))*k1.x*float(r)/rings/res; float s=(z.x<0.||z.x>1.||z.y<0.||z.y>1.)?0.:texture(a,z).a; m=k1.y>.5?min(m,s):max(m,s); } }
+    o=k1.y>.5?vec4(mix(k0.rgb*c.a,c.rgb,min(1.,m/max(c.a,1e-3))),c.a):c+vec4(k0.rgb,1.)*max(0.,m-c.a);`,
   // transitions: a = outgoing, b = incoming, u.x = progress, u.y = direction
   camera3d: `float t=u.x; float ang=t*3.14159; bool back=t>.5; float th=back?(3.14159-ang):ang; vec2 q=v-.5; q.x*=u.y; float z=1.+q.x*sin(th)/max(.2,cos(th))*.9; float x=q.x/max(.02,cos(th))/max(.2,z); float y=q.y/max(.2,z); x*=u.y; vec2 t2=vec2(x,y)*(1.+.25*sin(ang))+.5; if(t2.x<0.||t2.x>1.||t2.y<0.||t2.y>1.) o=vec4(0,0,0,1); else { o=back?texture(b,t2):texture(a,t2); o.rgb*=1.-.55*sin(th); }`,
   liquid: `float t=u.x, k=sin(t*3.14159); vec2 n=vec2(vn(v*5.+t*3.), vn(v*5.+19.-t*3.))-.5; float m=smoothstep(-.12,.12, t*1.5-.25 - (vn(v*3.+4.)*.6+ (u.y>0.?1.-v.x:v.x)*.4)); o=mix(texture(a,v+n*k*.16), texture(b,v-n*k*.16), m);`,
@@ -193,6 +208,12 @@ function stepOf(c: Gl, pass: Pass, unit: number, luts: Lut[] | undefined, box?: 
     case 'lut': { const l = luts?.find((x) => x.id === pass.id); return l ? { name: 'lut', u: [pass.mix, l.size], lut: lutTexture(c, l) } : null }
     case 'wheels': return { name: 'wheels', u: [], more: { wu: { size: 4, data: [pass.saturation, 0, 0, 0] }, wl: { size: 3, data: pass.lift }, wg: { size: 3, data: pass.gamma }, wh: { size: 3, data: pass.gain } } }
     case 'curves': return { name: 'curves', u: [], more: { cu: { size: 4, data: [pass.mix, 0, 0, 0] } }, line: curveTexture(c, pass.table.key, pass.table.data) }
+    case 'hues': return { name: 'hues', u: [], more: { hb: { size: 3, data: pass.bands.flat() } } }
+    case 'tilt': { // the further away the eye, the flatter
+      const m = box?.inverse.inverse(), mid = m && Number.isFinite(m.e) && Number.isFinite(m.f) ? [m.e, m.f, 1, 0] : [0, 0, 0, 0]
+      return { name: 'tilt', u: [pass.x, pass.y, 0.7 / Math.max(0.05, pass.depth)], more: { k0: { size: 4, data: mid } } }
+    }
+    case 'outline': return { name: 'outline', u: [], more: { k0: { size: 4, data: [...pass.color, 1] }, k1: { size: 4, data: [pass.width * unit, pass.inside ? 1 : 0, 0, 0] } } }
     case 'chroma': return { name: 'chroma', u: [], around: pass.edge !== 0, more: { ku: { size: 4, data: [pass.tolerance, pass.softness, pass.spill, pass.edge * unit] }, kc: { size: 3, data: pass.key } } }
     case 'mask': { // a layer without any size has no place for a mask, and nothing to cut
       const m = box?.inverse

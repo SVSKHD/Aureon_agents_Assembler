@@ -35,7 +35,7 @@ its page too, so a new version of it draws them once more at the next export; fi
 - effect `keywords`.
 - clip `reverse`: `sourceIn` is the later end, up to 2 ms past the end of the file.
 - track `pan`, -1 to 1.
-- effects `colorWheels`, `curves`, `keyer` and `shapeMask`.
+- effects `colorWheels`, `curves`, `keyer` and `shapeMask`; since editor 1.15.0 `whiteBalance`, `tones`, `hueBands`, `tilt` and `outline`; adjustment layers have a strength.
 
 FFmpeg reads videos forwards. For backwards footage the engine reads a block (96 MB of pictures, 11 in
 1080 × 1920, shared when several clips run backwards) and hands it out from its end, so a new start is needed

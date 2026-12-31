@@ -99,6 +99,8 @@ function layoutText(g: CanvasRenderingContext2D, c: Clip, look: Look, text: stri
   const lh = size * 1.18
   return { lines, size, lh, w: max, h: lines.length * lh, font }
 }
+/** An outline follows what can be seen, so soft shadows are drawn after it. */
+const outlined = (look: Look) => look.passes.some((x) => x.type === 'outline')
 function drawText(g: CanvasRenderingContext2D, c: Clip, look: Look, t: TextLayout, W: number) {
   const st = c.style!, style = look.textStyle
   g.font = t.font; g.letterSpacing = `${(style.tracking ?? 0) * t.size}px`; g.textBaseline = 'middle'; g.textAlign = 'left'
@@ -119,7 +121,7 @@ function drawText(g: CanvasRenderingContext2D, c: Clip, look: Look, t: TextLayou
   const word = (s: string, x: number, yy: number) => {
     if (style.stroke) { g.lineWidth = (style.stroke.width / 100) * W * 2; g.lineJoin = 'round'; g.strokeStyle = style.stroke.color; g.strokeText(s, x, yy) }
     if (style.glow) { g.shadowColor = style.glow.color; g.shadowBlur = (style.glow.radius / 100) * W; g.fillText(s, x, yy); g.shadowBlur = ((style.glow.radius * 2) / 100) * W; g.fillText(s, x, yy) }
-    else if (!style.gradient && !style.stroke) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = W * 0.03; g.shadowOffsetY = W * 0.0025 }
+    else if (!style.gradient && !style.stroke && !outlined(look)) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = W * 0.03; g.shadowOffsetY = W * 0.0025 }
     g.fillText(s, x, yy)
     g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0
   }
@@ -249,11 +251,14 @@ function drawMarkers(g: CanvasRenderingContext2D, list: Marker3D[], W: number, H
 }
 
 const PRESET = { none: '', mono: 'grayscale(1)', warm: 'sepia(.35)', cool: 'hue-rotate(20deg) saturate(1.1)' }
+const inPixels = (list: string[], W: number) => (list.length ? list.join(' ').replace(/(-?\d*\.?\d+)px/g, (_, n) => `${((Number(n) * W) / 400).toFixed(2)}px`) : 'none')
 export function filterOf(c: Clip, look: Look, W: number) {
-  const a = c.adjust
-  const list = [PRESET[c.effect ?? 'none'], a && a.brightness !== 1 ? `brightness(${a.brightness})` : '', a && a.contrast !== 1 ? `contrast(${a.contrast})` : '', a && a.saturation !== 1 ? `saturate(${a.saturation})` : '', a?.blur ? `blur(${a.blur}px)` : '', ...look.filters].filter(Boolean)
-  return list.length ? list.join(' ').replace(/(-?\d*\.?\d+)px/g, (_, n) => `${((Number(n) * W) / 400).toFixed(2)}px`) : 'none'
+  const a = c.adjust, late = outlined(look)
+  const list = [PRESET[c.effect ?? 'none'], a && a.brightness !== 1 ? `brightness(${a.brightness})` : '', a && a.contrast !== 1 ? `contrast(${a.contrast})` : '', a && a.saturation !== 1 ? `saturate(${a.saturation})` : '', a?.blur ? `blur(${a.blur}px)` : '', ...look.filters.filter((f) => !late || !f.startsWith('drop-shadow'))].filter(Boolean)
+  return inPixels(list, W)
 }
+/** Shadows and glows of an outlined layer: around the outline, not under it. */
+const lateFilterOf = (look: Look, W: number) => inPixels(outlined(look) ? look.filters.filter((f) => f.startsWith('drop-shadow')) : [], W)
 const blendOf = (b?: string) => (b && b !== 'normal' ? b : 'source-over') as GlobalCompositeOperation
 
 /** Where a layer's box sits on the frame, for selection handles. Fractions of the frame. */
@@ -311,9 +316,9 @@ function drawLayer(into: CanvasRenderingContext2D, p: Project, frame: number, it
   }
   if (filter !== 'none') { const q = buffer('filtered', W, H); q.filter = filter; q.drawImage(g.canvas, 0, 0); q.filter = 'none'; g.globalCompositeOperation = 'copy'; g.drawImage(q.canvas, 0, 0); g.globalCompositeOperation = 'source-over' }
   let box: Box | undefined
-  if (look.passes.some((x) => x.type === 'mask')) { g.save(); place(g); box = { inverse: g.getTransform().inverse(), w: size.w, h: size.h }; g.restore() }
+  if (look.passes.some((x) => x.type === 'mask' || x.type === 'tilt')) { g.save(); place(g); box = { inverse: g.getTransform().inverse(), w: size.w, h: size.h }; g.restore() }
   applyPasses(g, look.passes, W / 400, p.luts, box)
-  into.save(); into.globalAlpha = alpha; into.globalCompositeOperation = blendOf(c.blend); into.drawImage(g.canvas, 0, 0); into.restore()
+  into.save(); into.globalAlpha = alpha; into.globalCompositeOperation = blendOf(c.blend); into.filter = lateFilterOf(look, W); into.drawImage(g.canvas, 0, 0); into.restore()
 }
 
 export function paintBackground(g: CanvasRenderingContext2D, background: string, W: number, H: number) {
@@ -335,15 +340,16 @@ function drawScene(into: CanvasRenderingContext2D, p: Project, frame: number, re
     if (o.skip?.has(c.id) || (!globals && !c.sceneId)) continue
     if (c.track === 'adjustment') {
       // grades everything drawn beneath it
-      const look = lookAt(c, item.local, p.fps), q = buffer('adjust', W, H)
+      const look = lookAt(c, item.local, p.fps), q = buffer('adjust', W, H), much = Math.max(0, Math.min(1, fadeAt(c, item.local) * look.opacity * transformAt(c, item.local).opacity)) // its own strength: a composition around it fades the finished picture
+      if (much <= 0.001) continue
       q.filter = filterOf(c, look, W); q.drawImage(layers.canvas, 0, 0); q.filter = 'none'
-      for (const v of look.overlays) { q.save(); q.translate(W / 2, H / 2); q.globalAlpha = (v.opacity ?? 1) * fadeAt(c, item.local); q.globalCompositeOperation = blendOf(v.blend); paintOverlay(q, v, W, H, W); q.restore() }
+      for (const v of look.overlays) { q.save(); q.translate(W / 2, H / 2); q.globalAlpha = v.opacity ?? 1; q.globalCompositeOperation = blendOf(v.blend); paintOverlay(q, v, W, H, W); q.restore() }
       applyPasses(q, look.passes.filter((x) => x.type !== 'mask'), W / 400, p.luts)
       const masks = look.passes.filter((x) => x.type === 'mask')
-      if (masks.length) {
-        // inside the mask the graded picture, outside it the one below, and between them a share of both
-        const m = buffer('adjustmask', W, H); m.fillStyle = '#fff'; m.fillRect(0, 0, W, H)
-        applyPasses(m, masks, W / 400, p.luts, { inverse: new DOMMatrix([1, 0, 0, 1, W / 2, H / 2]).inverse(), w: W, h: H })
+      if (masks.length || much < 1) {
+        // inside the mask the graded picture, outside it the one below, and between them, or while it fades, a share of both
+        const m = buffer('adjustmask', W, H); m.fillStyle = `rgba(255,255,255,${much})`; m.fillRect(0, 0, W, H)
+        if (masks.length) applyPasses(m, masks, W / 400, p.luts, { inverse: new DOMMatrix([1, 0, 0, 1, W / 2, H / 2]).inverse(), w: W, h: H })
         q.globalCompositeOperation = 'destination-in'; q.drawImage(m.canvas, 0, 0)
         const under = buffer('underneath', W, H); under.drawImage(layers.canvas, 0, 0); under.globalCompositeOperation = 'destination-out'; under.drawImage(m.canvas, 0, 0)
         q.globalCompositeOperation = 'lighter'; q.drawImage(under.canvas, 0, 0); q.globalCompositeOperation = 'source-over'

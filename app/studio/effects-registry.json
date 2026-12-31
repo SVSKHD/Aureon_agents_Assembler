@@ -2578,6 +2578,454 @@
   "category": "visual"
  },
  {
+  "id": "whiteBalance",
+  "version": 1,
+  "params": [
+   {
+    "key": "temperature",
+    "label": "Cool to warm",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "tint",
+    "label": "Green to magenta",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "White balance",
+  "category": "visual"
+ },
+ {
+  "id": "tones",
+  "version": 1,
+  "params": [
+   {
+    "key": "blacks",
+    "label": "Blacks",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "shadows",
+    "label": "Shadows",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "highlights",
+    "label": "Highlights",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "whites",
+    "label": "Whites",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Blacks, shadows, highlights, whites",
+  "category": "visual"
+ },
+ {
+  "id": "hueBands",
+  "version": 1,
+  "params": [
+   {
+    "key": "redH",
+    "label": "Red: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "redS",
+    "label": "Red: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "redL",
+    "label": "Red: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "orangeH",
+    "label": "Orange: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "orangeS",
+    "label": "Orange: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "orangeL",
+    "label": "Orange: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "yellowH",
+    "label": "Yellow: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "yellowS",
+    "label": "Yellow: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "yellowL",
+    "label": "Yellow: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "greenH",
+    "label": "Green: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "greenS",
+    "label": "Green: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "greenL",
+    "label": "Green: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "aquaH",
+    "label": "Aqua: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "aquaS",
+    "label": "Aqua: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "aquaL",
+    "label": "Aqua: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "blueH",
+    "label": "Blue: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "blueS",
+    "label": "Blue: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "blueL",
+    "label": "Blue: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "purpleH",
+    "label": "Purple: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "purpleS",
+    "label": "Purple: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "purpleL",
+    "label": "Purple: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "magentaH",
+    "label": "Magenta: hue",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "magentaS",
+    "label": "Magenta: saturation",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   },
+   {
+    "key": "magentaL",
+    "label": "Magenta: brightness",
+    "type": "number",
+    "def": 0,
+    "min": -1,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Single colours",
+  "category": "visual"
+ },
+ {
+  "id": "tilt",
+  "version": 1,
+  "params": [
+   {
+    "key": "x",
+    "label": "Top away (+) or near (-)",
+    "type": "number",
+    "def": 0,
+    "min": -80,
+    "max": 80,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "y",
+    "label": "Right side away (+) or near (-)",
+    "type": "number",
+    "def": 25,
+    "min": -80,
+    "max": 80,
+    "step": 0.5,
+    "keyframe": true
+   },
+   {
+    "key": "depth",
+    "label": "Perspective",
+    "type": "number",
+    "def": 0.5,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "keyframe": true
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape",
+   "adjust"
+  ],
+  "deps": [],
+  "name": "Tilt in depth",
+  "category": "composite",
+  "note": "Turns the picture of the layer around its middle. What lies outside the frame is not there to be tilted in, and the handles on the picture stay where the layer is without the tilt."
+ },
+ {
+  "id": "outline",
+  "version": 1,
+  "params": [
+   {
+    "key": "color",
+    "label": "Colour",
+    "type": "color",
+    "def": "#ffffff",
+    "keyframe": true
+   },
+   {
+    "key": "width",
+    "label": "Width",
+    "type": "number",
+    "def": 4,
+    "min": 0,
+    "max": 20,
+    "step": 0.1,
+    "keyframe": true
+   },
+   {
+    "key": "side",
+    "label": "Where",
+    "type": "select",
+    "def": "outside",
+    "options": [
+     "outside",
+     "inside"
+    ]
+   }
+  ],
+  "animated": false,
+  "support": "preview",
+  "still": false,
+  "kinds": [
+   "media",
+   "text",
+   "shape"
+  ],
+  "deps": [],
+  "name": "Outline",
+  "category": "composite",
+  "note": "Follows what can be seen of the layer, also after a key or a mask above it in the list. Shadow and glow go around the outline. A layer that reaches out of the frame ends at the frame."
+ },
+ {
   "id": "keyer",
   "version": 1,
   "params": [
