@@ -12,7 +12,7 @@ import anyio
 from fastapi import APIRouter
 
 from app.api.v1.studio import HIDDEN, AssetIdPath, FilesDep, Heavy, ProjectId, StudioRoute
-from app.api.v1.studio_editor import PROJECT, queue_work
+from app.api.v1.studio_editor import MAX_OPEN_LONG, PROJECT, queue_work
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset
 from app.schemas.studio import StudioJobOut
@@ -99,4 +99,6 @@ async def make_motion(
         "name": body.name, "html": body.html, "values": body.values, "fps": fps,
         "frames": frames, "width": width, "height": height,
     }  # fmt: skip
-    return await queue_work(db, ctx, project_id, "motion", payload, repeat=True)
+    return await queue_work(
+        db, ctx, project_id, "motion", payload, repeat=True, max_open=MAX_OPEN_LONG
+    )

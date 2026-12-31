@@ -6,6 +6,7 @@ import contextlib
 import os
 import socket
 import subprocess
+import time
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,15 @@ def test_values_cannot_leave_their_script() -> None:
     assert page.index("window.__values") < page.index("</head>")
     # A page without a head: the runtime still comes first.
     assert motion.document("<!DOCTYPE html><p>x", {}).index("__values") < 60
+
+
+def test_unclosed_tags_do_not_hold_the_worker() -> None:
+    """The search must not read the rest of the page again for every one of them."""
+    page = "<div data-composition-id=x></div>" + "<head " * ((motion.MAX_HTML - 100) // 6)
+    motion.check(page)
+    began = time.process_time()
+    motion.document(page, {})
+    assert time.process_time() - began < 2
 
 
 @pytest.fixture

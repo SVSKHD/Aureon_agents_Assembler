@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from app.api.v1.studio_editor import MAX_OPEN_LONG
 from app.core.config import Settings
 from app.studio import motion
 from app.studio.engine import Engine
@@ -101,3 +102,11 @@ async def test_a_graphic_is_drawn_once_and_can_be_corrected(
         await refused(env, 422, "invalid_motion", {**ASK, "html": far})
         await refused(env, 422, "invalid_motion", {**ASK, "width": 1081})
         assert len(drawn) == 2
+
+        # Slow work waits in a short line, so that exports are not kept out for hours.
+        for n in range(MAX_OPEN_LONG):
+            r = await env.send(
+                "a", "POST", f"{P}/motions", json={**ASK, "values": {"word": str(n)}}
+            )
+            assert r.status_code == 202, r.text
+        await refused(env, 429, "queue_full", {**ASK, "values": {"word": "one more"}})

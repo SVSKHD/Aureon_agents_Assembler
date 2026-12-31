@@ -100,7 +100,8 @@ def document(html: str, values: dict[str, Any], fonts: str = "") -> str:
         f"<style>{fonts}</style><script>window.__values = {given}</script>"
         f"<script>{RUNTIME.read_text()}</script>"
     )
-    at = re.search(r"<head(\s[^>]*)?>", html, re.I)
+    # "<" ends the search: many unclosed tags would otherwise be read again and again
+    at = re.search(r"<head(?:\s[^<>]*)?>", html, re.I)
     if at:
         return html[: at.end()] + head + html[at.end() :]
     kind = re.match(r"\s*<!doctype[^>]*>", html, re.I)

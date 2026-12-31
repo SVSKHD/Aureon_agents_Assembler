@@ -13,7 +13,7 @@ import anyio
 from fastapi import APIRouter
 
 from app.api.v1.studio import HIDDEN, AssetIdPath, FilesDep, Heavy, ProjectId, StudioRoute
-from app.api.v1.studio_editor import PROJECT, queue_work
+from app.api.v1.studio_editor import MAX_OPEN_LONG, PROJECT, queue_work
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset
 from app.schemas.studio import StudioJobOut
@@ -64,7 +64,7 @@ async def hear_words(
     if (a.meta or {}).get("speech") and not body.again:
         raise StudioError(409, "words_exist", "The words of this file are known already.")
     ask = {"asset_id": asset_id, "language": body.language, "script": body.script or None}
-    return await queue_work(db, ctx, project_id, "speech", ask, repeat=True)
+    return await queue_work(db, ctx, project_id, "speech", ask, repeat=True, max_open=MAX_OPEN_LONG)
 
 
 @router.put(WORDS, response_model=StudioWordsOut, openapi_extra=HIDDEN)

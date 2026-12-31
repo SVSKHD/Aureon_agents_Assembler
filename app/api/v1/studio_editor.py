@@ -85,6 +85,7 @@ PROJECT = "/brands/{brand}/projects/{project_id}"
 RevisionNo = Annotated[int, Path(ge=1)]
 UploadId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 MAX_OPEN_FILES = 100
+MAX_OPEN_LONG = 5  # work that may take many minutes each: graphics and speech
 BINARY = {"type": "string", "format": "binary"}
 
 
@@ -424,7 +425,7 @@ async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
     priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
-    active: bool = True,
+    active: bool = True, max_open: int = MAX_OPEN_FILES,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
@@ -442,7 +443,7 @@ async def queue_work(
         payload=payload,
         idempotency_key=key or hash_obj([project_id, payload]),
         created_by=ctx.user_id,
-        max_open=MAX_OPEN_FILES,
+        max_open=max_open,
         priority=priority,
         max_attempts=max_attempts,
     )
