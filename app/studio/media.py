@@ -379,8 +379,9 @@ def proxy_args(src: Path, out: Path, *, fps: Fraction, threads: int) -> list[str
     )
     return [
         *_QUIET, *_input(src, threads), "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", f"{scale},setsar=1,format=yuv420p", "-filter_threads", "1",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-bf", "0",
+        # Always the normal range: browsers take full range for it when a file names no primaries.
+        "-vf", f"{scale}:out_range=tv,setsar=1,format=yuv420p", "-filter_threads", "1",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-bf", "0", "-color_range", "tv",
         "-g", str(max(1, round(fps))), "-threads", str(threads), "-r", str(fps),
         "-fps_mode", "cfr", "-video_track_timescale", str(timescale(fps)),
         "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-map_metadata", "-1",

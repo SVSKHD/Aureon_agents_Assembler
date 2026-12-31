@@ -240,6 +240,20 @@ async def test_a_large_video_gets_a_540_pixel_proxy(settings: Settings, tmp_path
         assert facts["audio"] is None
 
 
+async def test_a_proxy_has_the_normal_range(settings: Settings, tmp_path: Path) -> None:
+    """A browser takes full range for normal when the primaries are not named: too much contrast."""
+    src, out = tmp_path / "full.mp4", tmp_path / "proxy.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=0x404040:s=320x240:r=25:d=0.2",
+           "-vf", "scale=out_range=pc,format=yuv420p", "-color_range", "pc", str(src))  # fmt: skip
+    tools = media.MediaTools(settings)
+    assert (await tools.probe(src, "video/mp4"))["pixelFormat"] == "yuvj420p"
+    await _run(settings, media.proxy_args(src, out, fps=Fraction(25), threads=1), tmp_path)
+    assert (await tools.probe(out, "video/mp4"))["pixelFormat"] == "yuv420p"
+    raw = tmp_path / "y.raw"
+    ffmpeg("-i", str(out), "-vf", "extractplanes=y", "-frames:v", "1", "-f", "rawvideo", str(raw))
+    assert abs(raw.read_bytes()[0] - 71) <= 1  # 64 of 255 is 71 between 16 and 235
+
+
 @pytest.mark.parametrize("codec", ["h264", "hevc"])
 async def test_a_version_keeps_every_frame_and_the_sound_in_step(
     settings: Settings, source: Path, tmp_path: Path, codec: str
