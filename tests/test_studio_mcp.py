@@ -50,6 +50,7 @@ LEFT_OUT = {
     "POST /brands/{brand}/projects/{project_id}/uploads/{upload_id}/complete",
     "POST /brands/{brand}/projects/{project_id}/versions",
     "POST /brands/{brand}/publications/{publication_id}/resolve",
+    "POST /brands/{brand}/results/refresh",
     "PUT /brands/{brand}/retention", "PUT /brands/{brand}/slots", "PUT /brands/{brand}/voice",
 }  # fmt: skip
 

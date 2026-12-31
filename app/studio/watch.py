@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,12 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
 from app.models.studio import StudioBrand, StudioContentItem, StudioContentSource
-from app.studio import campaign, discovery, jobs, sync
+from app.studio import campaign, discovery, jobs, numbers, sync
 from app.studio.errors import StudioError
 from app.studio.settings import StudioSettings
 
 log = get_logger("studio.watch")
-QUEUE = ":queue"
+QUEUE, NUMBERS = ":queue", ":numbers"
 SCAN_GAP, SCAN_EVERY = 600, 6 * 3600
 
 
@@ -90,19 +91,24 @@ class Watcher:
         roots = self.studio.STUDIO_CONTENT_ROOTS
         shop = self.studio.STUDIO_RENDER_QUEUE_DIR
         queues = await asyncio.to_thread(campaign.names, Path(shop, "queues")) if shop else []
-        for brand in sorted({*roots, *(q for q in queues if "aqua" not in q.lower())}):
+        where = self.studio.STUDIO_NUMBERS_DIR
+        files = await asyncio.to_thread(_number_files, Path(where)) if where else []
+        for brand in sorted({b for b in (*roots, *queues, *files) if "aqua" not in b.lower()}):
             try:
                 await self.brand(brand, roots.get(brand, {}))
             except Exception as exc:
                 log.warning("studio_watch_failed", brand=brand, error=type(exc).__name__)
 
     async def brand(self, brand: str, roots: dict[str, str]) -> None:
-        def read() -> tuple[dict[str, Look], dict[str, Any] | None]:
+        where = self.studio.STUDIO_NUMBERS_DIR
+
+        def read() -> tuple[dict[str, Look], dict[str, Any] | None, Any]:
             shop = self.studio.STUDIO_RENDER_QUEUE_DIR
             queue = campaign.queue(Path(shop), brand) if shop else None
-            return {name: look(Path(path), brand) for name, path in roots.items()}, queue
+            told = numbers.read(Path(where), brand) if where else None
+            return {name: look(Path(path), brand) for name, path in roots.items()}, queue, told
 
-        seen, queue = await asyncio.to_thread(read)
+        seen, queue, told = await asyncio.to_thread(read)
         async with self.maker() as db, db.begin():
             if not await db.scalar(select(StudioBrand.enabled).where(StudioBrand.id == brand)):
                 return
@@ -119,6 +125,13 @@ class Watcher:
                                 error=type(exc).__name__)  # fmt: skip
             if self.studio.STUDIO_RENDER_QUEUE_DIR:
                 await _source(db, brand, QUEUE, queue is not None, queue or {})
+            if told:
+                try:
+                    async with db.begin_nested():
+                        await _numbers(db, brand, *told)
+                except SQLAlchemyError as exc:
+                    log.warning("studio_watch_failed", brand=brand, source=NUMBERS,
+                                error=type(exc).__name__)  # fmt: skip
         if seen:
             await self._scan(brand, seen)
             async with self.maker() as db, db.begin():  # videos that a scan has read
@@ -149,6 +162,31 @@ class Watcher:
             await self.once()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stopping.wait(), every)
+
+
+def _number_files(folder: Path) -> list[str]:
+    try:
+        found = sorted(p.stem for p in folder.glob("*.json"))
+    except OSError:
+        return []
+    return [b for b in found if re.fullmatch(r"[a-z][a-z0-9]{1,39}", b)][:100]
+
+
+async def _numbers(
+    db: AsyncSession, brand: str, status: dict[str, Any], new: dict[tuple[str, str], Any]
+) -> None:
+    s, i = StudioContentSource, StudioContentItem
+    row = await db.get(s, (brand, NUMBERS))
+    if row and row.status.get("taken") == status["taken"]:  # read before
+        return
+    await _source(db, brand, NUMBERS, True, status)
+    for item in await db.scalars(
+        select(i).where(i.brand_id == brand, func.jsonb_array_length(i.posts) > 0)
+    ):
+        if (more := numbers.merged(item.readings, item.posts, new)) is not item.readings:
+            item.readings = more
+        if curve := numbers.retention(item.posts, new):
+            item.details = {**item.details, "retention": curve}
 
 
 async def _source(

@@ -209,6 +209,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/revisions/{number}/render-plan"
   },
+  "get_results": {
+   "about": "Newest numbers of posts and accounts that are run outside Studio. Missing is unknown.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/results"
+  },
   "get_weekly_report": {
    "about": "One week; week_start is its Monday.",
    "level": "view",

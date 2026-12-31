@@ -162,11 +162,11 @@ def readings_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
           if k in names and (v := _count(x)) is not None}  # fmt: skip
     rows = youtube.get("private")
     if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], list):
-        # [views, average seconds, average percent, shares, subscribers gained]
+        # [views, average seconds, average percent, shares, subscribers gained, minutes watched]
         more = ("views", "average_view_seconds", "average_view_percent", "shares",
-                "followers_gained")  # fmt: skip
-        if len(rows[0]) == len(more) and rows[0][0]:
-            yt |= {k: v for k, x in zip(more[1:], rows[0][1:], strict=True)
+                "followers_gained", "watch_minutes")  # fmt: skip
+        if len(rows[0]) in (5, 6) and rows[0][0]:
+            yt |= {k: v for k, x in zip(more[1:], rows[0][1:], strict=False)
                    if (v := number(x)) is not None}  # fmt: skip
     for platform, metrics in (("instagram", meta), ("youtube", yt)):
         at = _when(taken.get(platform))
@@ -424,7 +424,8 @@ def merge_schedule(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list
 
 def merge_details(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """What was read from a finished reel outlives its files; the plan is always the present one."""
-    return {**{k: v for k, v in old.items() if k in ("quality", "youtube")}, **new}
+    return {**{k: v for k, v in old.items() if k in ("quality", "youtube", "retention")},
+            **new}  # fmt: skip
 
 
 def merge(found: Found, old: Item | None) -> dict[str, Any]:

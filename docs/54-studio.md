@@ -495,6 +495,24 @@ or stored numbers changed, it asks for a scan by itself, at most every ten minut
 - `plan.json` is mounted as one file: after it was replaced the worker reads the old one until it restarts.
   `plan_outdated` says so. Times, stages and the state of posts do not depend on it.
 
+### Numbers from outside
+
+An account that a program outside is in charge of keeps its login there. That program asks the platforms, only
+reading, and leaves one file per brand in `STUDIO_NUMBERS_DIR`; the header of `app/studio/numbers.py` describes
+it. It holds for every brand, and there is no login, address or key in it.
+
+| | |
+|---|---|
+| `GET /brands/{brand}/results` | Each post with its newest numbers, those of a day before, and the account by day. Every number with the time it was read |
+| `POST /brands/{brand}/results/refresh` | Leaves `<brand>.ask`, the wish for a new reading. Not within five minutes of the last one |
+
+- The worker takes the file over within a minute. The numbers are in `content/{id}` too, and so in
+  `performance` and the weekly report. An older reading never replaces a newer one.
+- Each hour keeps one reading during the first four days, later each day.
+- What the platform did not say is missing or null, never 0. Why a platform did not answer is in `errors`.
+- `details.retention` is YouTube's curve of how much was watched. Instagram gives none.
+- When the file is gone or cannot be understood, everything stays as it was, with its old time.
+
 Set `STUDIO_RENDER_QUEUE_DIR` and add `deploy/compose.studio-monitor.yaml` to see the queue and to play the
 videos. Without it the schedule is shown all the same.
 

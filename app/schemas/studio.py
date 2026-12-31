@@ -1679,6 +1679,16 @@ class StudioContentYouTube(BaseModel):
     tags: list[str]
 
 
+class StudioRetention(BaseModel):
+    """How much of the video people watched, as the platform draws it."""
+
+    platform: Literal["instagram", "youtube", "threads"]
+    observed_at: datetime
+    # [how far in the video from 0 to 1, how many watched there compared with all views]. Above 1:
+    # that part was watched again.
+    points: list[tuple[float, float]]
+
+
 class StudioContentDetails(BaseModel):
     model_config = _ALL_SAID
     series: StudioContentSeries | None = None
@@ -1690,6 +1700,8 @@ class StudioContentDetails(BaseModel):
     work: StudioContentWork | None = None
     quality: StudioContentQuality | None = None
     youtube: StudioContentYouTube | None = None
+    # Null: the platform gave no curve. It needs some views first.
+    retention: StudioRetention | None = None
 
 
 class StudioContentSummary(BaseModel):
@@ -1738,6 +1750,70 @@ class StudioContentOut(BaseModel):
     files_left_out: int
     readings: list[StudioContentReading]
     details: StudioContentDetails
+
+
+class StudioAccountDay(BaseModel):
+    """An account as it was read on one day. Null: the platform did not say."""
+
+    day: date
+    observed_at: datetime
+    # YouTube rounds these above 999 to three digits.
+    followers: int | None
+    posts: int | None
+    # All views the account ever had.
+    views: int | None
+    # Of the whole day before: views, reach, profile_visits, interactions.
+    of_day: dict[str, Number]
+
+
+class StudioOutsideAccount(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    account_id: str
+    username: str | None
+    # Oldest first; the last one is the newest reading.
+    days: list[StudioAccountDay]
+
+
+class StudioPostResult(BaseModel):
+    content_id: uuid.UUID
+    project_id: str | None
+    title: str
+    platform: Literal["instagram", "youtube", "threads"]
+    url: str | None
+    published_at: datetime
+    # Null: no number was read yet.
+    observed_at: datetime | None
+    # Counted since the post went online. A missing name is unknown, not 0.
+    metrics: dict[str, Number]
+    # What it was at least a day earlier; null when nothing that old is known.
+    earlier_at: datetime | None
+    earlier: dict[str, Number]
+    readings: int
+
+
+class StudioReadError(BaseModel):
+    platform: Literal["instagram", "youtube", "threads"]
+    text: str
+
+
+class StudioResultsOut(BaseModel):
+    """What the platforms say about posts and accounts that a program outside Studio is in charge
+    of. Read there; Studio holds no login for them."""
+
+    # When the platforms were last asked, and when they will be. Null: not known.
+    taken_at: datetime | None
+    next_at: datetime | None
+    # A new reading was asked for and has not begun.
+    asked_at: datetime | None
+    can_ask: bool
+    errors: list[StudioReadError]
+    accounts: list[StudioOutsideAccount]
+    # Newest first.
+    posts: list[StudioPostResult]
+
+
+class StudioAskedOut(BaseModel):
+    asked_at: datetime
 
 
 class StudioFolderStatus(BaseModel):

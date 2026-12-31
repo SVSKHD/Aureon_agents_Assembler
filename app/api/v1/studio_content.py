@@ -6,6 +6,8 @@ GET  /brands/{brand}/content/{id}       one item with its files and stored numbe
 GET  /brands/{brand}/content/{id}/file  one of its files: the video, the cover, a text
 GET  /brands/{brand}/production         schedules and render queue outside Studio
 GET  /brands/{brand}/lifecycle          where every video stands, on every platform
+GET  /brands/{brand}/results            numbers of posts and accounts that are run outside
+POST /brands/{brand}/results/refresh    ask for a new reading of them
 PUT  .../projects/{id}/labels           topic, format and opening of a Studio project
 """
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any
 
@@ -27,6 +30,7 @@ from app.models.studio import StudioAsset, StudioContentItem, StudioContentSourc
 from app.schemas.studio import (
     LifecycleStage,
     ProductionStage,
+    StudioAskedOut,
     StudioContentOut,
     StudioContentPage,
     StudioContentSourceOut,
@@ -35,10 +39,12 @@ from app.schemas.studio import (
     StudioLabels,
     StudioLifecycleItem,
     StudioLifecycleOut,
+    StudioPostResult,
     StudioProductionOut,
+    StudioResultsOut,
     StudioScanIn,
 )
-from app.studio import calendar, jobs, lifecycle, projects, watch
+from app.studio import calendar, jobs, lifecycle, numbers, projects, watch
 from app.studio.access import CanEdit, CanView
 from app.studio.errors import StudioError
 from app.studio.files import media_type_for, open_below, stream
@@ -274,6 +280,71 @@ async def production(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> 
         every_seconds=studio.STUDIO_CONTENT_WATCH_SECONDS if wanted else 0,
         stages=dict(counts.tuples().all()),
     )  # fmt: skip
+
+
+# The platforms' own numbers move slowly; asking more often only uses up their limits.
+ASK_GAP = timedelta(minutes=5)
+
+
+@router.get("/brands/{brand}/results", response_model=StudioResultsOut, openapi_extra=HIDDEN)
+async def get_results(ctx: CanView, db: DbSession, studio: StudioSettingsDep) -> Any:
+    """Numbers of posts and accounts that a program outside Studio is in charge of, each with the
+    time it was read. What a platform did not say is left out or null, never 0."""
+    row = await db.get(StudioContentSource, (ctx.brand, watch.NUMBERS))
+    said = row.status if row else {}
+    items = await db.scalars(
+        select(Item).where(Item.brand_id == ctx.brand, func.jsonb_array_length(Item.posts) > 0)
+    )
+    posts = []
+    for i in items:
+        for p in i.posts:
+            if p["status"] != "published" or not p["published_at"]:
+                continue
+            now, old = numbers.change(i.readings, p["platform"])
+            posts.append(
+                StudioPostResult(
+                    content_id=i.id, project_id=i.project_id, title=i.title,
+                    platform=p["platform"], url=p["url"], published_at=p["published_at"],
+                    observed_at=now["observed_at"] if now else None,
+                    metrics=now["metrics"] if now else {},
+                    earlier_at=old["observed_at"] if old else None,
+                    earlier=old["metrics"] if old else {},
+                    readings=sum(r["platform"] == p["platform"] for r in i.readings),
+                )
+            )  # fmt: skip
+    where = studio.STUDIO_NUMBERS_DIR
+    asked = await anyio.to_thread.run_sync(numbers.asked, Path(where), ctx.brand) if where else None
+    return StudioResultsOut.model_validate(
+        {"taken_at": said.get("taken"), "next_at": said.get("next"), "asked_at": asked,
+         "can_ask": bool(where and row), "errors": said.get("errors", []),
+         "accounts": said.get("accounts", []),
+         "posts": sorted(posts, key=lambda p: (p.published_at, p.platform), reverse=True)}
+    )  # fmt: skip
+
+
+@router.post(
+    "/brands/{brand}/results/refresh", response_model=StudioAskedOut, status_code=202,
+    openapi_extra=HIDDEN,
+)  # fmt: skip
+async def refresh_results(ctx: CanEdit, db: DbSession, studio: StudioSettingsDep) -> StudioAskedOut:
+    """Asks the program outside for a new reading. It reads only, and nothing is posted."""
+    row = await db.get(StudioContentSource, (ctx.brand, watch.NUMBERS))
+    if not studio.STUDIO_NUMBERS_DIR or row is None:
+        raise StudioError(409, "no_outside_numbers", "No program outside reads numbers for this "
+                          "brand.")  # fmt: skip
+    folder, now = Path(studio.STUDIO_NUMBERS_DIR), datetime.now(UTC)
+    if had := await anyio.to_thread.run_sync(numbers.asked, folder, ctx.brand):
+        return StudioAskedOut(asked_at=had)
+    if now - datetime.fromisoformat(row.status["taken"]) < ASK_GAP:
+        raise StudioError(409, "just_read", "The numbers were read less than five minutes ago.")
+    try:
+        await anyio.to_thread.run_sync(numbers.ask, folder, ctx.brand)
+    except OSError:
+        raise StudioError(503, "content_unavailable", "The folder for the numbers cannot be "
+                          "written.") from None  # fmt: skip
+    ctx.record(db, "numbers_asked")
+    await db.commit()
+    return StudioAskedOut(asked_at=now)
 
 
 @router.put(

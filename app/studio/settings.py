@@ -79,6 +79,9 @@ class StudioSettings(BaseSettings):
     STUDIO_CONTENT_WATCH_SECONDS: int = Field(default=60, ge=0, le=86400)
     # The render queue outside Studio, with queues/<brand>/ and run/<brand>.json, to be shown.
     STUDIO_RENDER_QUEUE_DIR: str = Field(default="", pattern=r"^((/[^/\x00]+)+)?$")
+    # Where programs outside Studio leave the numbers they read from the platforms, <brand>.json
+    # (app/studio/numbers.py). Empty = none.
+    STUDIO_NUMBERS_DIR: str = Field(default="", pattern=r"^((/[^/\x00]+)+)?$")
 
     # Nightly: remove leftovers of crashes, archive the videos of projects whose brand has a
     # retention time, and delete archived ones after STUDIO_QUARANTINE_DAYS.

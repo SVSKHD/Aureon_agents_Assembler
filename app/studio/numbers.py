@@ -1,0 +1,184 @@
+"""Numbers that a program outside Studio reads from the platforms (docs/54-studio.md, "Numbers
+from outside").
+
+An account that a program outside is in charge of keeps its login there. That program asks the
+platforms, only reading, and leaves one small file per brand in STUDIO_NUMBERS_DIR. The worker
+takes over what is new. Studio never sees the login, and a number that is missing stays unknown.
+
+    <brand>.json   {"version": 1, "taken": time, "next": time | null,
+                    "errors": [{"platform", "text"}],
+                    "accounts": [{"platform", "account_id", "username",
+                                  "days": [{"day", "observed_at", "followers", "posts", "views",
+                                            "of_day": {views, reach, profile_visits,
+                                                       interactions}}]}],
+                    "posts": [{"platform", "post_id", "taken": {platform: time},
+                               platform: what the platform answered,
+                               "curve": [[part of the video, watched], …]}]}
+    <brand>.ask    Studio asks for a new reading; the program deletes it when it has begun
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from app.studio.campaign import as_dict, reason
+from app.studio.discovery import readings_of
+from app.studio.platforms.insights import count, number
+
+MAX_BYTES, MAX_POSTS, MAX_DAYS, MAX_READINGS = 4_000_000, 2000, 800, 400
+PLATFORMS = ("instagram", "youtube", "threads")
+OF_DAY = ("views", "reach", "profile_visits", "interactions")
+# So long each hour keeps its reading; later each day does.
+HOURLY_DAYS = 4
+
+
+def _time(v: Any) -> str | None:
+    try:
+        at = datetime.fromisoformat(v)
+    except (TypeError, ValueError):
+        return None
+    return at.astimezone(UTC).isoformat() if at.tzinfo else None
+
+
+def _day(v: Any) -> str | None:
+    try:
+        return date.fromisoformat(v).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def _name(v: Any) -> str | None:
+    ok = isinstance(v, str) and re.fullmatch(r"[\w.@ -]{1,100}", v)
+    return v if ok else None
+
+
+def _account(raw: dict[str, Any]) -> dict[str, Any] | None:
+    if raw.get("platform") not in PLATFORMS or (who := _name(raw.get("account_id"))) is None:
+        return None
+    days: dict[str, dict[str, Any]] = {}
+    for x in raw["days"] if isinstance(raw.get("days"), list) else []:
+        x = as_dict(x)
+        if (day := _day(x.get("day"))) is None or (seen := _time(x.get("observed_at"))) is None:
+            continue
+        own = as_dict(x.get("of_day"))
+        days[day] = {
+            "day": day, "observed_at": seen,
+            **{k: count(x.get(k)) for k in ("followers", "posts", "views")},
+            "of_day": {k: n for k in OF_DAY if (n := count(own.get(k))) is not None},
+        }  # fmt: skip
+    return {
+        "platform": raw["platform"], "account_id": who, "username": _name(raw.get("username")),
+        "days": [days[d] for d in sorted(days)[-MAX_DAYS:]],
+    }  # fmt: skip
+
+
+def _curve(v: Any) -> list[list[float]]:
+    """[[how far in the video, 0 to 1; how many watch there compared with all views], …]"""
+    out = []
+    for x in v[:200] if isinstance(v, list) else []:
+        if isinstance(x, list) and len(x) == 2:
+            at, part = number(x[0]), number(x[1])
+            if at is not None and part is not None and at <= 1:
+                out.append([round(float(at), 3), round(float(part), 4)])
+    return sorted(out) if len(out) >= 10 else []
+
+
+def read(folder: Path, brand: str) -> tuple[dict[str, Any], dict[tuple[str, str], Any]] | None:
+    """(what is kept about the accounts, the newest reading by platform and post), or None when
+    there is no file that can be understood."""
+    try:
+        fd = os.open(folder / f"{brand}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with open(fd, "rb") as f:
+            raw = f.read(MAX_BYTES + 1)
+        doc = json.loads(raw) if len(raw) <= MAX_BYTES else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(doc, dict) or doc.get("version") != 1 or not (at := _time(doc.get("taken"))):
+        return None
+
+    def rows(name: str) -> list[dict[str, Any]]:
+        v = doc.get(name)
+        return [as_dict(x) for x in v[:MAX_POSTS]] if isinstance(v, list) else []
+
+    errors = [{"platform": e["platform"], "text": reason(e.get("text")) or "It gave no reason."}
+              for e in rows("errors") if e.get("platform") in PLATFORMS]  # fmt: skip
+    status = {"taken": at, "next": _time(doc.get("next")), "errors": errors[:20],
+              "accounts": [a for x in rows("accounts") if (a := _account(x))][:20]}  # fmt: skip
+    posts = {}
+    for x in rows("posts"):
+        platform, post = x.get("platform"), x.get("post_id")
+        if platform in PLATFORMS and isinstance(post, str):
+            for r in readings_of(x):
+                if r["platform"] == platform:
+                    posts[platform, post] = {**r, "curve": _curve(x.get("curve"))}
+    return status, posts
+
+
+def _slot(first: datetime, at: str) -> str:
+    """Readings of the same hour, later of the same day, are one."""
+    when = datetime.fromisoformat(at)
+    return at[:13] if (when - first).total_seconds() < HOURLY_DAYS * 86400 else at[:10]
+
+
+def merged(
+    readings: list[dict[str, Any]], posts: list[dict[str, Any]],
+    new: dict[tuple[str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:  # fmt: skip
+    """The readings of one item with those of its posts; the same list when none is new."""
+    known = {(r["platform"], r["observed_at"]) for r in readings}
+    last = {p: max((at for k, at in known if k == p), default="") for p in PLATFORMS}
+    add = [{k: r[k] for k in ("platform", "observed_at", "metrics")}
+           for p in posts if (r := new.get((p["platform"], p["post_id"])))
+           and r["observed_at"] > last[r["platform"]]]  # fmt: skip
+    if not add:
+        return readings
+    every = sorted([*readings, *add], key=lambda r: (r["platform"], r["observed_at"]))
+    kept: dict[tuple[str, str], dict[str, Any]] = {}
+    first: dict[str, datetime] = {}
+    for r in every:
+        start = first.setdefault(r["platform"], datetime.fromisoformat(r["observed_at"]))
+        kept[r["platform"], _slot(start, r["observed_at"])] = r
+    return list(kept.values())[-MAX_READINGS:]
+
+
+def retention(posts: list[dict[str, Any]], new: dict[tuple[str, str], Any]) -> Any:
+    for p in posts:
+        r = new.get((p["platform"], p["post_id"]))
+        if r and r["curve"]:
+            return {
+                "platform": r["platform"],
+                "observed_at": r["observed_at"],
+                "points": r["curve"],
+            }
+    return None
+
+
+def ask(folder: Path, brand: str) -> None:
+    """Leaves the wish for a new reading. Asking twice is asking once."""
+    fd = os.open(folder / f"{brand}.ask", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o664)  # fmt: skip
+    os.close(fd)
+
+
+def asked(folder: Path, brand: str) -> datetime | None:
+    try:
+        return datetime.fromtimestamp((folder / f"{brand}.ask").lstat().st_mtime, UTC)
+    except OSError:
+        return None
+
+
+def change(
+    readings: list[dict[str, Any]], platform: str
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(the newest reading of a platform, the last one at least a day before it)."""
+    own = sorted((r for r in readings if r["platform"] == platform), key=lambda r: r["observed_at"])
+    if not own:
+        return None, None
+    now = datetime.fromisoformat(own[-1]["observed_at"])
+    old = [r for r in own if (now - datetime.fromisoformat(r["observed_at"])).days >= 1]
+    return own[-1], old[-1] if old else None

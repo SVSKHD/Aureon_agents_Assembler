@@ -622,6 +622,71 @@
     ],
     "type": "object"
    },
+   "StudioAccountDay": {
+    "description": "An account as it was read on one day. Null: the platform did not say.",
+    "properties": {
+     "day": {
+      "format": "date",
+      "type": "string"
+     },
+     "followers": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "observed_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "of_day": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "posts": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "views": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "day",
+     "observed_at",
+     "followers",
+     "posts",
+     "views",
+     "of_day"
+    ],
+    "type": "object"
+   },
    "StudioAccountInsightsOut": {
     "properties": {
      "account_id": {
@@ -1001,6 +1066,18 @@
      "ended_by",
      "ended_at",
      "ended_reason"
+    ],
+    "type": "object"
+   },
+   "StudioAskedOut": {
+    "properties": {
+     "asked_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "asked_at"
     ],
     "type": "object"
    },
@@ -1707,6 +1784,16 @@
        }
       ]
      },
+     "retention": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioRetention"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "series": {
       "anyOf": [
        {
@@ -1746,7 +1833,8 @@
      "picture",
      "work",
      "quality",
-     "youtube"
+     "youtube",
+     "retention"
     ],
     "type": "object"
    },
@@ -5124,6 +5212,44 @@
     ],
     "type": "object"
    },
+   "StudioOutsideAccount": {
+    "properties": {
+     "account_id": {
+      "type": "string"
+     },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/StudioAccountDay"
+      },
+      "type": "array"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "username": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "username",
+     "days"
+    ],
+    "type": "object"
+   },
    "StudioOverviewOut": {
     "properties": {
      "ready": {
@@ -5922,6 +6048,114 @@
     "required": [
      "observed_at",
      "metrics"
+    ],
+    "type": "object"
+   },
+   "StudioPostResult": {
+    "properties": {
+     "content_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "earlier": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "earlier_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "metrics": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "observed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "published_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "readings": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "content_id",
+     "project_id",
+     "title",
+     "platform",
+     "url",
+     "published_at",
+     "observed_at",
+     "metrics",
+     "earlier_at",
+     "earlier",
+     "readings"
     ],
     "type": "object"
    },
@@ -7317,6 +7551,26 @@
     ],
     "type": "object"
    },
+   "StudioReadError": {
+    "properties": {
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "text"
+    ],
+    "type": "object"
+   },
    "StudioRecommendation": {
     "properties": {
      "code": {
@@ -7734,6 +7988,114 @@
     },
     "required": [
      "outcome"
+    ],
+    "type": "object"
+   },
+   "StudioResultsOut": {
+    "description": "What the platforms say about posts and accounts that a program outside Studio is in charge\nof. Read there; Studio holds no login for them.",
+    "properties": {
+     "accounts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioOutsideAccount"
+      },
+      "type": "array"
+     },
+     "asked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "can_ask": {
+      "type": "boolean"
+     },
+     "errors": {
+      "items": {
+       "$ref": "#/components/schemas/StudioReadError"
+      },
+      "type": "array"
+     },
+     "next_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "posts": {
+      "items": {
+       "$ref": "#/components/schemas/StudioPostResult"
+      },
+      "type": "array"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "taken_at",
+     "next_at",
+     "asked_at",
+     "can_ask",
+     "errors",
+     "accounts",
+     "posts"
+    ],
+    "type": "object"
+   },
+   "StudioRetention": {
+    "description": "How much of the video people watched, as the platform draws it.",
+    "properties": {
+     "observed_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "youtube",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "points": {
+      "items": {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "platform",
+     "observed_at",
+     "points"
     ],
     "type": "object"
    },
@@ -15922,6 +16284,103 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/results": {
+   "get": {
+    "description": "Numbers of posts and accounts that a program outside Studio is in charge of, each with the\ntime it was read. What a platform did not say is left out or null, never 0.",
+    "operationId": "get_results_api_v1_studio_brands__brand__results_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioResultsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Results",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/results/refresh": {
+   "post": {
+    "description": "Asks the program outside for a new reading. It reads only, and nothing is posted.",
+    "operationId": "refresh_results_api_v1_studio_brands__brand__results_refresh_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioAskedOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Refresh Results",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/retention": {

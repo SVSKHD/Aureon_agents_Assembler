@@ -80,6 +80,10 @@ TOOLS: dict[str, Tool] = {
         "view", "get", f"{B}/content/{{content_id}}",
         "One of them: files with fingerprints, caption and stored numbers.",
     ),
+    "get_results": _t(
+        "view", "get", f"{B}/results",
+        "Newest numbers of posts and accounts that are run outside Studio. Missing is unknown.",
+    ),
     "list_projects": _t("view", "get", f"{B}/projects", "A brand's projects, newest first."),
     "get_project": _t("view", "get", P, "A project with its files."),
     "get_outline": _t(
