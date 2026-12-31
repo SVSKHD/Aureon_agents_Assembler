@@ -130,6 +130,11 @@ Then `POST .../complete` and poll the job.
 **Export.** `GET .../revisions/{n}/render-plan`, then `POST .../renders`. 200 has `export`: nothing
 had to be rendered. 202 has `job`.
 
+**Approvals.** `GET /brands/{brand}/lifecycle` gives every video with its `stage`; `counts` fills the tabs.
+Only `waiting` needs a decision: do not derive it from the project list, which does not know what was posted
+outside Studio. Show each of `destinations` with its own state. `POST .../projects/{id}/changes
+{revision, note}` asks for another version.
+
 **Approve.** `POST .../approvals {revision, video_asset_id?, destinations}`. Show exactly what the
 answer's `artifact` holds: for every destination the account, post type, title, caption, media and
 options. This is what will be posted. A new revision ends the approval and cancels unsent posts;

@@ -47,6 +47,12 @@ A timeline may only name files the project has on the server. So: create the pro
 `{title, aspect, fps}`), upload each file, put the asset IDs of the answers into the timeline, and save it.
 The editor's own IDs (`asset_...`) mean nothing to the server.
 
+### The sound of a video
+
+The editor detaches it without making a file: a clip on a sound track (`sfx`, `voiceover`, `music`) names the
+video's own asset, and the video's clip has `volume: 0`. Both play from the same source times, so they stay
+together. Such a clip is accepted wherever an audio file is, if the video has sound.
+
 ### A project from Claude
 
 A folder is imported in one of two forms; the job tells them apart.

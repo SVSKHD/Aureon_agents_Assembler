@@ -5,6 +5,7 @@ GET  /brands/{brand}/content            what the scans found, newest post first
 GET  /brands/{brand}/content/{id}       one item with its files and stored numbers
 GET  /brands/{brand}/content/{id}/file  one of its files: the video, the cover, a text
 GET  /brands/{brand}/production         schedules and render queue outside Studio
+GET  /brands/{brand}/lifecycle          where every video stands, on every platform
 PUT  .../projects/{id}/labels           topic, format and opening of a Studio project
 """
 
@@ -20,10 +21,11 @@ import anyio
 from fastapi import APIRouter, Header, Query, Response
 from sqlalchemy import and_, func, or_, select
 
-from app.api.v1.studio import HIDDEN, Heavy, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, ProjectId, StudioRoute
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioContentItem, StudioContentSource
 from app.schemas.studio import (
+    LifecycleStage,
     ProductionStage,
     StudioContentOut,
     StudioContentPage,
@@ -31,10 +33,12 @@ from app.schemas.studio import (
     StudioContentSummary,
     StudioJobOut,
     StudioLabels,
+    StudioLifecycleItem,
+    StudioLifecycleOut,
     StudioProductionOut,
     StudioScanIn,
 )
-from app.studio import calendar, jobs, projects, watch
+from app.studio import calendar, jobs, lifecycle, projects, watch
 from app.studio.access import CanEdit, CanView
 from app.studio.errors import StudioError
 from app.studio.files import media_type_for, open_below, stream
@@ -159,6 +163,38 @@ async def get_content(content_id: uuid.UUID, ctx: CanView, db: DbSession) -> Any
     return StudioContentOut(
         item=summary, caption=i.caption, files=i.files, files_left_out=i.files_left_out,
         readings=i.readings, details=i.details,
+    )  # fmt: skip
+
+
+@router.get("/brands/{brand}/lifecycle", response_model=StudioLifecycleOut, openapi_extra=HIDDEN)
+async def get_lifecycle(
+    ctx: CanView,
+    db: DbSession,
+    files: FilesDep,
+    studio: StudioSettingsDep,
+    stage: Annotated[
+        list[LifecycleStage] | None, Query(max_length=13, description="Only these; all if left out")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> Any:
+    """Where every video of the brand stands: made, waiting for a decision, released, posted. One
+    list for what Studio posts and what a program outside posts, with each platform's own state."""
+    found = await lifecycle.entries(
+        db, files, ctx.brand, studio.STUDIO_CONTENT_ROOTS.get(ctx.brand, {}),
+        archived="archived" in (stage or ()),
+    )  # fmt: skip
+    counts: dict[str, int] = {}
+    for e in found:
+        counts[e.stage] = counts.get(e.stage, 0) + 1
+    picked = [e for e in found if stage is None or e.stage in stage]
+    # What comes next goes first; what is done, the last one first.
+    done = {"published", "partly_published", "failed", "unconfirmed", "archived"}
+    ahead = sorted((e for e in picked if e.stage not in done), key=lifecycle.order)
+    past = sorted((e for e in picked if e.stage in done), key=lifecycle.order, reverse=True)
+    items = [*ahead, *past][:limit]
+    return StudioLifecycleOut.model_validate(
+        {"counts": counts, "total": len(picked),
+         "items": [StudioLifecycleItem.model_validate(e) for e in items]}
     )  # fmt: skip
 
 

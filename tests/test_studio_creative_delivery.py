@@ -145,6 +145,18 @@ class TestEditableDelivery(unittest.TestCase):
                 with self.assertRaises(StudioError):
                     delivery.validate_source_facts(self.timeline, altered, original)
 
+    def test_a_sound_track_takes_the_sound_of_a_video(self) -> None:
+        self.timeline["clips"][0]["track"] = "sfx"
+        facts = {"kind": "video", "seconds": 15, "audio": "aac"}
+        assets = [
+            {"id": f"{s}-asset", "sha256": s, "media_type": "video/mp4", "meta": {"media": facts}}
+            for s in ("hook", "explanation")
+        ]  # fmt: skip
+        delivery.validate_source_facts(self.timeline, assets, {"id": "final", "sha256": "final"})
+        silent = {**assets[0], "meta": {"media": {**facts, "audio": None}}}
+        with self.assertRaises(StudioError):
+            delivery.validate_source_facts(self.timeline, [silent, assets[1]], {"sha256": "final"})
+
 
 class TestEarlierDelivery(TestEditableDelivery):
     """Jobs asked for before Phase 2 are still taken by the contract they were given."""

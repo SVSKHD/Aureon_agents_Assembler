@@ -1490,6 +1490,25 @@
     ],
     "type": "object"
    },
+   "StudioChangesIn": {
+    "additionalProperties": false,
+    "properties": {
+     "note": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     },
+     "revision": {
+      "minimum": 1.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "revision",
+     "note"
+    ],
+    "type": "object"
+   },
    "StudioClipsOut": {
     "properties": {
      "items": {
@@ -4347,6 +4366,340 @@
     },
     "required": [
      "item_id"
+    ],
+    "type": "object"
+   },
+   "StudioLifecycleItem": {
+    "description": "One video of a brand and how far it is, whoever makes and posts it.",
+    "properties": {
+     "approved_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "changed": {
+      "anyOf": [
+       {
+        "enum": [
+         "edited",
+         "newer_video"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "content_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "destinations": {
+      "items": {
+       "$ref": "#/components/schemas/StudioLifecyclePlace"
+      },
+      "type": "array"
+     },
+     "managed": {
+      "enum": [
+       "studio",
+       "outside"
+      ],
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "production": {
+      "anyOf": [
+       {
+        "enum": [
+         "planned",
+         "approved",
+         "queued",
+         "rendering",
+         "retry",
+         "completed",
+         "scheduled",
+         "published",
+         "replaced"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "stage": {
+      "enum": [
+       "draft",
+       "rendering",
+       "checking",
+       "waiting",
+       "changes_requested",
+       "approved",
+       "scheduled",
+       "publishing",
+       "published",
+       "partly_published",
+       "failed",
+       "unconfirmed",
+       "archived"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "video_asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "video_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "title",
+     "stage",
+     "managed",
+     "project_id",
+     "content_id",
+     "revision",
+     "approved_revision",
+     "at",
+     "updated_at",
+     "production",
+     "changed",
+     "note",
+     "destinations",
+     "video_asset_id",
+     "cover_asset_id",
+     "video_path",
+     "cover_path"
+    ],
+    "type": "object"
+   },
+   "StudioLifecycleOut": {
+    "properties": {
+     "counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "propertyNames": {
+       "enum": [
+        "draft",
+        "rendering",
+        "checking",
+        "waiting",
+        "changes_requested",
+        "approved",
+        "scheduled",
+        "publishing",
+        "published",
+        "partly_published",
+        "failed",
+        "unconfirmed",
+        "archived"
+       ]
+      },
+      "type": "object"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioLifecycleItem"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "counts",
+     "total",
+     "items"
+    ],
+    "type": "object"
+   },
+   "StudioLifecyclePlace": {
+    "properties": {
+     "account_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "enum": [
+       "instagram",
+       "threads",
+       "youtube"
+      ],
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "scheduled",
+       "publishing",
+       "published",
+       "failed",
+       "unconfirmed"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "platform",
+     "account_id",
+     "state",
+     "at",
+     "published_at",
+     "url",
+     "note"
     ],
     "type": "object"
    },
@@ -11111,6 +11464,97 @@
     "x-permission": "view"
    }
   },
+  "/api/v1/studio/brands/{brand}/lifecycle": {
+   "get": {
+    "description": "Where every video of the brand stands: made, waiting for a decision, released, posted. One\nlist for what Studio posts and what a program outside posts, with each platform's own state.",
+    "operationId": "get_lifecycle_api_v1_studio_brands__brand__lifecycle_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Only these; all if left out",
+      "in": "query",
+      "name": "stage",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "enum": [
+           "draft",
+           "rendering",
+           "checking",
+           "waiting",
+           "changes_requested",
+           "approved",
+           "scheduled",
+           "publishing",
+           "published",
+           "partly_published",
+           "failed",
+           "unconfirmed",
+           "archived"
+          ],
+          "type": "string"
+         },
+         "maxItems": 13,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only these; all if left out"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 500,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioLifecycleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Lifecycle",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/media/recheck": {
    "post": {
     "description": "After a restore from backup: accept files that still have their registered content.",
@@ -12204,6 +12648,71 @@
      "studio"
     ],
     "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/changes": {
+   "post": {
+    "description": "Send a version back with what should change. Saving another version answers it.",
+    "operationId": "request_changes_api_v1_studio_brands__brand__projects__project_id__changes_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioChangesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Request Changes",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "approve"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/cuts": {

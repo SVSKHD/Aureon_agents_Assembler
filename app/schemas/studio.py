@@ -972,6 +972,66 @@ class StudioExternalPost(BaseModel):
     video_path: str | None
 
 
+LifecycleStage = Literal[
+    "draft", "rendering", "checking", "waiting", "changes_requested", "approved", "scheduled",
+    "publishing", "published", "partly_published", "failed", "unconfirmed", "archived",
+]  # fmt: skip
+
+
+class StudioLifecyclePlace(BaseModel):
+    platform: PlatformName
+    # Null: a program outside Studio posts it, with its own account.
+    account_id: uuid.UUID | None
+    # unconfirmed: sent, but not seen online. Look at the account before anything is sent again.
+    state: Literal["scheduled", "publishing", "published", "failed", "unconfirmed"]
+    at: datetime | None
+    published_at: datetime | None
+    url: str | None
+    note: str | None
+
+
+class StudioLifecycleItem(Out):
+    """One video of a brand and how far it is, whoever makes and posts it."""
+
+    title: str
+    stage: LifecycleStage
+    # outside: another program plans and posts it. Studio shows it and changes nothing there.
+    managed: Literal["studio", "outside"]
+    project_id: str | None
+    content_id: uuid.UUID | None
+    revision: int | None
+    approved_revision: int | None
+    # The next post; of a published video the last one.
+    at: datetime | None
+    updated_at: datetime | None
+    production: ProductionStage | None
+    # edited: changed in Studio after its own program finished it, which still posts its own
+    # video. newer_video: that program made another video, which waits for a decision.
+    changed: Literal["edited", "newer_video"] | None
+    # What a person asked to be changed.
+    note: str | None
+    destinations: list[StudioLifecyclePlace]
+    video_asset_id: str | None
+    cover_asset_id: str | None
+    # For .../content/{id}/file.
+    video_path: str | None
+    cover_path: str | None
+
+
+class StudioLifecycleOut(BaseModel):
+    # How many videos are at each stage, whatever is asked for.
+    counts: dict[LifecycleStage, int]
+    total: int
+    items: list[StudioLifecycleItem]
+
+
+class StudioChangesIn(In):
+    revision: int = Field(ge=1)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+    _text = field_validator("note")(_no_nul)
+
+
 class StudioCalendarOut(BaseModel):
     start: date
     end: date

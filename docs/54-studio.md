@@ -498,6 +498,32 @@ or stored numbers changed, it asks for a scan by itself, at most every ten minut
 Set `STUDIO_RENDER_QUEUE_DIR` and add `deploy/compose.studio-monitor.yaml` to see the queue and to play the
 videos. Without it the schedule is shown all the same.
 
+## Where every video stands
+
+`GET /brands/{brand}/lifecycle?stage=&limit=` is one list of every video of a brand, whoever posts it: Studio
+or a program outside whose folder Studio reads (`app/studio/lifecycle.py`). A project and the reel it follows
+are one entry. `managed` says who decides (`studio` or `outside`), `counts` holds the size of every stage.
+
+| Stage | Meaning |
+|---|---|
+| `draft` | being edited, planned, or changed after its last export |
+| `rendering`, `checking` | a render or the check of the export is waiting or running |
+| `waiting` | finished, and a person has to decide |
+| `changes_requested` | a person sent exactly this version back; `note` says why |
+| `approved` | released, no post planned |
+| `scheduled`, `publishing` | a post waits for its time, or is on its way |
+| `published` | every planned platform has it |
+| `partly_published` | at least one platform has it and another has not; each place says its own state |
+| `failed`, `unconfirmed` | a post failed, or nobody knows whether it went out |
+| `archived` | put away, or replaced by another reel; only listed with `stage=archived` |
+
+- What a program outside planned or posted never waits for an approval here: that program released it.
+- `changed` is `edited` when such a reel was changed in Studio (its program still posts its own video) and
+  `newer_video` when the folder has a newer video than the project shows.
+- `POST .../projects/{id}/changes {revision, note}` sends a version back (`approve`). It belongs to that
+  revision, so the next save answers it. An approved version has to be withdrawn first. It does not stop a
+  program outside. AI tools cannot call it.
+
 ## Checks before approval
 
 Every new export is decoded once by itself; `POST .../projects/{id}/qa` does it for another video. The
