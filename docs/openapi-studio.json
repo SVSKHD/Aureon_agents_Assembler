@@ -2068,6 +2068,14 @@
       "format": "date-time",
       "type": "string"
      },
+     "older": {
+      "additionalProperties": {
+       "format": "date-time",
+       "type": "string"
+      },
+      "default": {},
+      "type": "object"
+     },
      "platform": {
       "enum": [
        "instagram",

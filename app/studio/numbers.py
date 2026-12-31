@@ -141,6 +141,17 @@ def _slot(first: datetime, at: str) -> str:
     return at[:13] if (when - first).total_seconds() < HOURLY_DAYS * 86400 else at[:10]
 
 
+def _joined(had: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
+    """The later of two readings of an hour or a day, with what only the earlier one knew. Those
+    numbers keep the time they were read, in `older`."""
+    older = {k: as_dict(had.get("older")).get(k, had["observed_at"])
+             for k in had["metrics"] if k not in r["metrics"]}  # fmt: skip
+    if not older:
+        return r
+    return {**r, "metrics": {**had["metrics"], **r["metrics"]},
+            "older": {**older, **as_dict(r.get("older"))}}  # fmt: skip
+
+
 def merged(
     readings: list[dict[str, Any]], posts: list[dict[str, Any]],
     new: dict[tuple[str, str], dict[str, Any]],
@@ -159,9 +170,8 @@ def merged(
     for r in every:
         start = first.setdefault(r["platform"], datetime.fromisoformat(r["observed_at"]))
         key = r["platform"], _slot(start, r["observed_at"])
-        # A later reading that knows less does not take away what the hour or day already had.
         had = kept.pop(key, None)
-        kept[key] = {**r, "metrics": {**had["metrics"], **r["metrics"]}} if had else r
+        kept[key] = _joined(had, r) if had else r
     return list(kept.values())[-MAX_READINGS:]
 
 
@@ -210,7 +220,7 @@ def newest(own: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, str]]:
     when: dict[str, str] = {}
     for r in own:
         values |= r["metrics"]
-        when |= dict.fromkeys(r["metrics"], r["observed_at"])
+        when |= {k: as_dict(r.get("older")).get(k, r["observed_at"]) for k in r["metrics"]}
     return values, when
 
 
@@ -233,8 +243,8 @@ def result(readings: list[dict[str, Any]], platform: str) -> dict[str, Any]:
     return {
         "observed_at": last, "metrics": values,
         "older": {k: t for k, t in when.items() if t != last}, "earlier_at": then,
-        # A number that has no newer value since then has not changed as far as anyone knows.
-        "earlier": {k: v for k, v in newest([r for r in own if r["observed_at"] <= then])[0].items()
-                    if when[k] > then} if then else {},
+        # Only what was read at that very time, and again since: every change has the same span.
+        "earlier": {k: v for r in own if r["observed_at"] == then for k, v in r["metrics"].items()
+                    if k not in as_dict(r.get("older")) and when[k] > then},
         "readings": len(own),
     }  # fmt: skip

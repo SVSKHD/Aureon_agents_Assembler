@@ -78,6 +78,8 @@ async def test_numbers_from_outside(
             assert (await env.get("a", url)).json()["asked_at"] is not None
             (where / f"{BRAND}.ask").unlink()
             write(where / f"{BRAND}.json", told(now, views=205, full=now.isoformat()))
+            # also before the worker has looked at the new file
+            assert (await env.send("a", "POST", f"{url}/refresh")).status_code == 409
             await eye.once()
             # an older file that comes back takes nothing away
             write(where / f"{BRAND}.json", told(now - timedelta(hours=3), views=1, errors=[]))

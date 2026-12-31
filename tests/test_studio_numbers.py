@@ -110,6 +110,18 @@ def test_a_later_reading_of_the_same_hour_takes_nothing_away() -> None:
     (one,) = n.merged([_r(0, views=5, watch_minutes=2)],
                       [{"platform": "youtube", "post_id": "a"}], new)  # fmt: skip
     assert one["metrics"] == {"views": 9, "watch_minutes": 2}
+    r = n.result([one], "youtube")
+    assert r["older"] == {"watch_minutes": T0.isoformat()}  # not as new as the views
+    third = {("youtube", "a"): {**_r(0.8, views=10), "curve": []}}
+    (one,) = n.merged([one], [{"platform": "youtube", "post_id": "a"}], third)
+    assert one["older"] == {"watch_minutes": T0.isoformat()}
+    late = n.result([one, _r(25, views=20, watch_minutes=5)], "youtube")
+    assert late["earlier"] == {"views": 10}  # the minutes are older than the time that is named
+
+
+def test_a_change_never_claims_a_shorter_time_than_it_took() -> None:
+    r = n.result([_r(0, views=100), _r(96, likes=4), _r(120, views=600, likes=5)], "youtube")
+    assert r["earlier"] == {"likes": 4}
 
 
 def test_a_curve_keeps_its_time_and_only_a_newer_one_replaces_it(tmp_path: Path) -> None:

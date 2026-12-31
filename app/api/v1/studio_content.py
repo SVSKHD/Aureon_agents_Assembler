@@ -336,7 +336,9 @@ async def refresh_results(ctx: CanEdit, db: DbSession, studio: StudioSettingsDep
     if had := await anyio.to_thread.run_sync(numbers.asked, folder, ctx.brand):
         return StudioAskedOut(asked_at=had)
     # A run that read one post is no reason to refuse; one that read everything is.
-    full = row.status.get("full")
+    # The file may be newer than what the worker has taken over.
+    told = await anyio.to_thread.run_sync(numbers.read, folder, ctx.brand)
+    full = max(row.status.get("full") or "", (told[0]["full"] if told else None) or "")
     if full and now - datetime.fromisoformat(full) < ASK_GAP:
         raise StudioError(409, "just_read", "The numbers were read less than five minutes ago.")
     try:

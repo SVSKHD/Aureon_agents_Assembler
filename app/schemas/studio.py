@@ -1632,6 +1632,8 @@ class StudioContentReading(BaseModel):
     observed_at: datetime
     # As in publication insights. A missing name is unknown, not 0.
     metrics: dict[str, Number]
+    # Numbers of an earlier reading of the same hour or day, which this one did not have.
+    older: dict[str, datetime] = {}
 
 
 # Every field is always in the answer, also where a folder said nothing.
