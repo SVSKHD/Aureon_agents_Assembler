@@ -138,7 +138,7 @@ async def test_both_kinds_of_clients_are_served() -> None:
 async def test_inputs_come_from_the_contract() -> None:
     s, _ = server("edit", "spend", "schedule")
     tools = {t["name"]: t for t in (await ask(s, "tools/list"))["tools"]}
-    assert len(tools) == len(mcp.TOOLS) + 1  # add_narration is several requests
+    assert len(tools) == len(mcp.TOOLS) + 2  # add_narration and add_file are several requests
     edits = tools["apply_edits"]["inputSchema"]
     assert {"brand", "project_id", "base_revision", "edits"} == set(edits["required"])
     assert "SetClip" in edits["$defs"]
@@ -288,7 +288,7 @@ async def test_the_editors_names_are_offered_only_when_asked_for() -> None:
     plain, _ = server("edit")
     names = {t["name"] for t in (await ask(plain, "tools/list"))["tools"]}
     own = {n for n, t in mcp.TOOLS.items() if t.level in ("view", "edit")}
-    assert names == own | {mcp.ADD_NARRATION}
+    assert names == own | {mcp.ADD_NARRATION, mcp.ADD_FILE}
 
     def with_editor(*allow: str) -> mcp.Server:
         return mcp.Server(
@@ -373,6 +373,20 @@ async def test_narration_is_sent_in_pieces_and_only_as_a_sound_file(
     for path in (other, link, tmp_path / "x.txt", tmp_path, Path("line one.mp3")):
         assert not (await call(s, "add_narration", file=str(path), **args))[0]
     assert "missing" in (await call(s, "add_narration", file=str(sound), brand="svskhd"))[1]
+    assert len(seen) == n
+
+    # A rendered shot goes the same way, without a segment.
+    shot, note = tmp_path / "shot.mp4", tmp_path / "note.mp4"
+    shot.write_bytes(b"\0\0\0\x20ftypisom" + b"x" * 100)
+    note.write_bytes(b"a private note")
+    where = {"brand": "svskhd", "project_id": "p", "license": "own", "role": "scene"}
+    ok, text = await call(s, "add_file", file=str(shot), **where)
+    assert ok and json.loads(text) == {"asset_id": "up-u1"}
+    assert [r.method for r in seen[n:]] == ["POST", "PUT", "POST", "GET"]
+    assert json.loads(seen[n].content)["role"] == "scene"
+    n = len(seen)
+    assert "no picture" in (await call(s, "add_file", file=str(note), **where))[1]
+    assert not (await call(s, "add_file", file=str(shot), **{**where, "role": "narration"}))[0]
     assert len(seen) == n
     s = mcp.Server(SESSION, [], transport=httpx.MockTransport(handle))
     r = await ask(s, "tools/call", name="add_narration", arguments={})

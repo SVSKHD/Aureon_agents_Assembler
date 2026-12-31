@@ -39,7 +39,7 @@ import studio_mcp_editor as editor
 
 CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "openapi-studio.json"
 API = "/api/v1/studio"
-NAME, VERSION = "spasta-studio", "1.2.0"
+NAME, VERSION = "spasta-studio", "1.3.0"
 # The current revision has no handshake; the others begin with `initialize`.
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -315,8 +315,18 @@ ABOUT_NARRATION = (
     "plan_narration). It is registered with the project and used again while text and voice stay "
     "the same. Free: it buys nothing."
 )
+ADD_FILE = "add_file"
+ABOUT_FILE = (
+    "Send a picture, video or sound file from this computer to the project, for instance a shot "
+    "that Blender rendered; answers with its asset_id. Then place it with apply_edits, or give it "
+    "to a clip that shows an older version: nothing else changes. A file that is there already is "
+    "not kept twice. Say where it comes from: files without a licence cannot be published."
+)
+ROLES = ["scene", "image", "cover", "music", "sound_effect", "source", "other"]
 SOUND = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 MAX_SOUND = 50 * 1024 * 1024
+PICTURES = {".mp4", ".mov", ".webm", ".png", ".jpg", ".jpeg", ".webp"}
+MAX_FILE = 500 * 1024 * 1024
 JOB_POLL_S, JOB_POLLS = 1.0, 120
 
 
@@ -483,7 +493,7 @@ class Server:
         self.tools = {n: t for n, t in TOOLS.items() if t.level == "view" or t.level in allow}
         self.specs = {n: spec_of(t, doc) for n, t in self.tools.items()}
         # The same inputs as the request that names the segment, with a file for its asset_id.
-        self.narration = None
+        self.narration = self.file_input = None
         if "edit" in allow:
             s = spec_of(_t("edit", "put", f"{P}/narration", ""), doc).schema
             props = {k: v for k, v in s["properties"].items() if k != "asset_id"}
@@ -493,6 +503,18 @@ class Server:
             }  # fmt: skip
             need = ["brand", "project_id", "segment", "file", "license"]
             self.narration = {**s, "properties": props, "required": need}
+            text = {"type": "string", "maxLength": 500}
+            self.file_input = {
+                "type": "object", "additionalProperties": False,
+                "required": ["brand", "project_id", "file", "role", "license"],
+                "properties": {
+                    **{k: props[k] for k in ("brand", "project_id")},
+                    "file": {"type": "string", "description": "Absolute path of the file"},
+                    "role": {"enum": ROLES},
+                    "license": {**text, "description": "Whose work, on which terms"},
+                    "attribution": {**text, "description": "The credit it needs, if any"},
+                },
+            }  # fmt: skip
         names = editor.contracts() if with_editor else {}
         self.editor = {
             n: names[n] for n, (level, _) in editor.TOOLS.items()
@@ -545,13 +567,16 @@ class Server:
 
     def _list(self) -> list[dict[str, Any]]:
         own = [self._describe(n) for n in self.tools]
-        if self.narration:
-            own.append(
-                {"name": ADD_NARRATION, "description": ABOUT_NARRATION,
-                 "inputSchema": self.narration,
-                 "annotations": {"readOnlyHint": False, "destructiveHint": False,
-                                 "openWorldHint": False}}
-            )  # fmt: skip
+        for name, about, schema in (
+            (ADD_NARRATION, ABOUT_NARRATION, self.narration),
+            (ADD_FILE, ABOUT_FILE, self.file_input),
+        ):
+            if schema:
+                own.append(
+                    {"name": name, "description": about, "inputSchema": schema,
+                     "annotations": {"readOnlyHint": False, "destructiveHint": False,
+                                     "openWorldHint": False}}
+                )  # fmt: skip
         return own + [
             {
                 "name": n,
@@ -591,11 +616,13 @@ class Server:
             return _said(text) if len(text) <= MAX_ANSWER else _said(TOO_LONG, bad=True)
         if name == ADD_NARRATION and self.narration:
             return await self._add_narration(args)
+        if name == ADD_FILE and self.file_input:
+            return await self._add_file(args)
         if name not in self.tools:
             if name in editor.NOT_OFFERED:
                 raise RpcError(-32602, f"Not offered. {editor.NOT_OFFERED[name]}")
             level = TOOLS[name].level if name in TOOLS else editor.TOOLS.get(str(name), ("",))[0]
-            level = "edit" if name == ADD_NARRATION else level
+            level = "edit" if name in (ADD_NARRATION, ADD_FILE) else level
             hint = f"; start it with --allow {level}" if level in LEVELS else ""
             raise RpcError(-32602, f"This tool is not available{hint}.")
         if not isinstance(args, dict):
@@ -638,35 +665,50 @@ class Server:
             return _said(bad, bad=True)
         try:
             name, data = await asyncio.to_thread(_sound, args["file"])
-            uploads, size = f"{P}/uploads", len(data)
-            body = {
-                "filename": name, "role": "narration", "bytes": size, "license": args["license"],
-                "sha256": hashlib.sha256(data).hexdigest(),
-            }  # fmt: skip
-            up = json.loads(await self._send("post", uploads, args, {}, body, changes=True))
-            to = {**args, "upload_id": up["id"]}
-            one = f"{uploads}/{{upload_id}}"
-            step = min(int(up["max_piece_bytes"]), 1024 * 1024)
-            for at in range(0, size, step):
-                piece = data[at : at + step]
-                await self._send("put", one, to, {"offset": at}, None, changes=True, raw=piece)
-            job = json.loads(
-                await self._send("post", f"{one}/complete", to, {}, None, changes=True)
-            )
-            look = f"{B}/jobs/{{job_id}}"
-            for _ in range(JOB_POLLS):
-                if job["status"] not in ("queued", "running"):
-                    break
-                await asyncio.sleep(JOB_POLL_S)
-                to = {**args, "job_id": job["id"]}
-                job = json.loads(await self._send("get", look, to, {}, None, changes=False))
-            if job["status"] != "succeeded":
-                why = job.get("error") or job["status"]
-                raise Failed(f"The file was sent, but job {job['id']} did not end well: {why}")
-            body = {"asset_id": job["result"]["asset_id"], "segment": args["segment"]}
+            aid = await self._upload(args, name, data, "narration")
+            body = {"asset_id": aid, "segment": args["segment"]}
             return _said(await self._send("put", f"{P}/narration", args, {}, body, changes=True))
         except Failed as exc:
             return _said(str(exc), bad=True)
+
+    async def _add_file(self, args: Any) -> dict[str, Any]:
+        assert self.file_input is not None
+        if bad := editor.problem(self.file_input, args):
+            return _said(bad, bad=True)
+        try:
+            name, data = await asyncio.to_thread(_media, args["file"])
+            aid = await self._upload(args, name, data, args["role"])
+        except Failed as exc:
+            return _said(str(exc), bad=True)
+        return _said(json.dumps({"asset_id": aid}))
+
+    async def _upload(self, args: dict[str, Any], name: str, data: bytes, role: str) -> str:
+        """The file in pieces, checked and registered by the server: its asset's id."""
+        uploads, size = f"{P}/uploads", len(data)
+        body = {
+            "filename": name, "role": role, "bytes": size, "license": args["license"],
+            "attribution": args.get("attribution", ""),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }  # fmt: skip
+        up = json.loads(await self._send("post", uploads, args, {}, body, changes=True))
+        to = {**args, "upload_id": up["id"]}
+        one = f"{uploads}/{{upload_id}}"
+        step = min(int(up["max_piece_bytes"]), 1024 * 1024)
+        for at in range(0, size, step):
+            piece = data[at : at + step]
+            await self._send("put", one, to, {"offset": at}, None, changes=True, raw=piece)
+        job = json.loads(await self._send("post", f"{one}/complete", to, {}, None, changes=True))
+        look = f"{B}/jobs/{{job_id}}"
+        for _ in range(JOB_POLLS):
+            if job["status"] not in ("queued", "running"):
+                break
+            await asyncio.sleep(JOB_POLL_S)
+            to = {**args, "job_id": job["id"]}
+            job = json.loads(await self._send("get", look, to, {}, None, changes=False))
+        if job["status"] != "succeeded":
+            why = job.get("error") or job["status"]
+            raise Failed(f"The file was sent, but job {job['id']} did not end well: {why}")
+        return str(job["result"]["asset_id"])
 
     async def _editor_call(
         self, method: str, path: str, args: dict[str, Any], *,
@@ -713,24 +755,42 @@ class Server:
         return r.text or "Done."
 
 
-def _sound(path: str) -> tuple[str, bytes]:
-    """A sound file by its name and its first bytes, so that no other file can be sent."""
+def _read(path: str, kinds: Collection[str], most: int, what: str) -> tuple[str, bytes]:
     p = Path(path)
-    if not p.is_absolute() or p.suffix.lower() not in SOUND:
-        raise Failed(f"Give the absolute path of a sound file ({', '.join(sorted(SOUND))}).")
+    if not p.is_absolute() or p.suffix.lower() not in kinds:
+        raise Failed(f"Give the absolute path of a {what} file ({', '.join(sorted(kinds))}).")
     try:
         fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as f:
             regular = stat.S_ISREG(os.fstat(f.fileno()).st_mode)
-            data = f.read(MAX_SOUND + 1) if regular else b""
+            data = f.read(most + 1) if regular else b""
     except OSError:
         raise Failed("The file cannot be read.") from None
-    if not 0 < len(data) <= MAX_SOUND:
-        raise Failed("The file is empty or larger than 50 MiB.")
-    known = data[:3] == b"ID3" or data[:4] in (b"RIFF", b"OggS") or data[4:8] == b"ftyp"
-    if not known and not (data[0] == 0xFF and data[1:2] and data[1] & 0xE0 == 0xE0):
-        raise Failed("This is not a sound file.")
+    if not 0 < len(data) <= most:
+        raise Failed(f"The file is empty or larger than {most // 1024**2} MiB.")
     return re.sub(r"[^A-Za-z0-9._-]", "_", p.name)[-120:], data
+
+
+def _is_sound(data: bytes) -> bool:
+    known = data[:3] == b"ID3" or data[:4] in (b"RIFF", b"OggS") or data[4:8] == b"ftyp"
+    return known or (data[0] == 0xFF and bool(data[1:2]) and data[1] & 0xE0 == 0xE0)
+
+
+def _sound(path: str) -> tuple[str, bytes]:
+    """A sound file by its name and its first bytes, so that no other file can be sent."""
+    name, data = _read(path, SOUND, MAX_SOUND, "sound")
+    if not _is_sound(data):
+        raise Failed("This is not a sound file.")
+    return name, data
+
+
+def _media(path: str) -> tuple[str, bytes]:
+    """The same for pictures and videos; the server looks closer."""
+    name, data = _read(path, PICTURES | SOUND, MAX_FILE, "picture, video or sound")
+    begins = (b"\x89PNG", b"\xff\xd8\xff", b"\x1a\x45\xdf\xa3")
+    if not data.startswith(begins) and not _is_sound(data):
+        raise Failed("This is no picture, video or sound file.")
+    return name, data
 
 
 def _problem(r: httpx.Response) -> str:
@@ -756,6 +816,9 @@ def listing() -> dict[str, Any]:
            for n, t in TOOLS.items()}  # fmt: skip
     own[ADD_NARRATION] = {
         "level": "edit", "request": "uploads, then PUT .../narration", "about": ABOUT_NARRATION,
+    }  # fmt: skip
+    own[ADD_FILE] = {
+        "level": "edit", "request": "uploads, then uploads/.../complete", "about": ABOUT_FILE,
     }  # fmt: skip
     return {
         "server": {"name": NAME, "version": VERSION, "protocols": [MODERN, *LEGACY]},
