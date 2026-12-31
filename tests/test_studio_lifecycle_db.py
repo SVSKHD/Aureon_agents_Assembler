@@ -183,7 +183,8 @@ async def test_every_unchanged_copy_of_a_posted_video_is_published(follow: Follo
         files = list(await db.scalars(select(StudioAsset).where(StudioAsset.project_id == PID)))
         assert rev is not None and files
         for row, over in (
-            (made, {"id": "old-import", "folder": "old-import"}), (rev, old), *((x, old) for x in files)
+            (made, {"id": "old-import", "folder": "old-import"}), (rev, old),
+            *((x, old) for x in files),
         ):  # fmt: skip
             columns = {c.key for c in type(row).__mapper__.column_attrs}
             skip = {"created_at", "updated_at"}
