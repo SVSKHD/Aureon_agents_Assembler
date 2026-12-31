@@ -167,29 +167,39 @@ export interface Playing { stop(): void; disconnect(): void }
 export type Fill = (until: number) => boolean
 /** Seconds of bent sound made at a time: a long clip neither holds up the page nor fills the memory. */
 export const BLOCK = 2
+/** The same while it plays. Short, because the page stands still meanwhile; three of them lie ready. */
+const LIVE = 0.5
+/** Seconds in which a sound that keeps its pitch rises and falls at its ends: where a layer is cut, the two parts are not made of the same pieces and would click. */
+const EDGE = 0.003
 /** The sound of a clip that changes speed, keeps its pitch or runs backwards. `when`: the moment on the context's clock that plays `skip` seconds into the clip.
  *  Every block begins on a whole sample of the context and is read from the exact place of its samples, so the joints cannot be heard. */
 function bent(ac: BaseAudioContext, into: AudioNode, p: Project, c: Clip, buf: AudioBuffer, when: number, skip: number, seconds: number, feed?: (fill: Fill) => void): Playing {
   const at = c.sourceIn / c.sourceFps, dir = c.reverse ? -1 : 1, place = (f: number) => at + (dir * played(c, f)) / p.fps
-  const rate = ac.sampleRate, end = Math.ceil((when + seconds) * rate - 1e-6), size = Math.round(BLOCK * rate), live = new Set<AudioBufferSourceNode>()
-  let next = Math.ceil(when * rate - 1e-6), stopped = false
+  const rate = ac.sampleRate, end = Math.ceil((when + seconds) * rate - 1e-6), offline = ac instanceof OfflineAudioContext, size = Math.round((offline ? BLOCK : LIVE) * rate), live = new Set<AudioBufferSourceNode>()
+  const begins = Math.ceil(when * rate - 1e-6), edge = Math.round(EDGE * rate)
+  let next = begins, stopped = false, timer: ReturnType<typeof setTimeout> | undefined
   const stretch = keepsPitch(c) ? stretcher(Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i)), buf.sampleRate, p.fps, Math.max(0, Math.round((skip + next / rate - when) * rate)), place, dir < 0, c.extend === 'loop', rate) : null
   const make = () => {
     const from = next, n = Math.min(size, end - from), begin = from / rate; next += n
     const out = ac.createBuffer(buf.numberOfChannels, n, rate)
-    if (stretch) stretch(n).forEach((d, i) => out.copyToChannel(d, i))
+    if (stretch) stretch(n).forEach((d, i) => { for (let k = 0; k < edge; k++) for (const at of [begins + k - from, end - 1 - k - from]) if (at >= 0 && at < n) d[at]! *= (k + 0.5) / edge; out.copyToChannel(d, i) })
     else for (let i = 0; i < buf.numberOfChannels; i++) out.copyToChannel(warp(buf.getChannelData(i), buf.sampleRate, p.fps, skip + begin - when, n / rate, place, c.extend === 'loop', rate), i)
     const src = ac.createBufferSource(); src.buffer = out; src.connect(into); live.add(src)
     // the work took time: what should have sounded meanwhile is left out, so that the rest is in its place
-    const late = ac instanceof OfflineAudioContext || ac.currentTime <= begin ? 0 : ac.currentTime + 0.01 - begin
-    src.onended = () => { live.delete(src); src.disconnect(); if (!feed && !stopped) fill(ac.currentTime + 2 * BLOCK) }
+    const late = offline || ac.currentTime <= begin ? 0 : ac.currentTime + 0.01 - begin
+    src.onended = () => { live.delete(src); src.disconnect(); if (!feed && !stopped) fill(ac.currentTime + 3 * LIVE) }
     src.start(begin + late, Math.min(late, n / rate))
   }
   const fill: Fill = (until) => { while (!stopped && next < end && next / rate < until) make(); return next < end }
   if (feed) feed(fill)
-  // two blocks lie ready; the end of each makes the next. Without anyone to ask for more, a file gets everything at once
-  else fill(ac instanceof OfflineAudioContext ? Infinity : when + 2 * BLOCK)
-  return { stop: () => { stopped = true; for (const s of live) s.stop() }, disconnect: () => { for (const s of live) s.disconnect(); live.clear() } }
+  // without anyone to ask for more, a file gets everything at once
+  else if (offline) fill(Infinity)
+  else {
+    // a sound is begun shortly before it is due, its first block alone; from then on the end of each makes the next
+    const soon = when - ac.currentTime - 2 * LIVE, begin = () => { fill(when + LIVE); timer = setTimeout(() => fill(when + 3 * LIVE), 0) }
+    if (soon > 0) timer = setTimeout(begin, soon * 1000); else begin()
+  }
+  return { stop: () => { stopped = true; clearTimeout(timer); for (const s of live) s.stop() }, disconnect: () => { for (const s of live) s.disconnect(); live.clear() } }
 }
 /** Place one clip on a live or offline context. `from` is the timeline second that context time t0 plays. `feed` gets the way to ask for more of a bent sound. */
 export function scheduleClip(ac: BaseAudioContext, out: AudioNode, p: Project, c: Clip, buf: AudioBuffer, from: number, t0: number, feed?: (fill: Fill) => void): Playing | null {

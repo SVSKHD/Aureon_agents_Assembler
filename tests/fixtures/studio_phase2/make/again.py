@@ -33,7 +33,7 @@ def main() -> None:
     asked = json.dumps({"projects": known, "assets": data["assets"], "rows": rows})
     script = Path(__file__).with_name("patches.mjs")
     said = subprocess.run(
-        ["node", str(script)], cwd=sys.argv[1], input=asked, capture_output=True, check=True,
+        ["node", str(script)], cwd=sys.argv[1], input=asked, stdout=subprocess.PIPE, check=True,
         text=True,
     ).stdout  # fmt: skip
     seen: collections.Counter[str] = collections.Counter()

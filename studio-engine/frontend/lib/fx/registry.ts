@@ -145,10 +145,11 @@ export const EFFECTS: EffectDef[] = [
   }),
   text('highlight', 'Text highlight', [col('color', 'Colour', '#ff7a1a'), dur(0.6)], (p, c, o) => { o.highlight = { progress: outC(prog(p, c)), color: S(p, 'color') } }),
   text('keywords', 'Highlight chosen words', [{ key: 'words', label: 'Words, with commas between', type: 'text', def: '' }, col('color', 'Colour', '#ffd23f'), num('scale', 'Size', 1.08, 1, 1.6, 0.01, false)], (p, c, o) => {
-    const plain = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ''), want = S(p, 'words').split(',').map((x) => x.trim().split(/\s+/).map(plain).filter(Boolean)).filter((x) => x.length)
+    // 10,000 is one number, and 2.5 is not 25
+    const plain = (s: string) => s.normalize('NFC').toLowerCase().replace(/(?<!\p{N})\.|\.(?!\p{N})|[^\p{L}\p{M}\p{N}.]+/gu, ''), want = S(p, 'words').split(/(?<!\p{N}),|,(?!\p{N})/u).map((x) => x.trim().split(/\s+/).map(plain).filter(Boolean)).filter((x) => x.length)
     if (!want.length) return
-    const said = (o.text ?? c.text ?? '').split(/\s+/).filter(Boolean).map(plain), hot = new Set<number>()
-    for (const w of want) for (let i = 0; i + w.length <= said.length; i++) if (w.every((x, k) => said[i + k] === x)) w.forEach((_, k) => hot.add(i + k))
+    const said = (o.text ?? c.text ?? '').split(/\s+/).filter(Boolean).map((w, at) => ({ w: plain(w), at })).filter((x) => x.w), hot = new Set<number>()
+    for (const w of want) for (let i = 0; i + w.length <= said.length; i++) if (w.every((x, k) => said[i + k]!.w === x)) w.forEach((_, k) => hot.add(said[i + k]!.at))
     // an entrance or karaoke before it keeps its part; one that works letter by letter does not know words
     const before = o.unit === 'word' ? o.units : undefined
     if (o.units && !before) return
