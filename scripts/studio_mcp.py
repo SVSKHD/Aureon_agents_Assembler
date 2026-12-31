@@ -177,7 +177,8 @@ TOOLS: dict[str, Tool] = {
         "Change a section by a merge patch: only what differs, null removes. brief {topic, goal, "
         "audience, message, hook, call_to_action, format, language, seconds, must, avoid, series}; "
         "research {sources{id: {title, url, publisher, year, finding, limits}}, claims{id: {text, "
-        "source_ids, strength, scene_ids}}, open_questions}; direction {style, pace, typography, "
+        "source_ids, strength (strong, moderate, weak or open), scene_ids}}, open_questions}; "
+        "direction {style, pace, typography, "
         "colour, camera, lighting, transitions, music, sound, narration, skills}; shots {shots{id: "
         "{engine, scene_id, clip_id, description, spec, asset_id, made_from}}}; graphics "
         "{graphics{id: {kind, scene_id, data, source_ids}}}; notes {text}. `more` takes the rest.",
