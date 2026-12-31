@@ -723,13 +723,24 @@ class Server:
         body: dict[str, Any] | None, *, changes: bool, raw: bytes | None = None,
     ) -> str:  # fmt: skip
         """One request to the API as this person: the text of the answer, or Failed."""
-        for own, name in ((self.brand, "brand"), (self.project, "project_id")):
-            if own and (args.get(name) or (body or {}).get(name)) not in (None, own):
+        # The editor's tools say brandId and projectId for the same two things.
+        named = {}
+        for own, name, too in (
+            (self.brand, "brand", "brandId"), (self.project, "project_id", "projectId"),
+        ):  # fmt: skip
+            said = {x[k] for x in (args, body or {}) for k in (name, too) if x.get(k) is not None}
+            in_path = f"{{{name}}}" in path or f"{{{too}}}" in path
+            if own and (said - {own} or (in_path and not said)):
                 raise Failed(f"This connection is for {name} {own} only.")
-        if self.project and "{brand}" in path and "{project_id}" not in path and changes:
+            named[name] = str(args.get(name) or args.get(too)) if in_path else None
+        if self.project and named["brand"] and not named["project_id"] and changes:
             raise Failed("This connection may change its one project only.")
-        here = (str(args.get("brand")), str(args.get("project_id")))
-        task = {"X-Studio-Task": self.tasks[here]} if changes and here in self.tasks else {}
+        here = (str(named["brand"]), str(named["project_id"]))
+        # Studio is told that no person did this: a person's pause holds it back, also when this
+        # connection has begun no task or does not know of one.
+        task = {"X-Studio-Agent": "1"} if changes else {}
+        if changes and here in self.tasks:
+            task["X-Studio-Task"] = self.tasks[here]
         for part in re.findall(r"{(\w+)}", path):
             value = str(args[part])
             if value in ("", ".", ".."):

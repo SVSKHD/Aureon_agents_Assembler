@@ -30,7 +30,7 @@ not heard is left out: its time would be a guess.
 faster-whisper with Whisper small (both MIT), 8-bit on the processor. It uses no service, no key and no
 tokens, and it has no network. It is a program of its own, started for one recording and ended after it
 (about 650 MB of memory meanwhile, at most 1.9 GB); it gets the samples and nothing of the app. A file
-may be 60 minutes long. Recognition is wrong at times, above all in names and over music. `how sure` below
+may be 10 minutes long. Recognition is wrong at times, above all in names and over music. `how sure` below
 0.5 is shown in the editor as not heard clearly.
 
 Measured on 31 December 2026 with a finished narration of 30 seconds on one busy core: 89 of 90 words

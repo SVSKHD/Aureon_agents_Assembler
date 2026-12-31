@@ -32,6 +32,8 @@ FIELDS = {
 def add_up(lines: Any, since: datetime | None = None) -> dict[str, int]:
     """One answer stands in several lines while it grows; the last one has its final numbers."""
     answers: dict[str, dict[str, int]] = {}
+    if since is not None:
+        since = since.astimezone()  # without a time zone it means the clock of this computer
     for line in lines:
         try:
             row = json.loads(line)

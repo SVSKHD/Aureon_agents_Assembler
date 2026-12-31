@@ -48,6 +48,9 @@ Only this file is drawn again. Blender scenes, footage and the other parts of th
 
 The page comes from people and models. It runs only
 
+- for a limited time (120 s and 1.5 s for each frame, 45 minutes at most) and with 300 MB to write,
+  because exports wait in the same lane; all frames together may have as many pixels as a minute of
+  a 1080 × 1920 reel at 60 fps. A page that is too heavy or fails is refused and not tried again;
 - on the server in a browser without network, profile, environment or files (docs/58), in the worker's
   container without rights;
 - in the editor not at all: the preview is a frame without scripts, and Studio sets the time of its CSS

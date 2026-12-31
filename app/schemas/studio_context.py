@@ -331,6 +331,16 @@ class StudioUsage(In):
     cost_usd: float | None = Field(default=None, ge=0, le=100_000)
 
 
+class StudioUsed(In):
+    """All sessions of a task together. A sum may be larger than what one session can report."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cost_usd: float | None = None
+
+
 class StudioTaskIn(In):
     agent: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] = (
         Field(description="Your name, such as Claude Code or Codex")
@@ -371,7 +381,7 @@ class StudioTaskOut(Out):
     last_revision: int
     edits: int
     # Added up over the sessions; null: nobody reported it.
-    usage: StudioUsage
+    usage: StudioUsed
     result: str | None
     created_by: uuid.UUID | None
     stopped_by: uuid.UUID | None

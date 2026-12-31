@@ -48,6 +48,9 @@ begin ──> working ──> done | failed
   the task's scenes (422 `task_out_of_scope`). The usual revision check stays: a task is no lock.
 - `report` stores steps, checkpoint and usage, and answers with `go_on` and with the revisions others
   made since. `continue` starts a later session from the checkpoint. A person's pause stays a pause.
+- The pause holds back every change of an agent, whatever its route. The MCP server marks all it
+  changes (`X-Studio-Agent`); while a task of the project is paused, a change without a task is
+  refused too, and so are ending the paused task and beginning another one.
 - Pausing, resuming and cancelling are not offered over MCP. They act between two edits; what was
   done stays and is undone like any other edit.
 - `usage` counts one session of the agent and is added up over the sessions. What nobody reported is

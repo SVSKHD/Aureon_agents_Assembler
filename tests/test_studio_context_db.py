@@ -160,14 +160,32 @@ async def test_a_task_works_pauses_and_is_taken_up_by_a_later_session(
             r = await by_task(env, me, path, body)
             assert r.json()["detail"]["code"] == "task_paused", r.text
         assert (await env.send("a", "POST", f"{t}/report", json={})).json()["go_on"] is False
+        # Nor any way round it: ending it, another goal, leaving the task out, or another route.
+        wish = {"request": "x", "how": "agent"}
+        for path, body in (
+            (f"{t}/end", {"status": "done"}), (f"{P}/tasks", {"agent": "Codex", "goal": "Other"}),
+        ):  # fmt: skip
+            r = await env.send("a", "POST", path, json=body)
+            assert r.json()["detail"]["code"] == "task_paused", (path, r.text)
+        for head in ({"X-Studio-Agent": "1"}, {"X-Studio-Task": me}):
+            for method, path, body in (
+                ("POST", f"{P}/edits", edit(3, "c0", "x")), ("POST", f"{P}/corrections", wish),
+                ("POST", f"{P}/motions", {"name": "x", "html": "x"}),
+                ("PUT", f"{P}/assets/video/words", {"language": "en", "words": []}),
+            ):  # fmt: skip
+                h = {"x-csrf-token": env.csrf["a"], **head}
+                r = await env.clients["a"].request(method, path, json=body, headers=h)
+                assert r.json()["detail"]["code"] == "task_paused", (path, r.text)
+        # The person goes on as before.
+        assert (await env.send("a", "POST", f"{P}/corrections", json=wish)).status_code == 201
         assert (await env.send("a", "POST", f"{t}/resume")).json()["status"] == "working"
 
         # A new session starts from the checkpoint, and its tokens are added to the first one's.
         ctx = (await env.get("b", f"{P}/context?scene_id=s1")).json()
         assert ctx["tasks"][0]["checkpoint"] == {"next": "check the captions"}
         assert [c["text"] for c in ctx["clips"]] == ["Stop scrolling"]
-        assert ctx["corrections"][0]["request"] == "Make the hook stronger"
-        assert (ctx["corrections"][0]["how"], ctx["corrections"][0]["revision"]) == ("agent", 2)
+        assert ctx["corrections"][1]["request"] == "Make the hook stronger"
+        assert (ctx["corrections"][1]["how"], ctx["corrections"][1]["revision"]) == ("agent", 2)
         news = (await env.send("a", "POST", f"{t}/continue")).json()
         assert (news["task"]["sessions"], news["go_on"]) == (2, True)
         more = {"usage": {"input_tokens": 200, "cost_usd": 0.01}}
@@ -181,6 +199,27 @@ async def test_a_task_works_pauses_and_is_taken_up_by_a_later_session(
         r = await by_task(env, me, f"{P}/edits", edit(3, "c0", "x"))
         assert r.json()["detail"]["code"] == "task_ended"
         assert (await env.send("a", "POST", f"{t}/cancel")).status_code == 409
+
+
+async def test_large_sums_and_odd_characters_break_nothing(
+    make_env: EnvFactory, settings: Settings  # noqa: F811
+) -> None:  # fmt: skip
+    async with make_env() as env:
+        await ready(env, settings)
+        r = await env.send("a", "POST", f"{P}/tasks", json={"agent": "A", "goal": "g"})
+        t = f"{P}/tasks/{r.json()['id']}"
+        most = {"usage": {"input_tokens": 10**12, "cost_usd": 100_000}}
+        assert (await env.send("a", "POST", f"{t}/report", json=most)).status_code == 200
+        await env.send("a", "POST", f"{t}/continue")
+        r = await env.send("a", "POST", f"{t}/report", json=most)
+        assert r.json()["task"]["usage"]["input_tokens"] == 2 * 10**12, r.text
+        half = '{"checkpoint": {"a": "\\ud800"}}'
+        head = {"x-csrf-token": env.csrf["a"], "Content-Type": "application/json"}
+        r = await env.clients["a"].post(f"{t}/report", content=half, headers=head)
+        assert r.status_code == 422, r.text
+        assert (await env.send("a", "POST", f"{t}/cancel")).status_code == 200
+        r = await by_task(env, t.rsplit("/", 1)[1], f"{P}/edits", edit(1, "c0", "x"))
+        assert "Ask them" in r.json()["detail"]["message"]
 
 
 async def test_a_task_of_one_project_is_nothing_for_another(

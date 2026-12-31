@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
+import time
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from html.parser import HTMLParser
@@ -22,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from app.studio import engine, media, projects, rendering
-from app.studio.browser import Page, Stopped
+from app.studio.browser import Page, PageFailed, Stopped
 from app.studio.compositor import Studio, encode
 from app.studio.documents import hash_obj
 from app.studio.engine import Engine
@@ -36,6 +38,8 @@ RUNTIME = Path(__file__).with_name("motion-runtime.js")
 MAX_HTML = 200_000
 MAX_VALUES = 50_000
 MAX_SECONDS = 60
+MAX_PIXELS = 60 * 60 * 1080 * 1920  # of all frames together: a minute of a reel at 60 fps
+ROOM_MB = 300  # what the browser may write for one graphic
 # What a page could load or start. The browser refuses all of it anyway; a person is told before.
 FORBIDDEN = {"iframe", "object", "embed", "video", "audio", "base", "frame", "portal", "applet"}
 LINKS = ("src", "href", "xlink:href", "data", "poster", "srcset", "action")
@@ -82,6 +86,8 @@ def check(html: str) -> dict[str, float | None]:
         raw = r.root.get(f"data-{k}")
         try:
             out[k] = float(raw) if raw else None
+            if not math.isfinite(out[k] or 0):
+                raise ValueError(raw)
         except ValueError:
             raise StudioError(422, "invalid_motion", f"data-{k} is no number.") from None
     return out
@@ -128,18 +134,38 @@ def draw(
             return "font/woff2" if f.suffix == ".woff2" else "font/ttf", f.read_bytes()
         return None
 
-    with Page(e.chrome, st.work, answer, sandbox=e.sandbox, stop=st.stop) as page:
-        page.size(*size)
-        page.open("motion/index.html", "!!(window.motion && window.motion.ready)")
+    # Exports wait in the same lane, so a page that is too heavy ends instead of holding them up.
+    until = time.monotonic() + time_for(frames)
+    try:
+        with Page(
+            e.chrome, st.work, answer, sandbox=e.sandbox, room_mb=ROOM_MB,
+            stop=lambda: st.stop() or time.monotonic() > until,
+        ) as page:  # fmt: skip
+            page.size(*size)
+            page.open("motion/index.html", "!!(window.motion && window.motion.ready)")
 
-        def pictures() -> Iterator[bytes]:
-            for n in range(frames):
-                page.call("motion.seek", float(n / fps))
-                if page.errors:
-                    raise StudioError(422, "motion_failed", f"The graphic: {page.errors[0]}")
-                yield page.picture()
+            def pictures() -> Iterator[bytes]:
+                for n in range(frames):
+                    page.call("motion.seek", float(n / fps))
+                    if page.errors:
+                        raise StudioError(422, "motion_failed", f"The graphic: {page.errors[0]}")
+                    yield page.picture()
 
-        encode(st, size, "png", pictures(), out, fps, on_frame)
+            encode(st, size, "png", pictures(), out, fps, on_frame)
+    except PageFailed as exc:  # the page's own fault: trying again would not help
+        raise StudioError(422, "motion_failed", f"The graphic: {exc.message}") from None
+    except Stopped:
+        if st.stop():
+            raise
+        raise StudioError(
+            422, "motion_too_slow", "The graphic takes too long to draw. Make it simpler, smaller "
+            "or shorter.",
+        ) from None  # fmt: skip
+
+
+def time_for(frames: int) -> float:
+    """Seconds one graphic may take: several times what a frame needs on a busy server."""
+    return min(2700.0, 120 + 1.5 * frames)
 
 
 def maker(files: StudioFiles, s: StudioSettings) -> Engine | None:

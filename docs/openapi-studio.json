@@ -10041,7 +10041,7 @@
       "type": "string"
      },
      "usage": {
-      "$ref": "#/components/schemas/StudioUsage"
+      "$ref": "#/components/schemas/StudioUsed"
      }
     },
     "required": [
@@ -10536,6 +10536,63 @@
        {
         "maximum": 1000000000000.0,
         "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "StudioUsed": {
+    "additionalProperties": false,
+    "description": "All sessions of a task together. A sum may be larger than what one session can report.",
+    "properties": {
+     "cache_read_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cache_write_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
         "type": "integer"
        },
        {

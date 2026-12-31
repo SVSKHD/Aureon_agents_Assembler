@@ -92,8 +92,11 @@ async def make_motion(
     seconds = body.seconds or said["duration"] or SECONDS
     if not 0.2 <= seconds <= motion.MAX_SECONDS:
         raise StudioError(422, "invalid_motion", f"At most {motion.MAX_SECONDS} seconds.")
+    frames = max(1, round(seconds * rate))
+    if frames * width * height > motion.MAX_PIXELS:
+        raise StudioError(422, "invalid_motion", "Too much to draw: make it shorter or smaller.")
     payload = {
         "name": body.name, "html": body.html, "values": body.values, "fps": fps,
-        "frames": max(1, round(seconds * rate)), "width": width, "height": height,
+        "frames": frames, "width": width, "height": height,
     }  # fmt: skip
     return await queue_work(db, ctx, project_id, "motion", payload, repeat=True)

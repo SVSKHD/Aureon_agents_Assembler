@@ -238,6 +238,10 @@ ones in the editor too (at most 0.67).
   same one into its `docs/contracts/compositor.json` and its CI fails when its code no longer fits. The render plan
   gives as `compositor` what drew the finished export, or what the worker says it would draw with, so that the editor can say when the two differ. New files are brought here with
   `node scripts/compositor-contract.mjs --copy <this repo>/studio-engine` in the editor's repo; then set `EDITOR`.
+- **Keys of 31 December 2026:** a scene's key no longer has the project's id, unused colour tables or
+  volume keys in it. Scenes that were drawn or delivered before, and not exported yet, are therefore
+  made again, and once more after a rollback; finished exports are found as before. Look for such
+  projects before the release.
 - **Switching it on:** `deploy/compose.studio-engine.yaml` (a larger image) or
   `deploy/compose.studio-engine-disk.yaml` (browser and page in a folder on the media disk, made by
   `scripts/ops/studio_engine_disk.sh`; one page per version of the drawing code, so releases can overlap), `STUDIO_COMPOSITOR_ENABLED=true`,

@@ -89,6 +89,14 @@ async def test_words_are_heard_given_and_read(
         r = await env.send("a", "PUT", W, json=given)
         assert r.status_code == 200 and r.json()["words"][1] == ["all", 9.5, 10.0, 1]
         assert r.json()["source"] == "given"
+        # Given while the server was still listening: they stay.
+        r = await env.send("a", "POST", W, json={"again": True})
+        assert r.status_code == 202, r.text
+        assert (await env.send("a", "PUT", W, json=given)).status_code == 200
+        await drain(worker(settings, env.maker, studio=on))
+        job = (await env.get("a", f"{API}/{BRAND}/jobs/{r.json()['id']}")).json()
+        assert job["status"] == "succeeded" and job["result"]["kept"], job
+        assert (await env.get("b", W)).json()["source"] == "given"
         backwards = {"language": "en", "words": [["Hi", 2, 1, 1]]}
         assert (await env.send("a", "PUT", W, json=backwards)).status_code == 422
         assert (await env.send("b", "PUT", W, json=given)).status_code == 403

@@ -181,6 +181,7 @@ async def test_edits_belong_to_the_task_that_was_begun() -> None:
     edit = {**at, "base_revision": 1, "edits": []}
     await call(s, "apply_edits", **edit)
     assert "x-studio-task" not in seen[-1].headers
+    assert seen[-1].headers["x-studio-agent"] == "1"  # no person did it
     assert (await call(s, "begin_task", **at, agent="Codex", goal="g"))[0]
     await call(s, "apply_edits", **edit)
     assert seen[-1].headers["x-studio-task"] == task
@@ -220,6 +221,34 @@ async def test_a_connection_for_one_project_reaches_no_other() -> None:
         assert not ok and "This connection" in text, (name, text)
     assert len(seen) == n
     assert (await call(s, "search_library", brand="svskhd"))[0]
+
+
+async def test_the_editors_names_keep_to_the_project_and_the_task_too() -> None:
+    task = "0b8f4c1e-6f8a-4a55-9a44-5f0f2f7f1a11"
+    seen: list[httpx.Request] = []
+    clips = {"timeline": {"clips": [{"id": "c", "start": 0}], "scenes": []}}
+    new = {"revision": {"number": 2}, "changed_parts": [], "id": task, **clips}
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json=new)
+
+    s = mcp.Server(
+        SESSION, ["edit"], transport=httpx.MockTransport(handle), brand="svskhd", project="p",
+        with_editor=True,
+    )  # fmt: skip
+    cut = {"brandId": "svskhd", "projectId": "p", "baseRevision": 1, "clipId": "c"}
+    for args in ({**cut, "brandId": "other"}, {**cut, "projectId": "q"}):
+        ok, text = await call(s, "studio_remove_clip", **args)
+        assert not ok and "This connection" in text, text
+    ok, text = await call(s, "studio_list_projects", brandId="other")
+    assert not ok and "This connection" in text
+    assert not seen
+    assert (await call(s, "begin_task", brand="svskhd", project_id="p", agent="A", goal="g"))[0]
+    assert (await call(s, "studio_remove_clip", **cut))[0]
+    sent = seen[-1]
+    assert sent.url.path.endswith("/brands/svskhd/projects/p/patches")
+    assert (sent.headers["x-studio-task"], sent.headers["x-studio-agent"]) == (task, "1")
 
 
 async def test_problems_are_told_without_secrets() -> None:

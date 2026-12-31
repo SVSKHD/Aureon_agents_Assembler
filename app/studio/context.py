@@ -33,7 +33,7 @@ from app.schemas.studio_context import (
     StudioStep,
     StudioTaskIn,
     StudioTaskReportIn,
-    StudioUsage,
+    StudioUsed,
 )
 from app.studio import edits, projects
 from app.studio.documents import stable
@@ -57,9 +57,14 @@ def _depth(node: Any, at: int = 0) -> None:
 
 def _small(doc: Any, most: int, what: str) -> None:
     _depth(doc)
-    if "\\u0000" in (text := stable(doc)):
+    try:
+        text = stable(doc)
+        size = len(text.encode())
+    except ValueError:  # half a character, or a number that JSON does not have
+        raise StudioError(422, "invalid_context", "This is no proper text or number.") from None
+    if "\\u0000" in text:
         raise StudioError(422, "invalid_context", "Text must not contain NUL characters.")
-    if len(text.encode()) > most:
+    if size > most:
         raise StudioError(413, "context_too_large", f"{what} may have at most {most} bytes.")
 
 
@@ -273,7 +278,7 @@ def told(t: StudioAgentTask) -> dict[str, Any]:
     for one in t.usage.values():
         for k, v in one.items():
             total[k] = total.get(k, 0) + v
-    return out | {"usage": StudioUsage(**total)}
+    return out | {"usage": StudioUsed(**total)}
 
 
 async def list_tasks(
@@ -305,7 +310,37 @@ async def get_task(
 
 
 def _ended(t: StudioAgentTask) -> StudioError:
+    if t.status == "cancelled":
+        return StudioError(
+            409, "task_ended", "A person ended this task. Ask them before you begin another."
+        )
     return StudioError(409, "task_ended", f"The task is already {t.status}; begin a new one.")
+
+
+def _paused() -> StudioError:
+    return StudioError(
+        409, "task_paused", "A person paused this task. Stop and wait until they let it go on."
+    )
+
+
+async def may_write(db: AsyncSession, brand: str, project_id: str, task: str | None) -> None:
+    """For every change that an agent makes, whatever it is: a task it names has to be at work, and
+    without one no task here may be paused, or leaving the task out would be a way round it."""
+    q = select(StudioAgentTask).where(
+        StudioAgentTask.brand_id == brand, StudioAgentTask.project_id == project_id
+    )
+    if task is None:
+        if await db.scalar(q.where(StudioAgentTask.status == "paused").limit(1)):
+            raise _paused()
+        return
+    try:
+        t = await db.scalar(q.where(StudioAgentTask.id == uuid.UUID(task)))
+    except ValueError:
+        t = None
+    if t is None:
+        raise StudioError(404, "task_not_found", "This task is not in this project.")
+    if t.status != "working":
+        raise _paused() if t.status == "paused" else _ended(t)
 
 
 async def working(
@@ -316,7 +351,7 @@ async def working(
         return None
     t = await get_task(db, brand, project_id, task_id)
     if t.status == "paused":
-        raise StudioError(409, "task_paused", "A person paused this task. Stop and wait for them.")
+        raise _paused()
     if t.status != "working":
         raise _ended(t)
     return t
@@ -371,6 +406,8 @@ async def begin(
         same = (t.agent, t.goal, t.scene_ids) == (body.agent, body.goal, body.scene_ids)
         if same and t.created_by == actor and t.status == "working" and not t.edits:
             return t, False
+    if any(t.status == "paused" for t in open_tasks):
+        raise _paused()  # another goal is no way round it
     if len(open_tasks) >= MAX_OPEN_TASKS:
         raise StudioError(409, "too_many_tasks", "Too many open tasks; end or continue one.")
     if body.scene_ids is not None:
@@ -456,6 +493,8 @@ async def end(
     t = await get_task(db, brand, project_id, task_id)
     if t.status not in OPEN:
         raise _ended(t)
+    if t.status == "paused" and actor is None:
+        raise _paused()  # only a person ends what a person stopped
     if body is not None:
         _note(t, body)
     t.status, t.result = status, result or None

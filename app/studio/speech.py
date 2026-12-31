@@ -30,7 +30,9 @@ from app.studio.run import Cancelled, JobRun, Outcome, RetryLater
 from app.studio.settings import StudioSettings
 
 MAX_WORDS = 20_000
-MAX_SECONDS = 3600.0
+# Two and a half times as long as the recording is what listening takes on this server, and exports
+# wait in the same lane meanwhile.
+MAX_SECONDS = 600.0
 RATE = 16_000
 MEMORY_MB = 1900
 MAIN = Path(__file__).with_name("speech_main.py")
@@ -181,14 +183,22 @@ def sound_of(asset: StudioAsset) -> float:
 
 
 async def keep(
-    db: AsyncSession, brand: str, project_id: str, asset_id: str, note: dict[str, Any]
-) -> None:
+    db: AsyncSession, brand: str, project_id: str, asset_id: str, note: dict[str, Any],
+    *, asked: datetime | None = None,
+) -> bool:  # fmt: skip
+    """`asked`: when listening was asked for. Words that somebody gave since then stay."""
+    await projects.get_project(db, brand, project_id, lock=True)  # as everyone who writes `meta`
     a = await db.get(StudioAsset, (brand, project_id, asset_id), with_for_update=True,
                      populate_existing=True)  # fmt: skip
     if a is None:
         raise StudioError(404, "asset_not_found", "This file is not in this project.")
+    there = (a.meta or {}).get("speech")
+    if asked is not None and there and there["source"] == "given":
+        if datetime.fromisoformat(there["made_at"]) >= asked.replace(microsecond=0):
+            return False
     made = datetime.now(UTC).isoformat(timespec="seconds")
     a.meta = {**(a.meta or {}), "speech": {**note, "made_at": made}}
+    return True
 
 
 async def run_speech(run: JobRun) -> Outcome:
@@ -232,15 +242,21 @@ async def run_speech(run: JobRun) -> Outcome:
             raise StudioError(503, "speech_failed", "The recording could not be heard.") from exc
         await run.unchanged()
     words = said["words"]
-    if p.get("script"):
-        words = align(words, p["script"])
+    script = str(p.get("script") or "")
+    # A text many times as long as what was said is another text, and comparing them takes minutes.
+    if script and len(script.split()) <= 3 * len(words) + 200:
+        words = await asyncio.to_thread(align, words, script)
+    else:
+        script = ""
     note = {
         "language": said["language"], "source": "heard", "words": checked(words, seconds),
-        "script": bool(p.get("script")),
+        "script": bool(script),
     }  # fmt: skip
+    asked = run.job.created_at
 
     async def apply(db: AsyncSession) -> dict[str, Any]:
-        await keep(db, brand, pid, aid, note)
+        if not await keep(db, brand, pid, aid, note, asked=asked):
+            return {"asset_id": aid, "words": None, "language": note["language"], "kept": True}
         return {"asset_id": aid, "words": len(note["words"]), "language": note["language"]}
 
     return Outcome({}, apply)

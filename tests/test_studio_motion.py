@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import socket
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -11,7 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from app.studio import engine, motion
+from app.studio import browser, engine, motion
 from app.studio.compositor import Studio
 from app.studio.errors import StudioError
 from tests.test_studio_engine import CHROME, needs_engine
@@ -122,3 +124,62 @@ def test_a_page_that_fails_says_why(made: Any, tmp_path: Path) -> None:
     with pytest.raises(StudioError) as e:
         _draw(made, tmp_path, PAGE.replace("seek(t){", "seek(t){nothing.here;"), {}, "a.mp4", 3)
     assert "nothing is not defined" in e.value.message
+    assert e.value.status == 422  # not tried again
+
+
+def test_sizes_have_to_be_numbers() -> None:
+    for bad in ("inf", "nan", "1e400"):
+        with pytest.raises(StudioError) as e:
+            motion.check(PAGE.replace('data-width="240"', f"data-width={bad}"))
+        assert e.value.status == 422
+
+
+@needs_engine
+def test_a_page_cannot_hold_the_server_or_fill_its_disk(
+    made: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(motion, "time_for", lambda _: 6.0)
+    with pytest.raises(StudioError) as e:
+        _draw(made, tmp_path, PAGE.replace("seek(t){", "seek(t){for(;;);"), {}, "a.mp4", 3)
+    assert (e.value.status, e.value.code) == (422, "motion_too_slow")
+    monkeypatch.setattr(motion, "time_for", lambda _: 15.0)
+    fill = (
+        "<script>window.kept=[];(async()=>{for(;;){const b=new Blob([new Uint8Array(3e7).map(()=>"
+        "Math.random()*255)]);kept.push(b);try{const d=await navigator.storage.getDirectory();"
+        "const f=await d.getFileHandle('f'+kept.length,{create:true});const w=await "
+        "f.createWritable();await w.write(b);await w.close();window.wrote=(window.wrote||0)+1}"
+        "catch(e){window.full=1}await new Promise(r=>setTimeout(r,20))}})()</script></body>"
+    )
+    big = 0
+    look = browser.Page._look
+
+    def watch(self: Any) -> None:
+        nonlocal big
+        big = max(big, sum(p.lstat().st_blocks * 512 for p in self.home.rglob("*") if p.is_file()))
+        look(self)
+
+    monkeypatch.setattr(browser.Page, "_look", watch)
+    monkeypatch.setattr(motion, "ROOM_MB", 100)
+    with contextlib.suppress(StudioError):
+        _draw(made, tmp_path, PAGE.replace("</body>", fill), {}, "b.mp4", 60)
+    assert big < 400e6, big
+
+
+@needs_engine
+def test_a_page_reaches_nobody_with_webrtc_either(made: Any, tmp_path: Path) -> None:
+    tcp = socket.create_server(("127.0.0.1", 0))
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(("127.0.0.1", 0))
+    for s in (tcp, udp):
+        s.settimeout(0.2)
+    call = (
+        "<script>const c=new RTCPeerConnection({iceServers:["
+        f"{{urls:'turn:127.0.0.1:{tcp.getsockname()[1]}?transport=tcp',username:'x',credential:'y'}},"
+        f"{{urls:'stun:127.0.0.1:{udp.getsockname()[1]}'}}]}});c.createDataChannel('x');"
+        "c.createOffer().then(o=>c.setLocalDescription(o));</script></body>"
+    )
+    _draw(made, tmp_path, PAGE.replace("</body>", call), {}, "a.mp4", 60)
+    with pytest.raises(TimeoutError):
+        tcp.accept()
+    with pytest.raises(TimeoutError):
+        udp.recv(100)
