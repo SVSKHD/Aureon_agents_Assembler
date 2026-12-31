@@ -249,7 +249,12 @@ function joinWords(a: Clip, b: Clip): Clip['words'] {
   const count = (a.text ?? '').split(/\s+/).filter(Boolean).length
   if (!a.words || !b.words || a.words.length !== count || b.words.length !== count || a.words.some((w, i) => w.t !== b.words![i]!.t)) return undefined
   const seen = (c: Clip, w: { from: number; to: number }) => w.to > 0 && w.from < c.duration, d = a.duration
-  return a.words.map((w, i) => { const v = b.words![i]!, x = seen(a, w), y = seen(b, v); return { t: w.t, from: x || !y ? Math.min(w.from, x ? Infinity : d) : v.from + d, to: y ? v.to + d : x ? w.to : d } })
+  return a.words.map((w, i) => {
+    const v = b.words![i]!, x = seen(a, w), y = seen(b, v)
+    if (x || y) return { t: w.t, from: x ? w.from : d + Math.max(0, v.from), to: y ? d + v.to : Math.min(d, w.to) }
+    // in neither part: cut off before the first, still to come after the second, or cut out between them
+    return w.to <= 0 ? w : v.from >= b.duration ? { t: w.t, from: d + v.from, to: d + v.to } : { t: w.t, from: d, to: d }
+  })
 }
 export function mergeClips(p: Project, ids: string[], info?: SourceInfo): Project {
   const list = ids.map((i) => need(p, i)).sort((a, b) => a.start - b.start)
@@ -300,7 +305,7 @@ export function duplicateClip(p: Project, id: string): Project {
 export function replaceSource(p: Project, id: string, assetId: string, info?: SourceInfo, sourceFps = p.fps): Project {
   const c = need(p, id); guard(p, c, 'Replace')
   guardAsset(p, assetId, info)
-  const next: Clip = { ...c, assetId, sourceIn: 0, sourceFps }
+  const next: Clip = { ...c, assetId, sourceIn: 0, sourceFps, soundFrom: undefined }
   if (c.reverse && c.extend !== 'freeze') {
     // backwards, it begins where the footage it plays ends, or at the end of a shorter file
     const sec = info?.(assetId)?.durationSec, span = -sourceSpan(p, next, c.duration)

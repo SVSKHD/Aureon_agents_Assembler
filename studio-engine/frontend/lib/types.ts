@@ -46,6 +46,8 @@ export interface Clip {
   reverse?: boolean
   /** faster or slower without sounding higher or lower */
   keepPitch?: boolean
+  /** the file this sound is a treated copy of */
+  soundFrom?: string
   keyframes: Keyframe[]; effect?: 'none' | 'mono' | 'warm' | 'cool'; locked: boolean; hidden: boolean
   fit?: 'contain' | 'cover'; crop?: Crop; mask?: 'none' | 'circle' | 'rounded'; adjust?: Adjust; groupId?: string
   effects?: Fx[]; shape?: Shape; blend?: BlendMode; audioFx?: AudioFx; words?: Word[]

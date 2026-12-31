@@ -513,6 +513,12 @@
         "keepPitch": {
          "type": "boolean"
         },
+        "soundFrom": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 120,
+         "pattern": "^[\\w.:-]+$"
+        },
         "fadeIn": {
          "type": "integer",
          "minimum": 0,
@@ -2338,6 +2344,12 @@
      },
      "keepPitch": {
       "type": "boolean"
+     },
+     "soundFrom": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[\\w.:-]+$"
      },
      "fadeIn": {
       "type": "integer",
