@@ -193,6 +193,11 @@ async def test_edits_belong_to_the_task_that_was_begun() -> None:
     await call(s, "continue_task", **at, task_id=task)
     await call(s, "apply_edits", **edit)
     assert seen[-1].headers["x-studio-task"] == task
+    pay, sent = server("spend", answer=httpx.Response(200, json={"id": task}))
+    pay.tasks[("svskhd", "p")] = task  # the project stands in the body of this one
+    names = {k: "x" for k in pay.specs["start_creative_job"].schema["required"]}
+    await call(pay, "start_creative_job", **{**names, "brand": "svskhd", "project_id": "p"})
+    assert sent[-1].headers["x-studio-task"] == task
 
 
 async def test_a_connection_for_one_project_reaches_no_other() -> None:

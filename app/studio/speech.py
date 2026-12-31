@@ -33,6 +33,7 @@ MAX_WORDS = 20_000
 # Two and a half times as long as the recording is what listening takes on this server, and exports
 # wait in the same lane meanwhile.
 MAX_SECONDS = 600.0
+MAX_GIVEN = 3600.0  # of words that are known already
 RATE = 16_000
 MEMORY_MB = 1900
 MAIN = Path(__file__).with_name("speech_main.py")
@@ -171,14 +172,14 @@ def checked(words: list[Word], seconds: float) -> list[Word]:
     return out
 
 
-def sound_of(asset: StudioAsset) -> float:
+def sound_of(asset: StudioAsset, most: float = MAX_SECONDS) -> float:
     """Its length, when there is something to hear."""
     facts = (asset.meta or {}).get("media") or {}
     seconds = float(facts.get("seconds") or 0)
     if facts.get("audio") in (None, "", "None", "unknown") or seconds <= 0:
         raise StudioError(422, "no_sound", "This file has no sound.")
-    if seconds > MAX_SECONDS:
-        raise StudioError(422, "too_long", f"At most {MAX_SECONDS / 60:.0f} minutes.")
+    if seconds > most:
+        raise StudioError(422, "too_long", f"At most {most / 60:.0f} minutes.")
     return seconds
 
 

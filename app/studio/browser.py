@@ -47,10 +47,6 @@ class Stopped(Exception):
     pass
 
 
-class PageFailed(StudioError):
-    """The page did it, not the browser."""
-
-
 Answer = Callable[[str], tuple[str, bytes] | None]
 
 
@@ -149,7 +145,7 @@ class Page:
         while b"\0" not in parts[-1]:
             self._look()
             if time.monotonic() > until:
-                raise PageFailed(503, "engine_failed", "The page took too long.")
+                raise _failed("The page took too long.")
             if not select.select([self._r], [], [], 0.25)[0]:
                 continue
             piece = os.read(self._r, 1 << 20)
@@ -172,7 +168,7 @@ class Page:
                 with contextlib.suppress(OSError):
                     used += os.lstat(Path(top, name)).st_blocks * 512
         if used > self._room * 1024**2:
-            raise PageFailed(503, "engine_failed", "The page stores too much.")
+            raise _failed("The page stores too much.")
 
     def _ask(
         self, method: str, params: dict[str, Any] | None = None, timeout_s: float = 60
@@ -233,9 +229,9 @@ class Page:
             not self._ask("Runtime.evaluate", {"expression": ready}).get("result", {}).get("value")
         ):
             if self.errors:
-                raise PageFailed(503, "engine_failed", f"The page failed: {self.errors[0]}"[:400])
+                raise _failed(f"The page failed: {self.errors[0]}")
             if time.monotonic() > until:
-                raise PageFailed(503, "engine_failed", "The page did not start.")
+                raise _failed("The page did not start.")
             time.sleep(0.05)
 
     def call(self, function: str, *args: Any, timeout_s: float = 120) -> Any:
@@ -250,7 +246,7 @@ class Page:
         )  # fmt: skip
         if d := out.get("exceptionDetails"):
             said = str((d.get("exception") or {}).get("description") or d.get("text"))
-            raise PageFailed(503, "engine_failed", said.split("\n")[0][:400])
+            raise _failed(said.split("\n")[0])
         return out.get("result", {}).get("value")
 
     def size(self, width: int, height: int) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import pytest
@@ -176,6 +177,13 @@ async def test_a_task_works_pauses_and_is_taken_up_by_a_later_session(
                 h = {"x-csrf-token": env.csrf["a"], **head}
                 r = await env.clients["a"].request(method, path, json=body, headers=h)
                 assert r.json()["detail"]["code"] == "task_paused", (path, r.text)
+        head = {"x-csrf-token": env.csrf["a"], "X-Studio-Agent": "1"}
+        r = await env.send("a", "POST", f"{P}/corrections/{uuid.uuid4()}", json={"state": "open"})
+        assert r.status_code == 404  # a person: only not found
+        r = await env.clients["a"].post(
+            f"{API}/{BRAND}/creative", json={"project_id": "reel-1", "kind": "edit"}, headers=head
+        )  # named in the body
+        assert r.json()["detail"]["code"] == "task_paused", r.text
         # The person goes on as before.
         assert (await env.send("a", "POST", f"{P}/corrections", json=wish)).status_code == 201
         assert (await env.send("a", "POST", f"{t}/resume")).json()["status"] == "working"

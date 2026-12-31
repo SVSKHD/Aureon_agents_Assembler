@@ -724,7 +724,8 @@ class Server:
     ) -> str:  # fmt: skip
         """One request to the API as this person: the text of the answer, or Failed."""
         # The editor's tools say brandId and projectId for the same two things.
-        named = {}
+        named: dict[str, str | None] = {}
+        held: dict[str, bool] = {}
         for own, name, too in (
             (self.brand, "brand", "brandId"), (self.project, "project_id", "projectId"),
         ):  # fmt: skip
@@ -732,8 +733,10 @@ class Server:
             in_path = f"{{{name}}}" in path or f"{{{too}}}" in path
             if own and (said - {own} or (in_path and not said)):
                 raise Failed(f"This connection is for {name} {own} only.")
-            named[name] = str(args.get(name) or args.get(too)) if in_path else None
-        if self.project and named["brand"] and not named["project_id"] and changes:
+            first = next((x[k] for x in (args, body or {}) for k in (name, too) if x.get(k)), None)
+            named[name] = str(first) if first is not None or in_path else None
+            held[name] = in_path
+        if self.project and held["brand"] and not held["project_id"] and changes:
             raise Failed("This connection may change its one project only.")
         here = (str(named["brand"]), str(named["project_id"]))
         # Studio is told that no person did this: a person's pause holds it back, also when this

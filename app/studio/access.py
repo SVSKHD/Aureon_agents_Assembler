@@ -16,7 +16,13 @@ from fastapi import Depends, HTTPException, Path, Request
 from sqlalchemy import select
 
 from app.auth.deps import CsrfProtected, CurrentSession, DbSession
-from app.models.studio import CAPABILITIES, StudioBrand, StudioBrandGrant
+from app.models.studio import (
+    CAPABILITIES,
+    StudioBrand,
+    StudioBrandGrant,
+    StudioJob,
+    StudioPublication,
+)
 from app.services import audit
 from app.services.audit import ClientInfo
 from app.studio import context
@@ -42,6 +48,29 @@ class BrandContext:
             actor_user_id=self.user_id,
             details={"brand": self.brand, **details},
         )
+
+
+async def _project_of(request: Request, db: DbSession, brand: str) -> str | None:
+    """The project a change is for: named in the path, in the body, or by its job or its post."""
+    at = request.path_params
+    if pid := at.get("project_id"):
+        return str(pid)
+    for name, m in (("job_id", StudioJob), ("publication_id", StudioPublication)):
+        if one := at.get(name):
+            try:
+                key = uuid.UUID(str(one))
+            except ValueError:
+                return None  # the route itself refuses it
+            q = select(m.project_id).where(m.brand_id == brand, m.id == key)
+            return await db.scalar(q)
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            body = await request.json()
+        except ValueError:
+            return None
+        if isinstance(body, dict) and body.get("project_id"):
+            return str(body["project_id"])
+    return None
 
 
 def brand_access(capability: str) -> Callable[..., Coroutine[Any, Any, BrandContext]]:
@@ -73,11 +102,13 @@ def brand_access(capability: str) -> Callable[..., Coroutine[Any, Any, BrandCont
                     "message": f"You need the '{capability}' permission for {row.name}.",
                 },
             )
-        pid, task = request.path_params.get("project_id"), request.headers.get("X-Studio-Task")
+        task = request.headers.get("X-Studio-Task")
         agent = task is not None or "X-Studio-Agent" in request.headers
         # Its tasks have rules of their own: a paused one may still say where it stopped.
-        if agent and pid and request.method != "GET" and "/tasks" not in request.url.path:
-            await context.may_write(db, brand, pid, task)
+        route = getattr(request.scope.get("route"), "path", "")
+        if agent and request.method != "GET" and "{project_id}/tasks" not in route:
+            if pid := await _project_of(request, db, brand):
+                await context.may_write(db, brand, pid, task)
         return BrandContext(
             brand=brand,
             name=row.name,

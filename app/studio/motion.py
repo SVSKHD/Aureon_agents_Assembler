@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from app.studio import engine, media, projects, rendering
-from app.studio.browser import Page, PageFailed, Stopped
+from app.studio.browser import Page, Stopped
 from app.studio.compositor import Studio, encode
 from app.studio.documents import hash_obj
 from app.studio.engine import Engine
@@ -136,12 +136,14 @@ def draw(
 
     # Exports wait in the same lane, so a page that is too heavy ends instead of holding them up.
     until = time.monotonic() + time_for(frames)
+    begun = False
     try:
         with Page(
             e.chrome, st.work, answer, sandbox=e.sandbox, room_mb=ROOM_MB,
             stop=lambda: st.stop() or time.monotonic() > until,
         ) as page:  # fmt: skip
             page.size(*size)
+            begun = True
             page.open("motion/index.html", "!!(window.motion && window.motion.ready)")
 
             def pictures() -> Iterator[bytes]:
@@ -152,7 +154,10 @@ def draw(
                     yield page.picture()
 
             encode(st, size, "png", pictures(), out, fps, on_frame)
-    except PageFailed as exc:  # the page's own fault: trying again would not help
+    except StudioError as exc:
+        if exc.code != "engine_failed" or not begun:
+            raise
+        # The browser had started, so it is the page's own fault: trying again would not help.
         raise StudioError(422, "motion_failed", f"The graphic: {exc.message}") from None
     except Stopped:
         if st.stop():

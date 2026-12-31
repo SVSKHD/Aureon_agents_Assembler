@@ -75,7 +75,7 @@ async def put_words(
     """Words and times that are known already. They take the place of what was heard."""
     await projects.get_project(db, ctx.brand, project_id, active=True)
     a = (await projects.get_assets(db, ctx.brand, project_id, [asset_id]))[asset_id]
-    words = speech.checked([list(w) for w in body.words], speech.sound_of(a))
+    words = speech.checked([list(w) for w in body.words], speech.sound_of(a, speech.MAX_GIVEN))
     note = {"language": body.language, "source": "given", "words": words, "script": True}
     await speech.keep(db, ctx.brand, project_id, asset_id, note)
     ctx.record(db, "words_set", project=project_id, asset=asset_id, words=len(words))
