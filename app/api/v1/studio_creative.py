@@ -23,7 +23,7 @@ import anyio
 from fastapi import APIRouter, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.studio import HIDDEN, FilesDep, Paid, ProjectId, StudioRoute
+from app.api.v1.studio import HIDDEN, FilesDep, Heavy, Paid, ProjectId, StudioRoute
 from app.auth.deps import DbSession, SettingsDep
 from app.models.studio import StudioAsset, StudioBrand
 from app.schemas.studio import (
@@ -250,6 +250,7 @@ async def _to_edit(
     "/brands/{brand}/projects/{project_id}/edit-proposals/estimate",
     response_model=StudioProposalEstimateOut,
     openapi_extra=HIDDEN,
+    dependencies=[Heavy],
 )
 async def estimate_edits(
     project_id: ProjectId,

@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from app.ai.gateway import BudgetRefused
-from app.ai.pricing import TokenUsage, worst_case_usd
+from app.ai.gateway import BudgetRefused, ClaudeGateway
+from app.ai.pricing import TokenUsage
 from app.core.config import Settings
 from app.studio.creative_delivery import example_timeline
 from app.studio.settings import set_studio_settings
@@ -21,6 +21,9 @@ from tests.test_finance_db import Env, EnvFactory, make_env  # noqa: F401
 pytestmark = pytest.mark.db
 P = f"{API}/{BRAND}/projects/reel-1"
 WISH = {"revision": 1, "scene_id": "hook", "instructions": "A calmer title"}
+
+# letters that the gateway counts six times
+TELUGU = {"instructions": 'శీర్షికను "నెమ్మదిగా" చేయండి'}
 
 
 @pytest.fixture(autouse=True)
@@ -195,16 +198,24 @@ async def test_only_the_chosen_frames_may_change(
         start, end = title["start"], title["start"] + title["duration"]
         part = [start + 10, start + 20]
         key = {"prop": "scale", "easing": "linear"}
-        inside = [key | {"frame": 12, "value": 1.1}, key | {"frame": 18, "value": 1}]
+        size = title["transform"]["scale"]
+        inside = [
+            key | {"frame": 9, "value": size}, key | {"frame": 12, "value": size * 1.1},
+            key | {"frame": 20, "value": size},
+        ]  # fmt: skip
+        own = [k for k in title.get("keyframes") or [] if k["prop"] != "scale"]
 
-        ai.answer = _says(_set(keyframes=[*(title.get("keyframes") or []), *inside]))
+        ai.answer = _says(_set(keyframes=[*own, *inside]))
         got = await _ask(env, frames=part)
         assert got["changed_parts"] == ["scene:hook"]
         assert f'"frames": [{part[0]}, {part[1]}]' in ai.calls[0]["messages"][0]["content"]
 
         late = {**title, "id": "late", "start": part[0], "duration": end - part[0]}
         for bad in (
-            _set(keyframes=[key | {"frame": 2, "value": 2}]),
+            _set(keyframes=[*own, key | {"frame": 2, "value": 2}]),
+            _set(keyframes=[*own, *inside[1:]]),  # its first key would hold backwards
+            _set(keyframes=[*own, *inside[:2]]),  # and its last one forwards
+            _set(text="Everywhere"),
             _set(start=start + 5, duration=title["duration"] - 5),
             {"op": "clip.remove", "id": "hook-title"},
             {"op": "clip.add", "clip": late},
@@ -214,6 +225,9 @@ async def test_only_the_chosen_frames_may_change(
             await _ask(env, "proposal_refused", frames=part)
 
         ai.calls.clear()
+        away = next(c for c in clip if c["id"] == "hook-title")["start"]
+        if away:  # a chosen layer that is not seen there costs nothing
+            await _ask(env, "nothing_in_range", frames=[0, away], clip_ids=["hook-title"])
         await _ask(env, "range_outside", frames=[0, 100_000])
         r = await env.send("a", "POST", f"{P}/edit-proposals", json=WISH | {"frames": [9, 9]})
         assert r.status_code == 422 and ai.calls == []
@@ -226,15 +240,26 @@ async def test_the_estimate_is_free_and_not_below_what_is_set_aside(
         ai = await _setup(env, settings)
         url = f"{P}/edit-proposals/estimate"
         ai.settings = settings  # type: ignore[assignment]
-        r = await env.send("a", "POST", url, json=WISH)
+        r = await env.send("a", "POST", url, json=WISH | TELUGU)
         assert r.status_code == 200, r.text
         got = r.json()
         ai.answer = _says()
-        await _ask(env)
+        await _ask(env, None, **TELUGU)
         call = ai.calls[0]
-        chars = len(call["system"]) + len(call["messages"][0]["content"]) + 2  # no tools: "[]"
-        most = worst_case_usd(settings, settings.AI_MODEL_MAIN, chars, call["max_tokens"])
-        assert Decimal(got["max_cost_usd"]) == most > 0
+
+        class Kept(Exception):
+            pass
+
+        kept: list[Decimal] = []
+
+        async def reserve(*_: Any, estimate: Decimal, **__: Any) -> None:
+            kept.append(estimate)
+            raise Kept
+
+        real = ClaudeGateway(settings, SimpleNamespace(reserve=reserve), client=object())  # type: ignore
+        with pytest.raises(Kept):
+            await real.call(**call)
+        assert Decimal(got["max_cost_usd"]) == kept[0] > 0
         assert got["max_output_tokens"] == call["max_tokens"] and len(ai.calls) == 1
         assert (await env.send("b", "POST", url, json=WISH)).status_code == 403
         set_studio_settings(STUDIO)  # paid answers switched off
