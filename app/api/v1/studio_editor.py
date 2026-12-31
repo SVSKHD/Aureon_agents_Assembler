@@ -31,6 +31,7 @@ from app.api.v1.studio import (
     StudioRoute,
     asset_out,
 )
+from app.api.v1.studio_context import TaskHeader
 from app.auth.deps import DbSession
 from app.models.studio import StudioAsset, StudioJob, StudioRevision
 from app.schemas.studio import (
@@ -61,6 +62,7 @@ from app.schemas.studio import (
     StudioVersionSettings,
 )
 from app.studio import (
+    context,
     creative_delivery,
     edits,
     jobs,
@@ -83,6 +85,7 @@ PROJECT = "/brands/{brand}/projects/{project_id}"
 RevisionNo = Annotated[int, Path(ge=1)]
 UploadId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 MAX_OPEN_FILES = 100
+MAX_OPEN_LONG = 5  # work that may take many minutes each: graphics and speech
 BINARY = {"type": "string", "format": "binary"}
 
 
@@ -126,10 +129,16 @@ async def create_project(
 
 async def _revised(
     db: AsyncSession, ctx: BrandContext, project_id: str,
-    body: StudioEditsIn | StudioPatchesIn | StudioCutIn, what: str, **changes: Any,
+    body: StudioEditsIn | StudioPatchesIn | StudioCutIn, what: str,
+    task_id: uuid.UUID | None = None, **changes: Any,
 ) -> StudioEditOut:  # fmt: skip
     base = body.base_revision
+    task = await context.working(db, ctx.brand, project_id, task_id)
     old = await projects.get_revision(db, ctx.brand, project_id, base)
+    if task is not None and "timeline" in changes:
+        await anyio.to_thread.run_sync(context.check_scope, task, old.timeline, changes["timeline"])
+    elif task is not None and task.scene_ids is not None:
+        raise StudioError(422, "task_out_of_scope", "This task may change its scenes only.")
     rev, created, ended = await projects.revise(
         db,
         ctx.brand,
@@ -145,6 +154,13 @@ async def _revised(
         assets = await projects.get_assets(db, ctx.brand, project_id)
         before = {p.key for p in renders.parts_of(old, assets)}
         changed = [p.id for p in renders.parts_of(rev, assets) if p.key not in before]
+        if task is not None:
+            context.edited(task, rev)
+        if wish := getattr(body, "correction", "").strip():
+            await context.correct(
+                db, ctx.brand, project_id, actor=ctx.user_id, task=task, request=wish,
+                how="agent" if task else "person", result=body.note, revision=rev.number,
+            )  # fmt: skip
         ctx.record(
             db,
             "revision_created",
@@ -153,7 +169,9 @@ async def _revised(
             content_hash=rev.content_hash,
             changed=[what],
             approvals_ended=[str(a) for a in ended],
+            **({"task": str(task.id)} if task else {}),
         )
+        await db.flush()
     out = StudioEditOut(
         revision=StudioRevisionSummary.model_validate(rev), created=created, changed_parts=changed
     )
@@ -170,14 +188,15 @@ async def _timeline(db: AsyncSession, brand: str, pid: str, number: int) -> dict
 
 @router.post(PROJECT + "/edits", response_model=StudioEditOut, openapi_extra=HIDDEN)
 async def edit_timeline(
-    project_id: ProjectId, body: StudioEditsIn, ctx: CanEdit, db: DbSession
-) -> Any:
+    project_id: ProjectId, body: StudioEditsIn, ctx: CanEdit, db: DbSession,
+    x_studio_task: TaskHeader = None,
+) -> Any:  # fmt: skip
     """Change scenes, clips, tracks or document fields of a native project. All or nothing; ends
     the active approval."""
     old = await _timeline(db, ctx.brand, project_id, body.base_revision)
     new = await anyio.to_thread.run_sync(edits.apply, old, body.edits)
     await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
-    return await _revised(db, ctx, project_id, body, "timeline", timeline=new)
+    return await _revised(db, ctx, project_id, body, "timeline", x_studio_task, timeline=new)
 
 
 async def _patched(
@@ -197,13 +216,14 @@ async def _patched(
 
 @router.post(PROJECT + "/patches", response_model=StudioPatchOut, openapi_extra=HIDDEN)
 async def patch_timeline(
-    project_id: ProjectId, body: StudioPatchesIn, ctx: CanEdit, db: DbSession
-) -> Any:
+    project_id: ProjectId, body: StudioPatchesIn, ctx: CanEdit, db: DbSession,
+    x_studio_task: TaskHeader = None,
+) -> Any:  # fmt: skip
     """Apply the editor's patches, all or none, within their scope. Uses no AI; ends the active
     approval."""
     old, new, _ = await _patched(db, ctx.brand, project_id, body)
     await anyio.to_thread.run_sync(creative_delivery.keep_editable, old, new)
-    out = await _revised(db, ctx, project_id, body, "timeline", timeline=new)
+    out = await _revised(db, ctx, project_id, body, "timeline", x_studio_task, timeline=new)
     known = {row["id"] for field in ("scenes", "clips") for row in old[field]}
     return StudioPatchOut(
         **out.model_dump(),
@@ -245,8 +265,9 @@ async def preview_patches(
 
 @router.post(PROJECT + "/cuts", response_model=StudioEditOut, openapi_extra=HIDDEN)
 async def cut_video(
-    project_id: ProjectId, body: StudioCutIn, ctx: CanEdit, db: DbSession, studio: StudioSettingsDep
-) -> Any:
+    project_id: ProjectId, body: StudioCutIn, ctx: CanEdit, db: DbSession,
+    studio: StudioSettingsDep, x_studio_task: TaskHeader = None,
+) -> Any:  # fmt: skip
     """Keep only these frames of a flattened video. The imported file never changes."""
     rev = await projects.get_revision(db, ctx.brand, project_id, body.base_revision)
     if rev.timeline is not None or rev.video_asset_id is None:
@@ -255,7 +276,7 @@ async def cut_video(
         rev.video_asset_id
     ]
     edit = renders.frame_edit(source, body.segments, studio.STUDIO_RENDER_MAX_SECONDS)
-    return await _revised(db, ctx, project_id, body, "cuts", frame_edit=edit)
+    return await _revised(db, ctx, project_id, body, "cuts", x_studio_task, frame_edit=edit)
 
 
 @router.get(
@@ -404,7 +425,7 @@ async def queue_work(
     db: AsyncSession, ctx: BrandContext, project_id: str, kind: str,
     payload: dict[str, Any], *, repeat: bool = False, key: str | None = None,
     priority: int = 0, max_attempts: int = 3, rest: timedelta | None = None,
-    active: bool = True,
+    active: bool = True, max_open: int = MAX_OPEN_FILES,
 ) -> StudioJob:  # fmt: skip
     """The request itself is the idempotency key: asking twice for the same is one job.
 
@@ -422,7 +443,7 @@ async def queue_work(
         payload=payload,
         idempotency_key=key or hash_obj([project_id, payload]),
         created_by=ctx.user_id,
-        max_open=MAX_OPEN_FILES,
+        max_open=max_open,
         priority=priority,
         max_attempts=max_attempts,
     )

@@ -1,8 +1,9 @@
 """GET /api/v1/studio/brands/{brand}/events: Server-Sent Events of a brand's jobs and projects
 (docs/54-studio.md). Same pattern as app/services/approval_stream.py.
 
-- `hello` once, then `job` for every open job and for each that changes, and `project` when a
-  project got a new revision. `: ping` while idle, `bye` at the end.
+- `hello` once, then `job` for every open job and for each that changes, `project` when a
+  project got a new revision, `task` when an AI agent's task moved on, and `context` when a
+  section of a project has a new version (docs/59). `: ping` while idle, `bye` at the end.
 - `hello` says whether this stream goes on where the last one ended (`resumed`). If not, the page
   reads its lists after it: whatever ends later is told here, and what just ended is told twice.
 - An event is the current state, never a difference: a repeated one changes nothing, and a missed
@@ -29,9 +30,18 @@ from sqlalchemy import any_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.auth import User, UserSession
-from app.models.studio import StudioBrand, StudioBrandGrant, StudioJob, StudioProject
+from app.models.studio import (
+    StudioAgentTask,
+    StudioBrand,
+    StudioBrandGrant,
+    StudioJob,
+    StudioProject,
+    StudioProjectContext,
+)
 from app.schemas.studio import StudioJobOut
+from app.schemas.studio_context import StudioTaskOut
 from app.services.trading_stream import PING, sse
+from app.studio import context
 from app.studio.jobs import OPEN
 from app.studio.run import JobRun
 
@@ -121,6 +131,7 @@ async def events(
     # What was sent of the rows that one look finds; a row that is not found any more is forgotten.
     jobs: dict[uuid.UUID, tuple[Any, ...]] = {}
     seen: dict[str, tuple[int, datetime]] = {}
+    known: dict[Any, datetime] = {}  # tasks and versions of sections, by their time
     yield "retry: 3000\n\n"
     hello = {"server_time": now, "poll_seconds": poll_s, "resumed": resumed}
     yield sse("hello", hello, since.isoformat())
@@ -159,6 +170,23 @@ async def events(
                     .limit(MOST)
                 )
             ).all()
+            tasks = list(
+                await db.scalars(
+                    select(StudioAgentTask)
+                    .where(StudioAgentTask.brand_id == brand, StudioAgentTask.updated_at > after)
+                    .order_by(StudioAgentTask.updated_at.desc())
+                    .limit(MOST)
+                )
+            )
+            c = StudioProjectContext
+            parts = (
+                await db.execute(
+                    select(c.project_id, c.section, c.version, c.created_at)
+                    .where(c.brand_id == brand, c.created_at > after)
+                    .order_by(c.created_at.desc())
+                    .limit(MOST)
+                )
+            ).all()
             db.expunge_all()
         live = await _live(redis, rows)
         out: list[tuple[str, dict[str, Any]]] = []
@@ -182,6 +210,16 @@ async def events(
                     ("project", {"id": p.id, "current_revision": p.current_revision,
                                  "updated_at": p.updated_at})
                 )  # fmt: skip
+        before, known = known, {}
+        for t in reversed(tasks):
+            known[t.id] = t.updated_at
+            if before.get(t.id) != t.updated_at:
+                said = StudioTaskOut.model_validate(context.told(t))
+                out.append(("task", said.model_dump(mode="json")))
+        for pid, section, version, at in reversed(parts):
+            known[pid, section, version] = at
+            if (pid, section, version) not in before:
+                out.append(("context", {"project_id": pid, "section": section, "version": version}))
         since = now
         # Only the last one moves the client on: a connection lost in between misses nothing.
         for n, (name, data) in enumerate(out, 1):

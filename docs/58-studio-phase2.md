@@ -35,7 +35,7 @@ its page too, so a new version of it draws them once more at the next export; fi
 - effect `keywords`.
 - clip `reverse`: `sourceIn` is the later end, up to 2 ms past the end of the file.
 - track `pan`, -1 to 1.
-- effects `colorWheels`, `curves`, `keyer` and `shapeMask`.
+- effects `colorWheels`, `curves`, `keyer` and `shapeMask`; since editor 1.15.0 `whiteBalance`, `tones`, `hueBands`, `tilt` and `outline`; adjustment layers have a strength.
 
 FFmpeg reads videos forwards. For backwards footage the engine reads a block (96 MB of pictures, 11 in
 1080 × 1920, shared when several clips run backwards) and hands it out from its end, so a new start is needed
@@ -238,6 +238,10 @@ ones in the editor too (at most 0.67).
   same one into its `docs/contracts/compositor.json` and its CI fails when its code no longer fits. The render plan
   gives as `compositor` what drew the finished export, or what the worker says it would draw with, so that the editor can say when the two differ. New files are brought here with
   `node scripts/compositor-contract.mjs --copy <this repo>/studio-engine` in the editor's repo; then set `EDITOR`.
+- **Keys of 31 December 2026:** a scene's key no longer has the project's id, unused colour tables or
+  volume keys in it. Scenes that were drawn or delivered before, and not exported yet, are therefore
+  made again, and once more after a rollback; finished exports are found as before. Look for such
+  projects before the release.
 - **Switching it on:** `deploy/compose.studio-engine.yaml` (a larger image) or
   `deploy/compose.studio-engine-disk.yaml` (browser and page in a folder on the media disk, made by
   `scripts/ops/studio_engine_disk.sh`; one page per version of the drawing code, so releases can overlap), `STUDIO_COMPOSITOR_ENABLED=true`,

@@ -308,7 +308,10 @@ def validate_timeline(
         err = next((_v3() if data["schema"] == 3 else _v5()).iter_errors(data), None)
         if err is not None:
             where = "/".join(str(p) for p in err.absolute_path)[:200]
-            raise _bad(f"The timeline does not match schema {data['schema']} at '{where}'.")
+            # A list of allowed words comes from the schema and not from the document.
+            words = err.validator_value if err.validator == "enum" else []
+            one_of = f" Allowed: {', '.join(map(str, words))}."[:1000] if words else ""
+            raise _bad(f"The timeline does not match schema {data['schema']} at '{where}'.{one_of}")
     fps = data["fps"]
     if type(fps) not in (int, float) or not 1 <= fps <= 120:
         raise _bad("fps must be between 1 and 120.")

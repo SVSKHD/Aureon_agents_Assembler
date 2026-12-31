@@ -38,7 +38,7 @@ log = get_logger("studio.engine")
 VERSION = "studio-engine-1"  # what is drawn also depends on the built page and the browser
 # The version of the editor's drawing and sound code in studio-engine/: the first 16 characters of
 # the SHA-256 of SOURCES.sha256. The editor knows its own (its docs/contracts/compositor.json).
-EDITOR = "d63719534fbf5870"
+EDITOR = "d26bef1f12d04215"
 DECODERS = 6  # videos kept open at a time
 RESTS = 12  # finished pictures without a new one of a video, after which nothing is kept of it
 MAX_SOUND_S = 1800  # all sound files together: the page holds them decoded
@@ -243,8 +243,11 @@ class Running:
                 return None
             return mimetypes.guess_type(f.name)[0] or "application/octet-stream", f.read_bytes()
         if area == "asset" and (src := self.st.sources.get(rest)):
-            if self.sounding:  # a silent video is no sound to the page
-                return ("audio/wav", self._sound(src)) if src.media.get("audio") else None
+            if self.sounding:
+                # A silent video arrives and holds no sound. "Not found" would be a file that is
+                # missing, and the page then refuses to finish the mix.
+                sound = self._sound(src) if src.media.get("audio") else b"no sound"
+                return "audio/wav", sound
             kind = mimetypes.guess_type(src.path.name)[0] or "application/octet-stream"
             return kind, src.path.read_bytes()
         if area == "frame":

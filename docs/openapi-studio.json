@@ -2470,6 +2470,552 @@
     ],
     "type": "object"
    },
+   "StudioContextClip": {
+    "properties": {
+     "asset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "duration": {
+      "type": "integer"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "start": {
+      "type": "integer"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "track": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "track",
+     "start",
+     "duration"
+    ],
+    "type": "object"
+   },
+   "StudioContextIn": {
+    "additionalProperties": false,
+    "properties": {
+     "base_version": {
+      "minimum": 0.0,
+      "type": "integer"
+     },
+     "changes": {
+      "additionalProperties": true,
+      "description": "JSON merge patch of the section: null removes a field or an entry",
+      "type": "object"
+     }
+    },
+    "required": [
+     "base_version",
+     "changes"
+    ],
+    "type": "object"
+   },
+   "StudioContextOut": {
+    "properties": {
+     "approved_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "available": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextSize"
+      },
+      "type": "array"
+     },
+     "brand_available": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextSize"
+      },
+      "type": "array"
+     },
+     "brand_sections": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextSection"
+      },
+      "type": "array"
+     },
+     "changes_asked": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "clips": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextClip"
+      },
+      "type": "array"
+     },
+     "corrections": {
+      "items": {
+       "$ref": "#/components/schemas/StudioCorrectionOut"
+      },
+      "type": "array"
+     },
+     "fps": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "frames": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "integer"
+     },
+     "scenes": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextScene"
+      },
+      "type": "array"
+     },
+     "sections": {
+      "items": {
+       "$ref": "#/components/schemas/StudioContextSection"
+      },
+      "type": "array"
+     },
+     "state": {
+      "enum": [
+       "active",
+       "archived"
+      ],
+      "type": "string"
+     },
+     "tasks": {
+      "items": {
+       "$ref": "#/components/schemas/StudioTaskOut"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "title",
+     "state",
+     "revision",
+     "frames",
+     "fps",
+     "changes_asked",
+     "approved_revision",
+     "available",
+     "brand_available",
+     "sections",
+     "brand_sections",
+     "scenes",
+     "clips",
+     "corrections",
+     "tasks"
+    ],
+    "type": "object"
+   },
+   "StudioContextSaved": {
+    "properties": {
+     "body": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "created": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "section": {
+      "type": "string"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "version": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "section",
+     "version",
+     "body",
+     "created_by",
+     "created_at",
+     "created"
+    ],
+    "type": "object"
+   },
+   "StudioContextScene": {
+    "properties": {
+     "clips": {
+      "type": "integer"
+     },
+     "duration": {
+      "type": "integer"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "script": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "start": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "start",
+     "duration",
+     "clips"
+    ],
+    "type": "object"
+   },
+   "StudioContextSection": {
+    "properties": {
+     "body": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "section": {
+      "type": "string"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "version": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "section",
+     "version",
+     "body",
+     "created_by",
+     "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioContextSize": {
+    "properties": {
+     "bytes": {
+      "type": "integer"
+     },
+     "section": {
+      "type": "string"
+     },
+     "version": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "section",
+     "version",
+     "bytes"
+    ],
+    "type": "object"
+   },
+   "StudioCorrectionChangeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "result": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "open",
+       "applied",
+       "taken_back"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "type": "object"
+   },
+   "StudioCorrectionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "how": {
+      "default": "person",
+      "enum": [
+       "rule",
+       "person",
+       "agent"
+      ],
+      "type": "string"
+     },
+     "request": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string"
+     },
+     "result": {
+      "default": "",
+      "maxLength": 1000,
+      "type": "string"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "scene_id": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "default": "applied",
+      "enum": [
+       "open",
+       "applied"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "StudioCorrectionOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "how": {
+      "enum": [
+       "rule",
+       "person",
+       "agent"
+      ],
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "request": {
+      "type": "string"
+     },
+     "result": {
+      "type": "string"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "scene_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "open",
+       "applied",
+       "taken_back"
+      ],
+      "type": "string"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "request",
+     "how",
+     "state",
+     "result",
+     "scene_id",
+     "revision",
+     "task_id",
+     "created_by",
+     "created_at"
+    ],
+    "type": "object"
+   },
    "StudioCreativeActivity": {
     "description": "Counted while the job runs. Tokens include what was read from the cache.",
     "properties": {
@@ -3146,6 +3692,11 @@
       "minimum": 1.0,
       "type": "integer"
      },
+     "correction": {
+      "default": "",
+      "maxLength": 1000,
+      "type": "string"
+     },
      "edits": {
       "items": {
        "discriminator": {
@@ -3670,6 +4221,41 @@
      "platforms_ready",
      "content_folders"
     ],
+    "type": "object"
+   },
+   "StudioHearIn": {
+    "additionalProperties": false,
+    "properties": {
+     "again": {
+      "default": false,
+      "description": "Replace words that are there already",
+      "type": "boolean"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z]{2,3}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Left out: it is recognised"
+     },
+     "script": {
+      "anyOf": [
+       {
+        "maxLength": 100000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is said, if it is known"
+     }
+    },
     "type": "object"
    },
    "StudioHooks": {
@@ -4986,6 +5572,172 @@
     ],
     "type": "object"
    },
+   "StudioMotionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "height": {
+      "anyOf": [
+       {
+        "maximum": 3840.0,
+        "minimum": 240.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "html": {
+      "description": "One page in the HyperFrames composition format with all it needs inside",
+      "maxLength": 200000,
+      "minLength": 20,
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "maximum": 60.0,
+        "minimum": 0.2,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "values": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "For what data-composition-variables declares",
+      "maxProperties": 60,
+      "propertyNames": {
+       "maxLength": 80
+      },
+      "type": "object"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "maximum": 3840.0,
+        "minimum": 240.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name",
+     "html"
+    ],
+    "type": "object"
+   },
+   "StudioMotionItem": {
+    "properties": {
+     "asset_id": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "height": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "width": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "asset_id",
+     "name",
+     "seconds",
+     "width",
+     "height",
+     "available",
+     "created_at"
+    ],
+    "type": "object"
+   },
+   "StudioMotionOut": {
+    "properties": {
+     "asset_id": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "height": {
+      "type": "integer"
+     },
+     "html": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "values": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "width": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "asset_id",
+     "name",
+     "seconds",
+     "width",
+     "height",
+     "available",
+     "created_at",
+     "html",
+     "values"
+    ],
+    "type": "object"
+   },
+   "StudioMotionsOut": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudioMotionItem"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "enabled",
+     "items"
+    ],
+    "type": "object"
+   },
    "StudioNarrationIn": {
     "additionalProperties": false,
     "properties": {
@@ -5087,6 +5839,38 @@
      "published_at",
      "value",
      "weak"
+    ],
+    "type": "object"
+   },
+   "StudioOtherRevision": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "number",
+     "note",
+     "task_id",
+     "created_at"
     ],
     "type": "object"
    },
@@ -5481,6 +6265,11 @@
      "base_revision": {
       "minimum": 1.0,
       "type": "integer"
+     },
+     "correction": {
+      "default": "",
+      "maxLength": 1000,
+      "type": "string"
      },
      "expect_approval": {
       "anyOf": [
@@ -8390,6 +9179,17 @@
      "render_required": {
       "type": "boolean"
      },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "timeline": {
       "anyOf": [
        {
@@ -8467,6 +9267,17 @@
      },
      "render_required": {
       "type": "boolean"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "title": {
       "type": "string"
@@ -8891,6 +9702,51 @@
     ],
     "type": "object"
    },
+   "StudioStep": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 300,
+      "type": "string"
+     },
+     "scene_id": {
+      "anyOf": [
+       {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "state": {
+      "default": "waiting",
+      "enum": [
+       "waiting",
+       "working",
+       "done",
+       "skipped",
+       "failed"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 300,
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title"
+    ],
+    "type": "object"
+   },
    "StudioStripOut": {
     "description": "Small pictures in one JPEG, row by row: picture n shows the second n * every.",
     "properties": {
@@ -8929,6 +9785,329 @@
      "tile_width",
      "tile_height"
     ],
+    "type": "object"
+   },
+   "StudioTaskEndIn": {
+    "additionalProperties": false,
+    "properties": {
+     "checkpoint": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What a later session needs to go on: decisions, what is done, what is next"
+     },
+     "result": {
+      "default": "",
+      "maxLength": 2000,
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "done",
+       "failed"
+      ],
+      "type": "string"
+     },
+     "steps": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/StudioStep"
+        },
+        "maxItems": 60,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "usage": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioUsage"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "type": "object"
+   },
+   "StudioTaskIn": {
+    "additionalProperties": false,
+    "properties": {
+     "agent": {
+      "description": "Your name, such as Claude Code or Codex",
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+     },
+     "goal": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     },
+     "scene_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+         "type": "string"
+        },
+        "maxItems": 50,
+        "minItems": 1,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The only scenes this task may change. Left out: the whole project"
+     },
+     "steps": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/StudioStep"
+      },
+      "maxItems": 60,
+      "type": "array"
+     }
+    },
+    "required": [
+     "agent",
+     "goal"
+    ],
+    "type": "object"
+   },
+   "StudioTaskNews": {
+    "description": "The task, and what happened meanwhile.",
+    "properties": {
+     "by_others": {
+      "items": {
+       "$ref": "#/components/schemas/StudioOtherRevision"
+      },
+      "type": "array"
+     },
+     "current_revision": {
+      "type": "integer"
+     },
+     "go_on": {
+      "type": "boolean"
+     },
+     "task": {
+      "$ref": "#/components/schemas/StudioTaskOut"
+     }
+    },
+    "required": [
+     "task",
+     "go_on",
+     "current_revision",
+     "by_others"
+    ],
+    "type": "object"
+   },
+   "StudioTaskOut": {
+    "properties": {
+     "agent": {
+      "type": "string"
+     },
+     "checkpoint": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "edits": {
+      "type": "integer"
+     },
+     "ended_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "first_revision": {
+      "type": "integer"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "last_revision": {
+      "type": "integer"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "scene_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "sessions": {
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "working",
+       "paused",
+       "done",
+       "failed",
+       "cancelled"
+      ],
+      "type": "string"
+     },
+     "steps": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "stopped_by": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/StudioUsed"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "agent",
+     "goal",
+     "status",
+     "scene_ids",
+     "steps",
+     "checkpoint",
+     "sessions",
+     "first_revision",
+     "last_revision",
+     "edits",
+     "usage",
+     "result",
+     "created_by",
+     "stopped_by",
+     "created_at",
+     "updated_at",
+     "seen_at",
+     "ended_at"
+    ],
+    "type": "object"
+   },
+   "StudioTaskReportIn": {
+    "additionalProperties": false,
+    "properties": {
+     "checkpoint": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What a later session needs to go on: decisions, what is done, what is next"
+     },
+     "steps": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/StudioStep"
+        },
+        "maxItems": 60,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "usage": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudioUsage"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
     "type": "object"
    },
    "StudioTemplateEditsOut": {
@@ -9300,6 +10479,130 @@
     ],
     "type": "object"
    },
+   "StudioUsage": {
+    "additionalProperties": false,
+    "description": "Of the agent's present session so far, not since the last report. Leave out what you do\nnot know: unknown is not 0.",
+    "properties": {
+     "cache_read_tokens": {
+      "anyOf": [
+       {
+        "maximum": 1000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cache_write_tokens": {
+      "anyOf": [
+       {
+        "maximum": 1000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "maximum": 1000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "maximum": 1000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "StudioUsed": {
+    "additionalProperties": false,
+    "description": "All sessions of a task together. A sum may be larger than what one session can report.",
+    "properties": {
+     "cache_read_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cache_write_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
    "StudioVersionIn": {
     "additionalProperties": false,
     "properties": {
@@ -9466,6 +10769,145 @@
      "ready",
      "points",
      "points_per_second"
+    ],
+    "type": "object"
+   },
+   "StudioWordsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "language": {
+      "pattern": "^[a-z]{2,3}$",
+      "type": "string"
+     },
+     "words": {
+      "items": {
+       "maxItems": 4,
+       "minItems": 4,
+       "prefixItems": [
+        {
+         "maxLength": 100,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "maximum": 3600.0,
+         "minimum": 0.0,
+         "type": "number"
+        },
+        {
+         "maximum": 3600.0,
+         "minimum": 0.0,
+         "type": "number"
+        },
+        {
+         "maximum": 1.0,
+         "minimum": 0.0,
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "maxItems": 20000,
+      "type": "array"
+     }
+    },
+    "required": [
+     "language",
+     "words"
+    ],
+    "type": "object"
+   },
+   "StudioWordsOut": {
+    "properties": {
+     "hears": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "made_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "script": {
+      "type": "boolean"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "enum": [
+         "heard",
+         "given"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "words": {
+      "anyOf": [
+       {
+        "items": {
+         "maxItems": 4,
+         "minItems": 4,
+         "prefixItems": [
+          {
+           "maxLength": 100,
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "maximum": 3600.0,
+           "minimum": 0.0,
+           "type": "number"
+          },
+          {
+           "maximum": 3600.0,
+           "minimum": 0.0,
+           "type": "number"
+          },
+          {
+           "maximum": 1.0,
+           "minimum": 0.0,
+           "type": "number"
+          }
+         ],
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "hears",
+     "words",
+     "language",
+     "source",
+     "script",
+     "made_at"
     ],
     "type": "object"
    },
@@ -10767,6 +12209,132 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/context": {
+   "get": {
+    "description": "What every video of the brand has to keep to.",
+    "operationId": "get_brand_context_api_v1_studio_brands__brand__context_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StudioContextSection"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Brand Context",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/context/{section}": {
+   "put": {
+    "description": "Change one section of the brand. Projects that exist are not changed by it.",
+    "operationId": "put_brand_context_api_v1_studio_brands__brand__context__section__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "section",
+      "required": true,
+      "schema": {
+       "enum": [
+        "identity",
+        "voice",
+        "music",
+        "strategy",
+        "skills",
+        "quality"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioContextIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioContextSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Put Brand Context",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/creative": {
@@ -13012,6 +14580,226 @@
     "x-permission": "view"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/words": {
+   "get": {
+    "description": "The words of this file with their times, and which languages could be heard here.",
+    "operationId": "get_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioWordsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Listen to a recording on this server. Uses no AI service and no tokens.",
+    "operationId": "hear_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioHearIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Hear Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   },
+   "put": {
+    "description": "Words and times that are known already. They take the place of what was heard.",
+    "operationId": "put_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioWordsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioWordsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Put Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/campaign-version": {
    "post": {
     "description": "Continue with the campaign's newer video. Cuts of the older one end; your own title,\ncaption and cover stay, and so does every older revision. Ends the active approval.",
@@ -13149,6 +14937,569 @@
     "x-permission": "approve"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/context": {
+   "get": {
+    "description": "Where a project stands. Without `sections` only what there is and how large it is; with\n`scene_id` the clips of that scene in short.",
+    "operationId": "get_context_api_v1_studio_brands__brand__projects__project_id__context_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sections",
+      "required": false,
+      "schema": {
+       "default": [],
+       "items": {
+        "enum": [
+         "brief",
+         "research",
+         "direction",
+         "shots",
+         "graphics",
+         "notes"
+        ],
+        "type": "string"
+       },
+       "maxItems": 6,
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "brand_sections",
+      "required": false,
+      "schema": {
+       "default": [],
+       "items": {
+        "enum": [
+         "identity",
+         "voice",
+         "music",
+         "strategy",
+         "skills",
+         "quality"
+        ],
+        "type": "string"
+       },
+       "maxItems": 6,
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scene_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "corrections",
+      "required": false,
+      "schema": {
+       "default": 10,
+       "maximum": 100,
+       "minimum": 0,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioContextOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Context",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/context/{section}": {
+   "put": {
+    "description": "Change one section. The version before stays; an approval stays too: this is no part of\nwhat is published.",
+    "operationId": "put_context_api_v1_studio_brands__brand__projects__project_id__context__section__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "section",
+      "required": true,
+      "schema": {
+       "enum": [
+        "brief",
+        "research",
+        "direction",
+        "shots",
+        "graphics",
+        "notes"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The agent task this is done for",
+      "in": "header",
+      "name": "X-Studio-Task",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The agent task this is done for"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioContextIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioContextSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Put Context",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/context/{section}/versions": {
+   "get": {
+    "description": "Earlier versions of a section, newest first.",
+    "operationId": "context_versions_api_v1_studio_brands__brand__projects__project_id__context__section__versions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "section",
+      "required": true,
+      "schema": {
+       "enum": [
+        "brief",
+        "research",
+        "direction",
+        "shots",
+        "graphics",
+        "notes"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 10,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StudioContextSection"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Context Versions",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/corrections": {
+   "get": {
+    "description": "What was asked to be corrected, newest first.",
+    "operationId": "list_corrections_api_v1_studio_brands__brand__projects__project_id__corrections_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scene_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StudioCorrectionOut"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Corrections",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Keep a correction with the project, so that nobody has to be told twice.",
+    "operationId": "add_correction_api_v1_studio_brands__brand__projects__project_id__corrections_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The agent task this is done for",
+      "in": "header",
+      "name": "X-Studio-Task",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The agent task this is done for"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioCorrectionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioCorrectionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Add Correction",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/corrections/{correction_id}": {
+   "post": {
+    "description": "What became of it: done, taken back, or open again.",
+    "operationId": "change_correction_api_v1_studio_brands__brand__projects__project_id__corrections__correction_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "correction_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioCorrectionChangeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioCorrectionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Change Correction",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/cuts": {
    "post": {
     "description": "Keep only these frames of a flattened video. The imported file never changes.",
@@ -13170,6 +15521,24 @@
       "schema": {
        "pattern": "^[a-z][a-z0-9]{1,39}$",
        "type": "string"
+      }
+     },
+     {
+      "description": "The agent task this is done for",
+      "in": "header",
+      "name": "X-Studio-Task",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The agent task this is done for"
       }
      },
      {
@@ -13386,6 +15755,24 @@
       "schema": {
        "pattern": "^[a-z][a-z0-9]{1,39}$",
        "type": "string"
+      }
+     },
+     {
+      "description": "The agent task this is done for",
+      "in": "header",
+      "name": "X-Studio-Task",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The agent task this is done for"
       }
      },
      {
@@ -13920,6 +16307,191 @@
     "x-permission": "publish"
    }
   },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/motions": {
+   "get": {
+    "description": "The project's motion graphics, newest first, and whether more can be drawn now.",
+    "operationId": "list_motions_api_v1_studio_brands__brand__projects__project_id__motions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioMotionsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Motions",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Draw a page of HTML as a video of the project. Uses no AI. The result names the new file;\nasking again for the same page with the same values gives the same file.",
+    "operationId": "make_motion_api_v1_studio_brands__brand__projects__project_id__motions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioMotionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Make Motion",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/motions/{asset_id}": {
+   "get": {
+    "description": "The page and the values a graphic was made of, so that it can be changed.",
+    "operationId": "get_motion_api_v1_studio_brands__brand__projects__project_id__motions__asset_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioMotionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Motion",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   }
+  },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/narration": {
    "post": {
     "description": "Compares a script with the project's narration files. Changes nothing, costs nothing.",
@@ -14227,6 +16799,24 @@
       "schema": {
        "pattern": "^[a-z][a-z0-9]{1,39}$",
        "type": "string"
+      }
+     },
+     {
+      "description": "The agent task this is done for",
+      "in": "header",
+      "name": "X-Studio-Task",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The agent task this is done for"
       }
      },
      {
@@ -15311,6 +17901,599 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks": {
+   "get": {
+    "description": "The tasks of AI agents on this project, newest first.",
+    "operationId": "list_tasks_api_v1_studio_brands__brand__projects__project_id__tasks_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StudioTaskOut"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "List Tasks",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "An AI agent says what it is going to do. Uses no AI by itself.",
+    "operationId": "begin_task_api_v1_studio_brands__brand__projects__project_id__tasks_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioTaskIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Begun before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Begin Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/cancel": {
+   "post": {
+    "description": "End a task for good. What it did stays and can be undone like any other edit.",
+    "operationId": "cancel_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Cancel Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/continue": {
+   "post": {
+    "description": "A new session of an agent takes a task up where the last one stopped.",
+    "operationId": "continue_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__continue_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskNews"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Continue Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/end": {
+   "post": {
+    "description": "The agent is done, or could not do it.",
+    "operationId": "end_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__end_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioTaskEndIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "End Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/pause": {
+   "post": {
+    "description": "From now on the task's edits are refused. What it did stays.",
+    "operationId": "pause_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__pause_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Pause Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/report": {
+   "post": {
+    "description": "Steps, checkpoint and tokens so far. The answer says whether to go on, and what others\nchanged meanwhile.",
+    "operationId": "report_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__report_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioTaskReportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskNews"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Report Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/resume": {
+   "post": {
+    "description": "Let a paused task go on.",
+    "operationId": "resume_task_api_v1_studio_brands__brand__projects__project_id__tasks__task_id__resume_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioTaskOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Resume Task",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/template-edits": {

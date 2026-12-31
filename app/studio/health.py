@@ -100,6 +100,8 @@ async def report(db: AsyncSession, files: StudioFiles, studio: StudioSettings) -
         "features": {
             "compositor": studio.STUDIO_COMPOSITOR_ENABLED,
             "engine": bool(studio.STUDIO_ENGINE_DIR),
+            "motion": studio.STUDIO_MOTION_ENABLED,
+            "speech": bool(studio.STUDIO_SPEECH_DIR),
             "creative": studio.STUDIO_CREATIVE_ENABLED,
             "automation": studio.STUDIO_AUTOMATION_ENABLED,
             "images": studio.STUDIO_IMAGE_BUDGET_USD > 0,

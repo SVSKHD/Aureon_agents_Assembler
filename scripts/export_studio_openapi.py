@@ -26,14 +26,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.v1 import (
     studio,
     studio_content,
+    studio_context,
     studio_creative,
     studio_editor,
     studio_insights,
     studio_library,
+    studio_motion,
     studio_planner,
     studio_publishing,
     studio_qa,
     studio_retention,
+    studio_speech,
 )
 from app.core.config import Settings
 from app.main import create_app
@@ -45,6 +48,9 @@ API = "/api"
 PREFIX = "/api/v1/studio"
 MODULES = (
     studio,
+    studio_context,
+    studio_motion,
+    studio_speech,
     studio_editor,
     studio_creative,
     studio_publishing,

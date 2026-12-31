@@ -44,6 +44,10 @@ LEFT_OUT = {
     "POST /brands/{brand}/projects/{project_id}/restore",
     "POST /brands/{brand}/projects/{project_id}/changes",
     "POST /brands/{brand}/projects/{project_id}/revisions",
+    # A person decides whether an agent goes on.
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/pause",
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/resume",
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/cancel",
     "POST /brands/{brand}/projects/{project_id}/uploads",
     "DELETE /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
     "PUT /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
@@ -134,7 +138,7 @@ async def test_both_kinds_of_clients_are_served() -> None:
 async def test_inputs_come_from_the_contract() -> None:
     s, _ = server("edit", "spend", "schedule")
     tools = {t["name"]: t for t in (await ask(s, "tools/list"))["tools"]}
-    assert len(tools) == len(mcp.TOOLS) + 1  # add_narration is several requests
+    assert len(tools) == len(mcp.TOOLS) + 2  # add_narration and add_file are several requests
     edits = tools["apply_edits"]["inputSchema"]
     assert {"brand", "project_id", "base_revision", "edits"} == set(edits["required"])
     assert "SetClip" in edits["$defs"]
@@ -168,6 +172,88 @@ async def test_a_call_is_the_api_request_of_this_person() -> None:
     assert (await call(s, "get_project", brand="svskhd"))[1] == "Missing argument: project_id"
     assert (await call(s, "list_brands", admin=True))[1] == "Unknown argument: admin"
     assert len(seen) == n
+
+
+async def test_edits_belong_to_the_task_that_was_begun() -> None:
+    task = "0b8f4c1e-6f8a-4a55-9a44-5f0f2f7f1a11"
+    s, seen = server("edit", answer=httpx.Response(200, json={"id": task}))
+    at = {"brand": "svskhd", "project_id": "p"}
+    edit = {**at, "base_revision": 1, "edits": []}
+    await call(s, "apply_edits", **edit)
+    assert "x-studio-task" not in seen[-1].headers
+    assert seen[-1].headers["x-studio-agent"] == "1"  # no person did it
+    assert (await call(s, "begin_task", **at, agent="Codex", goal="g"))[0]
+    await call(s, "apply_edits", **edit)
+    assert seen[-1].headers["x-studio-task"] == task
+    await call(s, "apply_edits", **{**edit, "project_id": "other"})
+    assert "x-studio-task" not in seen[-1].headers
+    await call(s, "end_task", **at, task_id=task, status="done")
+    await call(s, "apply_edits", **edit)
+    assert "x-studio-task" not in seen[-1].headers
+    await call(s, "continue_task", **at, task_id=task)
+    await call(s, "apply_edits", **edit)
+    assert seen[-1].headers["x-studio-task"] == task
+    pay, sent = server("spend", answer=httpx.Response(200, json={"id": task}))
+    pay.tasks[("svskhd", "p")] = task  # the project stands in the body of this one
+    names = {k: "x" for k in pay.specs["start_creative_job"].schema["required"]}
+    await call(pay, "start_creative_job", **{**names, "brand": "svskhd", "project_id": "p"})
+    assert sent[-1].headers["x-studio-task"] == task
+
+
+async def test_a_connection_for_one_project_reaches_no_other() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json=[])
+
+    with pytest.raises(mcp.SetupError):
+        mcp.Server(SESSION, project="p")
+    s = mcp.Server(
+        SESSION, ["edit"], transport=httpx.MockTransport(handle), brand="svskhd", project="p",
+    )  # fmt: skip
+    edit = {"brand": "svskhd", "project_id": "p", "base_revision": 1, "edits": []}
+    assert (await call(s, "apply_edits", **edit))[0]
+    n = len(seen)
+    for name, args in (
+        ("apply_edits", {**edit, "project_id": "q"}), ("apply_edits", {**edit, "brand": "b2"}),
+        ("get_project", {"brand": "svskhd", "project_id": "q"}),
+        ("create_project", {"brand": "svskhd", "title": "T"}),
+        ("update_brand_context", {"brand": "svskhd", "section": "music", "base_version": 0,
+                                  "changes": {}}),
+    ):  # fmt: skip
+        ok, text = await call(s, name, **args)
+        assert not ok and "This connection" in text, (name, text)
+    assert len(seen) == n
+    assert (await call(s, "search_library", brand="svskhd"))[0]
+
+
+async def test_the_editors_names_keep_to_the_project_and_the_task_too() -> None:
+    task = "0b8f4c1e-6f8a-4a55-9a44-5f0f2f7f1a11"
+    seen: list[httpx.Request] = []
+    clips = {"timeline": {"clips": [{"id": "c", "start": 0}], "scenes": []}}
+    new = {"revision": {"number": 2}, "changed_parts": [], "id": task, **clips}
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json=new)
+
+    s = mcp.Server(
+        SESSION, ["edit"], transport=httpx.MockTransport(handle), brand="svskhd", project="p",
+        with_editor=True,
+    )  # fmt: skip
+    cut = {"brandId": "svskhd", "projectId": "p", "baseRevision": 1, "clipId": "c"}
+    for args in ({**cut, "brandId": "other"}, {**cut, "projectId": "q"}):
+        ok, text = await call(s, "studio_remove_clip", **args)
+        assert not ok and "This connection" in text, text
+    ok, text = await call(s, "studio_list_projects", brandId="other")
+    assert not ok and "This connection" in text
+    assert not seen
+    assert (await call(s, "begin_task", brand="svskhd", project_id="p", agent="A", goal="g"))[0]
+    assert (await call(s, "studio_remove_clip", **cut))[0]
+    sent = seen[-1]
+    assert sent.url.path.endswith("/brands/svskhd/projects/p/patches")
+    assert (sent.headers["x-studio-task"], sent.headers["x-studio-agent"]) == (task, "1")
 
 
 async def test_problems_are_told_without_secrets() -> None:
@@ -236,7 +322,7 @@ async def test_the_editors_names_are_offered_only_when_asked_for() -> None:
     plain, _ = server("edit")
     names = {t["name"] for t in (await ask(plain, "tools/list"))["tools"]}
     own = {n for n, t in mcp.TOOLS.items() if t.level in ("view", "edit")}
-    assert names == own | {mcp.ADD_NARRATION}
+    assert names == own | {mcp.ADD_NARRATION, mcp.ADD_FILE}
 
     def with_editor(*allow: str) -> mcp.Server:
         return mcp.Server(
@@ -321,6 +407,20 @@ async def test_narration_is_sent_in_pieces_and_only_as_a_sound_file(
     for path in (other, link, tmp_path / "x.txt", tmp_path, Path("line one.mp3")):
         assert not (await call(s, "add_narration", file=str(path), **args))[0]
     assert "missing" in (await call(s, "add_narration", file=str(sound), brand="svskhd"))[1]
+    assert len(seen) == n
+
+    # A rendered shot goes the same way, without a segment.
+    shot, note = tmp_path / "shot.mp4", tmp_path / "note.mp4"
+    shot.write_bytes(b"\0\0\0\x20ftypisom" + b"x" * 100)
+    note.write_bytes(b"a private note")
+    where = {"brand": "svskhd", "project_id": "p", "license": "own", "role": "scene"}
+    ok, text = await call(s, "add_file", file=str(shot), **where)
+    assert ok and json.loads(text) == {"asset_id": "up-u1"}
+    assert [r.method for r in seen[n:]] == ["POST", "PUT", "POST", "GET"]
+    assert json.loads(seen[n].content)["role"] == "scene"
+    n = len(seen)
+    assert "no picture" in (await call(s, "add_file", file=str(note), **where))[1]
+    assert not (await call(s, "add_file", file=str(shot), **{**where, "role": "narration"}))[0]
     assert len(seen) == n
     s = mcp.Server(SESSION, [], transport=httpx.MockTransport(handle))
     r = await ask(s, "tools/call", name="add_narration", arguments={})

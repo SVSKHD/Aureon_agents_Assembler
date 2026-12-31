@@ -37,10 +37,12 @@ from app.studio import (
     importer,
     jobs,
     library,
+    motion,
     qa,
     rendering,
     renders,
     retention,
+    speech,
     sync,
     watch,
 )
@@ -108,7 +110,9 @@ LANES: tuple[Lane, ...] = (
             "render": rendering.run_render,
             "part": rendering.run_part,
             "version": rendering.run_version,
+            "motion": motion.run_motion,
             "qa": qa.run_qa,
+            "speech": speech.run_speech,
         },
     ),
     # One Claude job at a time, waited for here and run by the isolated runner.
@@ -324,8 +328,12 @@ async def main() -> int:
     redis = Redis.from_url(settings.REDIS_URL, socket_timeout=2, socket_connect_timeout=2)
     worker = StudioWorker(settings, studio_settings(), maker, redis=redis)
     worker.files.require_mount()
-    if (by := await asyncio.to_thread(renders.maker, worker.files, worker.studio)).engine:
-        await asyncio.to_thread(draw.announce, worker.files.root, by.engine)
+    by = await asyncio.to_thread(renders.maker, worker.files, worker.studio)
+    here = by.engine or await asyncio.to_thread(motion.maker, worker.files, worker.studio)
+    if here:
+        await asyncio.to_thread(draw.announce, worker.files.root, here)
+    if worker.studio.STUDIO_SPEECH_DIR:
+        await asyncio.to_thread(speech.announce, worker.files.root, worker.studio)
     removed = await asyncio.to_thread(worker.files.clean_temp)
     if removed:
         log.info("studio_temp_cleaned", removed=removed)

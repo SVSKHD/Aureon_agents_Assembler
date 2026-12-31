@@ -11,6 +11,8 @@ export const PEAKS_PER_SEC = 40
 let ctx: AudioContext | null = null
 export const audioContext = () => (ctx ??= new AudioContext())
 const buffers = new Map<string, Promise<AudioBuffer | null>>()
+/** files whose last download did not arrive, unlike those that have no sound */
+const lost = new Set<string>()
 
 /** Original demo sounds, computed sample by sample. */
 function synth(voice: string, seconds: number): AudioBuffer {
@@ -33,7 +35,9 @@ function synth(voice: string, seconds: number): AudioBuffer {
 export async function assetBlob(a: Asset): Promise<Blob | undefined> {
   if (a.blobKey) return idbGet(a.blobKey)
   if (!a.url || a.url.startsWith('synth:')) return undefined
-  return (await fetch(a.url)).blob()
+  const r = await fetch(a.url)
+  if (!r.ok) throw new Error(`${a.name} could not be loaded (${r.status}).`)
+  return r.blob()
 }
 /** Exact length of a WAV file in seconds, from its header. Null for anything else. */
 export function wavSeconds(bytes: ArrayBuffer): number | null {
@@ -70,8 +74,11 @@ export function audioBuffer(a: Asset, { preview = false } = {}): Promise<AudioBu
   if (!hit) {
     hit = (async () => {
       if (a.url?.startsWith('synth:')) return synth(a.url.slice(6), a.durationSec ?? 2)
-      const blob = await assetBlob(small ? { ...a, url: small } : a)
-      return blob ? await decode(await blob.arrayBuffer(), a.durationSec) : null
+      let bytes: ArrayBuffer | undefined
+      // a file that did not arrive is asked for again the next time; one that arrived without sound is remembered as that
+      try { bytes = await (await assetBlob(small ? { ...a, url: small } : a))?.arrayBuffer() } catch { lost.add(key); if (buffers.get(key) === hit) buffers.delete(key); return null }
+      lost.delete(key)
+      return bytes ? await decode(bytes, a.durationSec) : null
     })().catch(() => null)
     buffers.set(key, hit)
     // keep memory bounded
@@ -80,7 +87,7 @@ export function audioBuffer(a: Asset, { preview = false } = {}): Promise<AudioBu
   return hit
 }
 /** Decoded sound of one session or brand is not kept for the next. */
-export const forgetSound = () => buffers.clear()
+export const forgetSound = () => { buffers.clear(); lost.clear() }
 export function peaksOf(b: AudioBuffer): number[] {
   const d = b.getChannelData(0), per = Math.max(1, Math.floor(b.sampleRate / PEAKS_PER_SEC)), out: number[] = []
   for (let i = 0; i < d.length && out.length < 4000; i += per) {
@@ -245,7 +252,7 @@ export async function mixdown(p: Project, assets: Asset[], seconds: number, rate
   for (const c of list) {
     const a = assets.find((x) => x.id === c.assetId && (x.brandId === p.brandId || x.brandId === 'shared'))
     const buf = a && (await audioBuffer(a))
-    if (buf) ready.push([c, buf]); else if (c.track !== 'video') missing.push(c.name)
+    if (buf) ready.push([c, buf]); else if (c.track !== 'video' || !a || lost.has(mediaKey(a))) missing.push(c.name)
   }
   if (!ready.length) return { buffer: null, missing }
   const ac = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * rate)), rate)
@@ -270,7 +277,7 @@ export function playAudio(p: Project, assets: Asset[], frame: number, onMissing?
   void Promise.all(audible.map(async (c) => {
     const a = assets.find((x) => x.id === c.assetId && (x.brandId === p.brandId || x.brandId === 'shared'))
     const buf = a && (await audioBuffer(a, { preview: true }))
-    if (!a || (!buf && c.track !== 'video')) return c.name
+    if (!a || (!buf && (c.track !== 'video' || lost.has(mediaKey(a)) || lost.has(`${mediaKey(a)}:small`)))) return c.name
     if (!buf || stopped) return null
     const n = scheduleClip(ac, to?.(c) ?? masterBus().input, p, c, buf, from, t0)
     if (n) nodes.push(n)

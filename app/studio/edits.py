@@ -107,6 +107,25 @@ def merge(target: dict[str, Any], changes: dict[str, Any]) -> None:
             target[k] = v
 
 
+def merged(old: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    """A changed copy. Nulls inside new objects remove nothing and are left out."""
+    new: dict[str, Any] = copy.deepcopy(old)
+
+    def into(target: dict[str, Any], patch: dict[str, Any]) -> None:
+        for k, v in patch.items():
+            if v is None:
+                target.pop(k, None)
+            elif isinstance(v, dict):
+                if not isinstance(target.get(k), dict):
+                    target[k] = {}
+                into(target[k], v)
+            else:
+                target[k] = copy.deepcopy(v)
+
+    into(new, changes)
+    return new
+
+
 def _bad(code: str, message: str) -> StudioError:
     return StudioError(422, code, message)
 

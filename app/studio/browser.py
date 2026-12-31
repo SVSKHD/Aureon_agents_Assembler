@@ -32,6 +32,11 @@ FLAGS = (
     "--disable-extensions", "--disable-default-apps", "--disable-breakpad",
     "--disable-dev-shm-usage", "--mute-audio", "--no-pings", "--metrics-recording-only",
     "--host-resolver-rules=MAP * ~NOTFOUND",
+    # Requests are answered over the pipe before any proxy. What does not go that way (WebRTC with
+    # an address, for example) finds only a door that is closed.
+    "--proxy-server=socks5://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     # The same pixels on every machine: software drawing, plain sRGB, unhinted grey text.
     "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--force-color-profile=srgb",
     "--font-render-hinting=none", "--disable-lcd-text", "--force-device-scale-factor=1",
@@ -54,9 +59,11 @@ class Page:
 
     def __init__(
         self, chrome: str, work: Path, answer: Answer, *, sandbox: bool = True,
-        stop: Callable[[], bool] = lambda: False,
+        stop: Callable[[], bool] = lambda: False, room_mb: int | None = None,
     ) -> None:  # fmt: skip
+        """`room_mb`: what a page that is not trusted may make the browser write."""
         self.answer, self.stop = answer, stop
+        self._room, self._looked = room_mb, 0.0
         self._home = tempfile.TemporaryDirectory(dir=work, prefix="browser-")
         self.home = Path(self._home.name)
         self._id = 0
@@ -71,6 +78,9 @@ class Page:
             self._ask("Runtime.enable")
             self._ask("Page.enable")
             self._ask("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+            if room_mb is not None:
+                self._ask("Storage.overrideQuotaForOrigin",
+                          {"origin": ORIGIN, "quotaSize": 20 * 1024**2})  # fmt: skip
         except BaseException:
             self.close()
             raise
@@ -131,11 +141,11 @@ class Page:
     def _next(self, until: float) -> dict[str, Any]:
         parts = [self._in]
         size = len(self._in)
+        self._look()
         while b"\0" not in parts[-1]:
-            if self.stop():
-                raise Stopped
+            self._look()
             if time.monotonic() > until:
-                raise _failed("The browser took too long.")
+                raise _failed("The page took too long.")
             if not select.select([self._r], [], [], 0.25)[0]:
                 continue
             piece = os.read(self._r, 1 << 20)
@@ -146,6 +156,19 @@ class Page:
         raw, self._in = b"".join(parts).split(b"\0", 1)
         msg: dict[str, Any] = json.loads(raw)
         return msg
+
+    def _look(self) -> None:
+        if self.stop():
+            raise Stopped
+        if self._room is None or (now := time.monotonic()) < self._looked + 2:
+            return
+        self._looked, used = now, 0
+        for top, _, names in os.walk(self.home):
+            for name in names:
+                with contextlib.suppress(OSError):
+                    used += os.lstat(Path(top, name)).st_blocks * 512
+        if used > self._room * 1024**2:
+            raise _failed("The page stores too much.")
 
     def _ask(
         self, method: str, params: dict[str, Any] | None = None, timeout_s: float = 60
@@ -222,10 +245,21 @@ class Page:
             timeout_s,
         )  # fmt: skip
         if d := out.get("exceptionDetails"):
-            raise _failed(
-                str((d.get("exception") or {}).get("description") or d.get("text")).split("\n")[0]
-            )
+            said = str((d.get("exception") or {}).get("description") or d.get("text"))
+            raise _failed(said.split("\n")[0])
         return out.get("result", {}).get("value")
+
+    def size(self, width: int, height: int) -> None:
+        """The page is exactly this large, one point a pixel."""
+        self._ask(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
+        )
+
+    def picture(self) -> bytes:
+        """What the page shows now, as PNG."""
+        out = self._ask("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})
+        return base64.b64decode(out["data"])
 
     def close(self) -> None:
         with contextlib.suppress(ProcessLookupError):

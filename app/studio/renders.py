@@ -197,7 +197,16 @@ def native_parts(
     # Tracks only decide what is hidden and what lies on top; the order of the rows says both.
     order = {t["id"]: n for n, t in enumerate(timeline["tracks"])}
     hidden = {t["id"] for t in timeline["tracks"] if t.get("hidden")}
-    top = {k: v for k, v in timeline.items() if k not in ("scenes", "tracks", "clips")}
+    # Not the project's id: a copy of it draws the same pictures. Of the colour tables only those
+    # that a layer uses, so that adding one draws nothing again.
+    top = {k: v for k, v in timeline.items() if k not in ("id", "scenes", "tracks", "clips")}
+    if tables := top.pop("luts", None):
+        named = {
+            v for c in clips for e in c.get("effects") or []
+            for v in (e.get("params") or {}).values() if isinstance(v, str)
+        }  # fmt: skip
+        if tables := [t for t in tables if t["id"] in named]:
+            top["luts"] = tables
     rows = [
         c for c in clips
         if c["track"] not in AUDIO_TRACKS and not c.get("hidden") and c["trackId"] not in hidden
@@ -220,6 +229,9 @@ def native_parts(
         shown = []
         for c in out.values():
             c = _without(c, LABELS, SOUND_FIELDS)
+            moves = [k for k in c.pop("keyframes", None) or [] if k["prop"] != "volume"]
+            if moves:
+                c["keyframes"] = moves
             if c.get("sceneId") is None:  # over several scenes: only its place in this one counts
                 c["start"] -= start
                 if _still(c, media):  # and of a layer that never changes, only where it is seen

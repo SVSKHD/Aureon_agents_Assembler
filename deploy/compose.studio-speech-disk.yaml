@@ -1,0 +1,15 @@
+# Lets the Studio worker hear when each word of a recording is said (docs/61-studio-speech.md), with the recogniser in
+# a folder on the media disk. The images stay as they are.
+#   scripts/ops/studio_speech_disk.sh <folder>          once
+#   COMPOSE_FILE=compose.yaml:compose.override.yaml:...:deploy/compose.studio-speech-disk.yaml
+# In .env (the API has to know the first as well):
+#   STUDIO_SPEECH_DIR=/opt/studio-speech
+#   STUDIO_SPEECH_HOST_DIR=<folder>
+services:
+  studio-worker:
+    volumes:
+      - type: bind
+        source: ${STUDIO_SPEECH_HOST_DIR:?the folder that studio_speech_disk.sh made}
+        target: /opt/studio-speech
+        read_only: true
+        bind: { create_host_path: false }

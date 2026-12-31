@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import time
 from fractions import Fraction
@@ -124,6 +125,31 @@ def _changed(ops: list[dict[str, Any]], start: list[dict[str, Any]] | None = Non
     documents.validate_timeline(new, BRAND, "p", set(HASHES))
     old = {p.key for p in renders.native_parts(base, HASHES, MEDIA)}
     return [p.id for p in renders.native_parts(new, HASHES, MEDIA) if p.key not in old]
+
+
+def _again(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    before = {p.key for p in renders.native_parts(old, HASHES, MEDIA)}
+    return [p.id for p in renders.native_parts(new, HASHES, MEDIA) if p.key not in before]
+
+
+def test_what_is_not_seen_draws_nothing_again() -> None:
+    base = _timeline()
+    table = {"id": "lut1", "name": "Film", "size": 2, "data": "AA=="}
+    volume = [{"prop": "volume", "frame": 0, "value": 0.5}]
+
+    def clip(d: dict[str, Any], cid: str) -> dict[str, Any]:
+        return next(c for c in d["clips"] if c["id"] == cid)
+
+    copied = {**copy.deepcopy(base), "id": "other"}
+    assert _again(base, copied) == []
+    with_table = {**copy.deepcopy(base), "luts": [table]}
+    assert _again(base, with_table) == []
+    used = copy.deepcopy(with_table)
+    clip(used, "c1")["effects"] = [{"iid": "e", "id": "lut", "params": {"lut": "lut1"}}]
+    assert "scene:s1" in _again(with_table, used)
+    louder = copy.deepcopy(base)
+    clip(louder, "v0")["keyframes"] = volume
+    assert [p for p in _again(base, louder) if p.startswith("scene")] == []
 
 
 @pytest.mark.parametrize(

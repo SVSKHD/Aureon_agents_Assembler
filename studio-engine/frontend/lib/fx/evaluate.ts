@@ -39,6 +39,7 @@ export function fadeAt(c: Clip, local: number) {
 }
 
 export const compatible = (c: Clip, effectId: string) => { const d = effectDef(effectId); return !!d && d.support !== 'unavailable' && d.kinds.includes(kindOfClip(c)) }
+export const MAX_EFFECTS = 16
 export function addEffect(p: Project, clipId: string, effectId: string, params: Record<string, ParamValue> = {}): Project {
   const c = p.clips.find((x) => x.id === clipId), d = effectDef(effectId)
   if (!c) throw new EditError('That clip no longer exists.')
@@ -47,7 +48,7 @@ export function addEffect(p: Project, clipId: string, effectId: string, params: 
   if (!compatible(c, effectId)) throw new EditError(`${d.name} does not work on a ${kindOfClip(c)} clip.`)
   const bad = checkParams(effectId, d.version, params)
   if (bad) throw new EditError(bad)
-  if ((c.effects?.length ?? 0) >= 16) throw new EditError('A clip can hold 16 effects.')
+  if ((c.effects?.length ?? 0) >= MAX_EFFECTS) throw new EditError(`A clip can hold ${MAX_EFFECTS} effects.`)
   return updateClip(p, clipId, { effects: [...(c.effects ?? []), { iid: uid('fx'), id: effectId, v: d.version, on: true, params: { ...defaults(d), ...params } }] })
 }
 const fxOf = (p: Project, clipId: string, iid: string) => {

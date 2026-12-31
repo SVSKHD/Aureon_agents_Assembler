@@ -71,6 +71,18 @@ def test_timeline_must_match_brand_project_and_assets() -> None:
     assert code(exc) == "missing_asset"
 
 
+def test_a_wrong_word_is_answered_with_the_allowed_ones() -> None:
+    t = timeline_v4()
+    t["schema"] = 5
+    t["kind"] = "secret-word"
+    with pytest.raises(StudioError) as exc:
+        documents.validate_timeline(t, BRAND, "reel-1", {"video"})
+    said = str(exc.value.message)
+    assert "at 'kind'" in said and "Allowed: video, image, audio." in said
+    # what somebody wrote is not repeated
+    assert "secret-word" not in said
+
+
 # --- the disk -------------------------------------------------------------------------------
 
 
