@@ -4223,6 +4223,41 @@
     ],
     "type": "object"
    },
+   "StudioHearIn": {
+    "additionalProperties": false,
+    "properties": {
+     "again": {
+      "default": false,
+      "description": "Replace words that are there already",
+      "type": "boolean"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z]{2,3}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Left out: it is recognised"
+     },
+     "script": {
+      "anyOf": [
+       {
+        "maxLength": 100000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is said, if it is known"
+     }
+    },
+    "type": "object"
+   },
    "StudioHooks": {
     "description": "How well openings held people. Instagram: the share of views skipped within 3 seconds, an\nestimate of its own. YouTube: how much of the video was watched on average.",
     "properties": {
@@ -10680,6 +10715,145 @@
     ],
     "type": "object"
    },
+   "StudioWordsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "language": {
+      "pattern": "^[a-z]{2,3}$",
+      "type": "string"
+     },
+     "words": {
+      "items": {
+       "maxItems": 4,
+       "minItems": 4,
+       "prefixItems": [
+        {
+         "maxLength": 100,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "maximum": 3600.0,
+         "minimum": 0.0,
+         "type": "number"
+        },
+        {
+         "maximum": 3600.0,
+         "minimum": 0.0,
+         "type": "number"
+        },
+        {
+         "maximum": 1.0,
+         "minimum": 0.0,
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "maxItems": 20000,
+      "type": "array"
+     }
+    },
+    "required": [
+     "language",
+     "words"
+    ],
+    "type": "object"
+   },
+   "StudioWordsOut": {
+    "properties": {
+     "hears": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "made_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "script": {
+      "type": "boolean"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "enum": [
+         "heard",
+         "given"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "words": {
+      "anyOf": [
+       {
+        "items": {
+         "maxItems": 4,
+         "minItems": 4,
+         "prefixItems": [
+          {
+           "maxLength": 100,
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "maximum": 3600.0,
+           "minimum": 0.0,
+           "type": "number"
+          },
+          {
+           "maximum": 3600.0,
+           "minimum": 0.0,
+           "type": "number"
+          },
+          {
+           "maximum": 1.0,
+           "minimum": 0.0,
+           "type": "number"
+          }
+         ],
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "hears",
+     "words",
+     "language",
+     "source",
+     "script",
+     "made_at"
+    ],
+    "type": "object"
+   },
    "StudioWorkerHealth": {
     "properties": {
      "seen_at": {
@@ -14347,6 +14521,226 @@
      "studio"
     ],
     "x-permission": "view"
+   }
+  },
+  "/api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/words": {
+   "get": {
+    "description": "The words of this file with their times, and which languages could be heard here.",
+    "operationId": "get_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioWordsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Get Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "view"
+   },
+   "post": {
+    "description": "Listen to a recording on this server. Uses no AI service and no tokens.",
+    "operationId": "hear_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioHearIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioJobOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Hear Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
+   },
+   "put": {
+    "description": "Words and times that are known already. They take the place of what was heard.",
+    "operationId": "put_words_api_v1_studio_brands__brand__projects__project_id__assets__asset_id__words_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "brand",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z][a-z0-9]{1,39}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The value of the CSRF cookie.",
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudioWordsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioWordsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudioError"
+        }
+       }
+      },
+      "description": "An error"
+     }
+    },
+    "summary": "Put Words",
+    "tags": [
+     "studio"
+    ],
+    "x-permission": "edit"
    }
   },
   "/api/v1/studio/brands/{brand}/projects/{project_id}/campaign-version": {

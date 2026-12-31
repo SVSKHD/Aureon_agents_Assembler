@@ -210,6 +210,20 @@ TOOLS: dict[str, Tool] = {
         "Then place the file with apply_edits. "
         "To correct a text, a number or a colour send the same page with other values.",
     ),
+    "get_words": _t(
+        "view", "get", f"{P}/assets/{{asset_id}}/words",
+        "When each word of a recording is said: [text, begins, ends, how sure], in seconds of the "
+        "file. For captions, cuts and matching pictures to words.",
+    ),
+    "hear_words": _t(
+        "edit", "post", f"{P}/assets/{{asset_id}}/words",
+        "Let this server listen to a recording (a job, no AI tokens). Give the script when it is "
+        "known: names and spelling follow it.",
+    ),
+    "put_words": _t(
+        "edit", "put", f"{P}/assets/{{asset_id}}/words",
+        "Word times you have already, from the production that made the narration.",
+    ),
     "change_correction": _t(
         "edit", "post", f"{P}/corrections/{{correction_id}}", "Done, taken back or open again."
     ),

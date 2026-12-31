@@ -269,6 +269,16 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/reports/{week_start}"
   },
+  "get_words": {
+   "about": "When each word of a recording is said: [text, begins, ends, how sure], in seconds of the file. For captions, cuts and matching pictures to words.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/words"
+  },
+  "hear_words": {
+   "about": "Let this server listen to a recording (a job, no AI tokens). Give the script when it is known: names and spelling follow it.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/words"
+  },
   "import_folder": {
    "about": "Import a project folder that is on the server already.",
    "level": "edit",
@@ -353,6 +363,11 @@
    "about": "COSTS MONEY (one small AI answer). Edits for one scene from a wish. Nothing is saved.",
    "level": "spend",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/edit-proposals"
+  },
+  "put_words": {
+   "about": "Word times you have already, from the production that made the narration.",
+   "level": "edit",
+   "request": "PUT /api/v1/studio/brands/{brand}/projects/{project_id}/assets/{asset_id}/words"
   },
   "queue_approved_post": {
    "about": "GOES PUBLIC. Post an approved revision at the brand's next free posting time.",

@@ -66,6 +66,9 @@ class StudioSettings(BaseSettings):
     # Draw motion graphics made of HTML (docs/60-studio-motion.md) with the engine's browser. Works
     # without STUDIO_COMPOSITOR_ENABLED.
     STUDIO_MOTION_ENABLED: bool = False
+    # Hear when each word of a recording is said (docs/61-studio-speech.md): a folder with the
+    # recogniser's packages and models, mounted into the worker. Empty = off.
+    STUDIO_SPEECH_DIR: str = Field(default="", pattern=r"^(/[^\x00]*)?$")
     # Rendered pieces kept for the next export; the least recently used go first.
     STUDIO_CACHE_MAX_GB: float = Field(default=20.0, ge=0, le=1000)
 

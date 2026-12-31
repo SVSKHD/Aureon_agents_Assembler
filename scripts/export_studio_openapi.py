@@ -36,6 +36,7 @@ from app.api.v1 import (
     studio_publishing,
     studio_qa,
     studio_retention,
+    studio_speech,
 )
 from app.core.config import Settings
 from app.main import create_app
@@ -49,6 +50,7 @@ MODULES = (
     studio,
     studio_context,
     studio_motion,
+    studio_speech,
     studio_editor,
     studio_creative,
     studio_publishing,
