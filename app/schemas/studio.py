@@ -129,6 +129,8 @@ class StudioRevisionSummary(Out):
     render_required: bool
     content_hash: str
     note: str
+    # The AI agent's task that made it (docs/59); null: a person.
+    task_id: uuid.UUID | None = None
     created_by: uuid.UUID | None
     created_at: datetime
 
@@ -394,8 +396,10 @@ class StudioEditsIn(ExpectsApproval):
     # Applied in this order, all or none.
     edits: list[Edit] = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=300)
+    # The wish this answers, in the person's words. Kept with the project's corrections.
+    correction: str = Field(default="", max_length=1000)
 
-    _text = field_validator("note")(_no_nul)
+    _text = field_validator("note", "correction")(_no_nul)
 
 
 class StudioPatchesIn(ExpectsApproval):
@@ -408,8 +412,10 @@ class StudioPatchesIn(ExpectsApproval):
     # What they may touch; anything else is refused. Empty: the whole project.
     scope: Scope = Scope()
     note: str = Field(default="", max_length=300)
+    # The wish this answers, in the person's words. Kept with the project's corrections.
+    correction: str = Field(default="", max_length=1000)
 
-    _text = field_validator("note")(_no_nul)
+    _text = field_validator("note", "correction")(_no_nul)
 
 
 class StudioCutIn(ExpectsApproval):

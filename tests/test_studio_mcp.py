@@ -44,6 +44,10 @@ LEFT_OUT = {
     "POST /brands/{brand}/projects/{project_id}/restore",
     "POST /brands/{brand}/projects/{project_id}/changes",
     "POST /brands/{brand}/projects/{project_id}/revisions",
+    # A person decides whether an agent goes on.
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/pause",
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/resume",
+    "POST /brands/{brand}/projects/{project_id}/tasks/{task_id}/cancel",
     "POST /brands/{brand}/projects/{project_id}/uploads",
     "DELETE /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
     "PUT /brands/{brand}/projects/{project_id}/uploads/{upload_id}",
@@ -168,6 +172,54 @@ async def test_a_call_is_the_api_request_of_this_person() -> None:
     assert (await call(s, "get_project", brand="svskhd"))[1] == "Missing argument: project_id"
     assert (await call(s, "list_brands", admin=True))[1] == "Unknown argument: admin"
     assert len(seen) == n
+
+
+async def test_edits_belong_to_the_task_that_was_begun() -> None:
+    task = "0b8f4c1e-6f8a-4a55-9a44-5f0f2f7f1a11"
+    s, seen = server("edit", answer=httpx.Response(200, json={"id": task}))
+    at = {"brand": "svskhd", "project_id": "p"}
+    edit = {**at, "base_revision": 1, "edits": []}
+    await call(s, "apply_edits", **edit)
+    assert "x-studio-task" not in seen[-1].headers
+    assert (await call(s, "begin_task", **at, agent="Codex", goal="g"))[0]
+    await call(s, "apply_edits", **edit)
+    assert seen[-1].headers["x-studio-task"] == task
+    await call(s, "apply_edits", **{**edit, "project_id": "other"})
+    assert "x-studio-task" not in seen[-1].headers
+    await call(s, "end_task", **at, task_id=task, status="done")
+    await call(s, "apply_edits", **edit)
+    assert "x-studio-task" not in seen[-1].headers
+    await call(s, "continue_task", **at, task_id=task)
+    await call(s, "apply_edits", **edit)
+    assert seen[-1].headers["x-studio-task"] == task
+
+
+async def test_a_connection_for_one_project_reaches_no_other() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json=[])
+
+    with pytest.raises(mcp.SetupError):
+        mcp.Server(SESSION, project="p")
+    s = mcp.Server(
+        SESSION, ["edit"], transport=httpx.MockTransport(handle), brand="svskhd", project="p",
+    )  # fmt: skip
+    edit = {"brand": "svskhd", "project_id": "p", "base_revision": 1, "edits": []}
+    assert (await call(s, "apply_edits", **edit))[0]
+    n = len(seen)
+    for name, args in (
+        ("apply_edits", {**edit, "project_id": "q"}), ("apply_edits", {**edit, "brand": "b2"}),
+        ("get_project", {"brand": "svskhd", "project_id": "q"}),
+        ("create_project", {"brand": "svskhd", "title": "T"}),
+        ("update_brand_context", {"brand": "svskhd", "section": "music", "base_version": 0,
+                                  "changes": {}}),
+    ):  # fmt: skip
+        ok, text = await call(s, name, **args)
+        assert not ok and "This connection" in text, (name, text)
+    assert len(seen) == n
+    assert (await call(s, "search_library", brand="svskhd"))[0]
 
 
 async def test_problems_are_told_without_secrets() -> None:

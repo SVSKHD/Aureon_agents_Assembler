@@ -81,6 +81,9 @@ LIBRARY_KINDS = (
     "template",
 )  # fmt: skip
 RIGHTS = ("own", "licensed", "royalty_free", "public_domain", "cc_by", "generated")
+TASK_STATUSES = ("working", "paused", "done", "failed", "cancelled")
+CORRECTION_WAYS = ("rule", "person", "agent")
+CORRECTION_STATES = ("open", "applied", "taken_back")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled", "needs_review")
 
 
@@ -357,6 +360,8 @@ class StudioRevision(Base):
     visual_hash: Mapped[str] = mapped_column(String(64))
     content_hash: Mapped[str] = mapped_column(String(64))
     note: Mapped[str] = mapped_column(String(300), server_default=text("''"))
+    # The agent task that made it (studio.agent_tasks); null: a person.
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
 
@@ -841,5 +846,118 @@ class StudioWeeklyReport(Base):
     report: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # Platforms publish numbers up to three days late; a final report is not computed again.
     final: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class StudioAgentTask(Base):
+    """Work of an AI agent on one project (docs/59). It outlives the agent's own session: the
+    steps and the checkpoint are what the next one starts from."""
+
+    __tablename__ = "agent_tasks"
+    __table_args__ = (
+        _project_fk("fk_agent_tasks_project"),
+        CheckConstraint(_in("status", TASK_STATUSES), name="status"),
+        CheckConstraint(
+            "(status IN ('done','failed','cancelled')) = (ended_at IS NOT NULL)", name="ended"
+        ),
+        Index("ix_agent_tasks_project", "brand_id", "project_id", "created_at"),
+        Index("ix_agent_tasks_updated", "brand_id", "updated_at"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[str] = mapped_column(String(120))
+    agent: Mapped[str] = mapped_column(String(80))
+    goal: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'working'"))
+    # The scenes it may change; null: the whole project.
+    scene_ids: Mapped[list[str] | None] = mapped_column(JSONB)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    checkpoint: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    sessions: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    first_revision: Mapped[int] = mapped_column(Integer)
+    # The newest revision the agent knows. The project's own may be newer: somebody else's work.
+    last_revision: Mapped[int] = mapped_column(Integer)
+    edits: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # {session number: tokens and cost as reported}. A number nobody reported is absent, never 0.
+    usage: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    result: Mapped[str | None] = mapped_column(String(2000))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    stopped_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    seen_at: Mapped[datetime] = _now()
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def _task_fk() -> ForeignKey:
+    return ForeignKey("studio.agent_tasks.id", ondelete="SET NULL")
+
+
+class StudioProjectContext(Base):
+    """One version of one section of what a project knows about itself. Rows never change."""
+
+    __tablename__ = "project_context"
+    __table_args__ = (
+        _project_fk("fk_project_context_project"),
+        CheckConstraint("version >= 1", name="version"),
+        Index("ix_project_context_created", "brand_id", "created_at"),
+        {"schema": S},
+    )
+
+    brand_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    section: Mapped[str] = mapped_column(String(16), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(_task_fk())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioBrandContext(Base):
+    __tablename__ = "brand_context"
+    __table_args__ = (CheckConstraint("version >= 1", name="version"), {"schema": S})
+
+    brand_id: Mapped[str] = mapped_column(
+        ForeignKey("studio.brands.id", ondelete="RESTRICT"), primary_key=True
+    )
+    section: Mapped[str] = mapped_column(String(16), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
+    created_at: Mapped[datetime] = _now()
+
+
+class StudioCorrection(Base):
+    """What somebody wanted corrected, in their words, and what became of it."""
+
+    __tablename__ = "corrections"
+    __table_args__ = (
+        _project_fk("fk_corrections_project"),
+        CheckConstraint(_in("how", CORRECTION_WAYS), name="how"),
+        CheckConstraint(_in("state", CORRECTION_STATES), name="state"),
+        Index("ix_corrections_project", "brand_id", "project_id", "created_at"),
+        {"schema": S},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    brand_id: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[str] = mapped_column(String(120))
+    request: Mapped[str] = mapped_column(String(1000))
+    # rule: understood by a program, no AI; person: done by hand; agent: done by an AI agent.
+    how: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16), server_default=text("'applied'"))
+    result: Mapped[str] = mapped_column(String(1000), server_default=text("''"))
+    scene_id: Mapped[str | None] = mapped_column(String(120))
+    revision: Mapped[int | None] = mapped_column(Integer)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(_task_fk())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()

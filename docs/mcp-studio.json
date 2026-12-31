@@ -101,9 +101,14 @@
    "2025-03-26",
    "2024-11-05"
   ],
-  "version": "1.1.0"
+  "version": "1.2.0"
  },
  "tools": {
+  "add_correction": {
+   "about": "Keep a wish with the project. With apply_edits or apply_patches, give `correction` there instead.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/corrections"
+  },
   "add_narration": {
    "about": "Send a sound file from this computer as the narration of one segment (id, text, voice as in plan_narration). It is registered with the project and used again while text and voice stay the same. Free: it buys nothing.",
    "level": "edit",
@@ -119,6 +124,11 @@
    "level": "edit",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/patches"
   },
+  "begin_task": {
+   "about": "Say what you are going to do, in steps, before you edit. From then on your edits here belong to the task. With scene_ids it can change nothing but those scenes.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/tasks"
+  },
   "cancel_job": {
    "about": "Cancel a background job.",
    "level": "edit",
@@ -129,10 +139,20 @@
    "level": "schedule",
    "request": "POST /api/v1/studio/brands/{brand}/publications/{publication_id}/cancel"
   },
+  "change_correction": {
+   "about": "Done, taken back or open again.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/corrections/{correction_id}"
+  },
   "check_video": {
    "about": "Measure a video for get_checks.",
    "level": "edit",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/qa"
+  },
+  "continue_task": {
+   "about": "Take up an open task in a new session. Its checkpoint says where it stands.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/continue"
   },
   "create_project": {
    "about": "A new project: empty with a title and format, or a whole timeline. No AI.",
@@ -143,6 +163,11 @@
    "about": "Keep the given frame ranges of a finished video. No AI.",
    "level": "edit",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/cuts"
+  },
+  "end_task": {
+   "about": "Done, or it cannot be done.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/end"
   },
   "estimate_edits": {
    "about": "The most propose_edits can cost for this wish. Free; asks nobody.",
@@ -164,6 +189,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/backup"
   },
+  "get_brand_context": {
+   "about": "All rules of a brand: identity, voice, music, strategy.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/context"
+  },
   "get_calendar": {
    "about": "Posts, free posting times and planned drafts (IST days).",
    "level": "view",
@@ -183,6 +213,16 @@
    "about": "One of them: files with fingerprints, caption and stored numbers.",
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/content/{content_id}"
+  },
+  "get_context": {
+   "about": "Where a project stands: revision, scenes, open tasks with their checkpoints, corrections, and which sections there are. `sections` and `brand_sections` add their content, `scene_id` the clips of one scene. Read this first.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/context"
+  },
+  "get_context_versions": {
+   "about": "Earlier versions of a section.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/context/{section}/versions"
   },
   "get_creative_budget": {
    "about": "Limits of creative jobs and the money left this month.",
@@ -254,6 +294,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/content"
   },
+  "list_corrections": {
+   "about": "What was corrected before, in the person's words.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/corrections"
+  },
   "list_creative_runs": {
    "about": "Creative jobs with their reason and cost.",
    "level": "view",
@@ -274,6 +319,11 @@
    "level": "view",
    "request": "GET /api/v1/studio/brands/{brand}/projects"
   },
+  "list_tasks": {
+   "about": "Tasks of AI agents, ended ones too.",
+   "level": "view",
+   "request": "GET /api/v1/studio/brands/{brand}/projects/{project_id}/tasks"
+  },
   "plan_narration": {
    "about": "Which segments of a script are spoken already, and how many characters are missing. Buy only those, then send each file with add_narration. Free.",
    "level": "view",
@@ -293,6 +343,11 @@
    "about": "GOES PUBLIC. Post an approved revision at the brand's next free posting time.",
    "level": "schedule",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/publications/queue"
+  },
+  "report_task": {
+   "about": "After each step: steps, checkpoint, tokens. Answers with what others changed and with go_on; when that is false, stop.",
+   "level": "edit",
+   "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/tasks/{task_id}/report"
   },
   "reschedule_post": {
    "about": "GOES PUBLIC. Move a waiting post, or try a failed or missed one again.",
@@ -323,6 +378,16 @@
    "about": "COSTS MONEY (one small AI answer). Titles and captions. Nothing is saved.",
    "level": "spend",
    "request": "POST /api/v1/studio/brands/{brand}/projects/{project_id}/texts"
+  },
+  "update_brand_context": {
+   "about": "The same for the rules of the whole brand. Only when the person asks for it.",
+   "level": "edit",
+   "request": "PUT /api/v1/studio/brands/{brand}/context/{section}"
+  },
+  "update_context": {
+   "about": "Change a section by a merge patch: only what differs, null removes. brief {topic, goal, audience, message, hook, call_to_action, format, language, seconds, must, avoid, series}; research {sources{id: {title, url, publisher, year, finding, limits}}, claims{id: {text, source_ids, strength, scene_ids}}, open_questions}; direction {style, pace, typography, colour, camera, lighting, transitions, music, sound, narration, skills}; shots {shots{id: {engine, scene_id, clip_id, description, spec, asset_id, made_from}}}; graphics {graphics{id: {kind, scene_id, data, source_ids}}}; notes {text}. `more` takes the rest.",
+   "level": "edit",
+   "request": "PUT /api/v1/studio/brands/{brand}/projects/{project_id}/context/{section}"
   },
   "use_library_item": {
    "about": "Register a library file with a project.",

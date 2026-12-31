@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.v1 import (
     studio,
     studio_content,
+    studio_context,
     studio_creative,
     studio_editor,
     studio_insights,
@@ -45,6 +46,7 @@ API = "/api"
 PREFIX = "/api/v1/studio"
 MODULES = (
     studio,
+    studio_context,
     studio_editor,
     studio_creative,
     studio_publishing,
