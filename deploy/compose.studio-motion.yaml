@@ -1,0 +1,56 @@
+# Draws motion graphics made of HTML (docs/60-studio-motion.md) in a container of its own. Their pages run scripts that
+# people and models wrote, so this container has no network, none of Aureon's settings and no media: only the folder in
+# which it gets pages and leaves videos, and the drawing engine, read-only.
+#   scripts/ops/studio_engine_disk.sh <folder>          once, and for every new version of studio-engine/
+#   mkdir -p <DATA_ROOT>/<STUDIO_DIR>/motion/jobs       both owned by uid 10001, mode 0750
+#   COMPOSE_FILE=compose.yaml:compose.override.yaml:...:deploy/compose.studio-motion.yaml
+# In .env:
+#   STUDIO_MOTION_ENABLED=true
+#   STUDIO_ENGINE_HOST_DIR=<folder>
+services:
+  studio-motion:
+    image: aureon-music:${IMAGE_TAG:-dev}
+    container_name: aureon-studio-motion
+    environment:
+      MOTION_DIR: /motion
+      STUDIO_ENGINE_DIR: /opt/studio-engine
+      STUDIO_ENGINE_BROWSER: /opt/studio-engine/browser/run
+    command: ["python", "-m", "app.workers.studio_motion"]
+    network_mode: none
+    volumes:
+      - type: bind
+        source: ${DATA_ROOT:-/mnt/spasta-data}/${STUDIO_DIR:-ai-storage/spasta-studio}/motion
+        target: /motion
+        bind: { create_host_path: false }
+      # Mounted by itself, so that nothing in the container can put a link in its place: the Studio worker tidies here.
+      - type: bind
+        source: ${DATA_ROOT:-/mnt/spasta-data}/${STUDIO_DIR:-ai-storage/spasta-studio}/motion/jobs
+        target: /motion/jobs
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${STUDIO_ENGINE_HOST_DIR:?the folder that studio_engine_disk.sh made}
+        target: /opt/studio-engine
+        read_only: true
+        bind: { create_host_path: false }
+    # The lowest weight on the host; one page at a time.
+    cpus: "2.0"
+    cpu_shares: 128
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=256m"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "--max-age", "90"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 20s
+    profiles: [studio]
+    restart: unless-stopped

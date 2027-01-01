@@ -63,8 +63,8 @@ class StudioSettings(BaseSettings):
     # Chromium's inner sandbox. The worker's container drops every capability, so it cannot start
     # there; the container and a page without network are the boundary then.
     STUDIO_ENGINE_SANDBOX: bool = True
-    # Draw motion graphics made of HTML (docs/60-studio-motion.md) with the engine's browser. Works
-    # without STUDIO_COMPOSITOR_ENABLED.
+    # Draw motion graphics made of HTML (docs/60-studio-motion.md). The container `studio-motion`
+    # does it; while that is away nothing is drawn. Works without STUDIO_COMPOSITOR_ENABLED.
     STUDIO_MOTION_ENABLED: bool = False
     # Hear when each word of a recording is said (docs/61-studio-speech.md): a folder with the
     # recogniser's packages and models, mounted into the worker. Empty = off.
