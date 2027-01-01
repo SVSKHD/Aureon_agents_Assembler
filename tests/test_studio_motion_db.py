@@ -3,6 +3,7 @@ tested in tests/test_studio_motion.py."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -60,13 +61,14 @@ async def test_a_graphic_is_drawn_once_and_can_be_corrected(
 
         drawn: list[dict[str, Any]] = []
 
-        def draw(_e: Any, _st: Any, html: str, values: Any, *, out: Path, **kw: Any) -> None:
-            drawn.append({"html": html, "values": values, **kw})
-            w, h = kw["size"]
-            out.write_bytes(facts_file(frames=kw["frames"], width=w, height=h, audio=None))
+        async def isolated(_run: Any, page: dict[str, Any], out: Path, _on_frame: Any) -> None:
+            drawn.append(page)
+            w, h = page["width"], page["height"]
+            video = facts_file(frames=page["frames"], width=w, height=h, audio=None)
+            await asyncio.to_thread(out.write_bytes, video)
 
-        monkeypatch.setattr(motion, "maker", lambda *_: Engine("v1", {}, Path("/page"), "chrome"))
-        monkeypatch.setattr(motion, "draw", draw)
+        monkeypatch.setattr(motion, "maker", lambda *_: Engine("v1", {}))
+        monkeypatch.setattr(motion, "isolated", isolated)
         w = worker(settings, env.maker)
 
         async def make(body: dict[str, Any]) -> str:

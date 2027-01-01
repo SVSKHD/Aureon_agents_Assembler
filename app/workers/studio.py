@@ -329,9 +329,8 @@ async def main() -> int:
     worker = StudioWorker(settings, studio_settings(), maker, redis=redis)
     worker.files.require_mount()
     by = await asyncio.to_thread(renders.maker, worker.files, worker.studio)
-    here = by.engine or await asyncio.to_thread(motion.maker, worker.files, worker.studio)
-    if here:
-        await asyncio.to_thread(draw.announce, worker.files.root, here)
+    if by.engine:
+        await asyncio.to_thread(draw.announce, worker.files.root, by.engine)
     if worker.studio.STUDIO_SPEECH_DIR:
         await asyncio.to_thread(speech.announce, worker.files.root, worker.studio)
     removed = await asyncio.to_thread(worker.files.clean_temp)

@@ -309,6 +309,24 @@ def test_studio_creative_runner_gets_nothing_of_aureon(services: dict[str, dict[
     assert stage.index("USER aureon") > stage.index("npm install")
 
 
+def test_studio_motion_runner_reaches_nothing() -> None:
+    # It runs scripts from outside: no network, no settings, no media (docs/60-studio-motion.md).
+    text = (ROOT / "deploy" / "compose.studio-motion.yaml").read_text()
+    ((name, s),) = yaml.safe_load(text)["services"].items()
+    assert name == "studio-motion" and s["network_mode"] == "none"
+    assert not {"env_file", "networks", "ports", "cap_add", "privileged", "depends_on"} & set(s)
+    assert set(s["environment"]) == {"MOTION_DIR", "STUDIO_ENGINE_DIR", "STUDIO_ENGINE_BROWSER"}
+    spool, jobs, page = s["volumes"]
+    assert spool["source"].endswith("/motion") and spool["target"] == "/motion"
+    # A mount of its own: a link in its place would lead the worker's tidying into the media.
+    assert jobs["source"] == spool["source"] + "/jobs" and jobs["target"] == "/motion/jobs"
+    assert page["target"] == "/opt/studio-engine" and page["read_only"] is True
+    assert all(v["bind"] == {"create_host_path": False} for v in (spool, jobs, page))
+    assert s["read_only"] is True and s["cap_drop"] == ["ALL"] and s["tmpfs"]
+    assert s["security_opt"] == ["no-new-privileges:true"] and s["pids_limit"] == 256
+    assert s["memswap_limit"] == s["mem_limit"] and s["cpu_shares"] == 128
+
+
 def test_extra_compose_files_keep_the_servers_override() -> None:
     # With COMPOSE_FILE set, Compose loads only what it names: without the server's override the API
     # loses the Postgres network (docs/54-studio.md, "Extra compose files").
