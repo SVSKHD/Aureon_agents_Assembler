@@ -494,6 +494,8 @@ or stored numbers changed, it asks for a scan by itself, at most every ten minut
   read and `available: false`. The same holds for one reel whose state file cannot be read.
 - `state/backup-used.json` names the backup that is posted in a reel's place. The posts, times and numbers
   are then the backup's; the reel itself is `replaced` and has none.
+  `old-<slot>` for the same slot means that the reel is drawn again: it keeps its time, its posts and its
+  video, and cannot be archived meanwhile. Its new version is taken when the campaign takes it.
 - When a folder is taken out of `STUDIO_CONTENT_ROOTS` its plans leave the calendar; what was posted stays.
 - `plan.json` is mounted as one file: after it was replaced the worker reads the old one until it restarts.
   `plan_outdated` says so. Times, stages and the state of posts do not depend on it.

@@ -127,6 +127,31 @@ def test_a_backup_takes_the_posts_of_the_reel_it_replaces(tmp_path: Path) -> Non
     assert (spare.at, spare.posts, spare.details["backup"]) == (None, [], True)
 
 
+def test_a_reel_that_is_drawn_again_keeps_its_slot(tmp_path: Path) -> None:
+    """Its finished version waits in old-<slot> and is posted unless the new one is ready."""
+    write(tmp_path / "plan.json", {"slots": {SLOT: {"topic": "Rows"}}})
+    write(tmp_path / "state/production.json", {"reels": {SLOT: "approved"}})
+    write(tmp_path / "state/backup-used.json", {SLOT: f"old-{SLOT}"})
+    write(tmp_path / f"state/production/{SLOT}.json", {"stage": "rendering"})
+
+    def reel(**state: Any) -> c.Record:
+        write(tmp_path / f"state/{SLOT}.json", state)
+        said = c.read(tmp_path, "svskhd")
+        assert said is not None and set(said.records) == {f"reels/{SLOT}"}
+        return said.records[f"reels/{SLOT}"]
+
+    rec = reel()
+    assert (rec.stage, rec.at, rec.slot) == ("completed", AT, SLOT)
+    assert [p["state"] for p in rec.posts] == ["waiting", "waiting"]
+    assert rec.details["work"]["step"] == "rendering" and "backup" not in rec.details
+    assert rec.details["redrawn"] is True
+    seen = {"state": "verified", "published_at": AT.isoformat()}
+    assert reel(youtube=seen).stage == "scheduled"
+    assert reel(youtube=seen, instagram=seen).stage == "published"
+    write(tmp_path / "state/backup-used.json", {SLOT: "old-2027-01-03-0600"})  # another reel's
+    assert reel().stage == "replaced"
+
+
 def test_an_unreadable_state_is_not_an_answer(tmp_path: Path) -> None:
     write(tmp_path / "plan.json", {"slots": {SLOT: {"topic": "A"}, "2027-01-03-0600": {}}})
     write(tmp_path / f"state/{SLOT}.json", b'{"instagram": {"sta')
