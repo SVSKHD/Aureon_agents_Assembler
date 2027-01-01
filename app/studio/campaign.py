@@ -308,6 +308,8 @@ def read(root: Path, brand: str) -> Campaign | None:
         for key, own in (("brief", "angle"), ("note", "note")):
             if text := reason(p.get(own), 1000):
                 rec.details[key] = text
+        if name in again:
+            rec.details["redrawn"] = True
         if replaced:
             rec.stage = "replaced"
         elif rec.slot and (rec.at or name in stands_for):

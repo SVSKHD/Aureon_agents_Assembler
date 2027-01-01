@@ -112,6 +112,9 @@ async def queue(db: AsyncSession, studio: StudioSettings, brand: str) -> int:
         now = said(item)
         if source_of(item) not in rules or now is None or state == "archived":
             continue
+        # A new version lies in the folder before it is checked; the campaign then says so.
+        if item.details.get("redrawn"):
+            continue
         if item.synced.get("sign") == (sign := hash_obj(now)):
             held = item.synced.get("held") and item.project_id
             if not held or await protection.promised(db, brand, held):

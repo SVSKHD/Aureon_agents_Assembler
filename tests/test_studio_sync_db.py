@@ -408,6 +408,23 @@ async def test_unfinished_and_unknown_reels_are_left_alone(follow: Follow) -> No
         assert await sync.queue(db, STUDIO, BRAND) == 0
 
 
+async def test_a_reel_that_is_drawn_again_is_taken_when_the_campaign_takes_it(
+    follow: Follow,
+) -> None:
+    await follow.minutes()
+    first = file_of(await follow.project())["sha256"]
+    used = follow.root / "state/backup-used.json"
+    write(used, {SLOT: f"old-{SLOT}"})
+    reel(follow.root, n=2)  # drawn, not checked yet: the older version is still the one to post
+    assert await follow.minutes() == []
+    p = await follow.project()
+    assert (p["current_revision"], file_of(p)["sha256"]) == (1, first)
+    write(used, {})
+    (one,) = await follow.minutes()
+    assert one["result"] == "revised"
+    assert file_of(await follow.project())["sha256"] != first
+
+
 async def test_a_file_that_changes_while_it_is_copied_is_not_taken(
     follow: Follow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

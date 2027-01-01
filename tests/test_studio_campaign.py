@@ -144,6 +144,7 @@ def test_a_reel_that_is_drawn_again_keeps_its_slot(tmp_path: Path) -> None:
     assert (rec.stage, rec.at, rec.slot) == ("completed", AT, SLOT)
     assert [p["state"] for p in rec.posts] == ["waiting", "waiting"]
     assert rec.details["work"]["step"] == "rendering" and "backup" not in rec.details
+    assert rec.details["redrawn"] is True
     seen = {"state": "verified", "published_at": AT.isoformat()}
     assert reel(youtube=seen).stage == "scheduled"
     assert reel(youtube=seen, instagram=seen).stage == "published"
