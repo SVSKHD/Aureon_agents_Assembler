@@ -13,7 +13,9 @@ layout:
     state/images/<slot>.json the same for a picture, for Instagram alone
     state/times.json         {"<slot>": {"youtube": {"at": "2027-01-02T07:30"}}} for other times
     state/production.json    {"at", "buffer_hours", ..., "reels": {"<name>": "rendering"}}
-    state/backup-used.json   {"<slot>": "backup-1"}: this reel is posted in that slot's place
+    state/backup-used.json   {"<slot>": "backup-1"}: this reel is posted in that slot's place;
+                             {"<slot>": "old-<slot>"}: the reel is drawn again, and this finished
+                             version of it is posted unless the new one is ready in time
     state/PAUSED             nothing new is posted while this file is there
 
 A render queue is `<dir>/queues/<brand>/{active,pending,done,failed}/<time>-<id>.json` with the
@@ -264,7 +266,7 @@ def names(folder: Path) -> list[str]:
 
 
 def _made(posts: list[dict[str, Any]]) -> str:
-    """The stage of a backup that took a reel's place, from what became of its posts."""
+    """The stage of a finished video that is posted in a slot, from what became of its posts."""
     states = {p["state"] for p in posts}
     if states == {"published"}:
         return "published"
@@ -281,7 +283,10 @@ def read(root: Path, brand: str) -> Campaign | None:
         return None
     zone = _zone(plan.get("timezone"))
     times = read_record(root / "state" / "times.json")
-    swapped = read_record(root / "state" / "backup-used.json")
+    used = read_record(root / "state" / "backup-used.json")
+    # A reel that is drawn again is still the reel of its slot: time, posts and video stay.
+    again = {s for s, b in used.items() if b == f"old-{s}"}
+    swapped = {s: b for s, b in used.items() if s not in again}
     stands_for = {b: s for s, b in swapped.items() if isinstance(b, str)}
     out = Campaign()
     for name in sorted({*slots, *stages})[:MAX_NAMES]:
@@ -316,7 +321,7 @@ def read(root: Path, brand: str) -> Campaign | None:
             for k in DEFAULT_PLATFORMS:
                 at = moment(as_dict(moved.get(k)).get("at"), zone) or rec.at
                 rec.posts.append(post(k, as_dict(rec.said.get(k)), at))
-            if name in stands_for:
+            if name in stands_for or name in again:
                 rec.stage = _made(rec.posts)
         else:
             rec.details["backup"] = name.startswith("backup")
