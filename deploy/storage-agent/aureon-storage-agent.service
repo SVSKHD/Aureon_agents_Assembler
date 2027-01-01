@@ -1,21 +1,33 @@
 [Unit]
-Description=Aureon: storage agent for the Astra Storage Manager
-After=docker.service
+Description=Aureon: storage agent for the Astra Storage Manager (restricted, no Docker)
 # No HDD, no agent: it must never fall back to a folder on the SSD.
 RequiresMountsFor=/mnt/spasta-data
 
 [Service]
 User=svskhd8
-ExecStart=/usr/bin/python3 -I /opt/private-ai/aureon/deploy/storage-agent/storage_agent.py
-Restart=on-failure
+# run_restricted.py limits the files (Landlock) and closes sockets and programs (seccomp).
+# systemd's own writable-path lists would break the trash: they make each path a separate mount,
+# and files cannot be renamed between mounts.
+ExecStart=/usr/bin/python3 -I /opt/private-ai/aureon/deploy/storage-agent/run_restricted.py
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/var/snap/lxd/common/lxd/unix.socket
+Restart=always
 RestartSec=30
 Nice=15
 IOSchedulingClass=idle
 MemoryMax=512M
+TasksMax=64
 NoNewPrivileges=yes
 ProtectSystem=full
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

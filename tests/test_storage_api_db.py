@@ -27,7 +27,8 @@ def agent(tmp_path: Path) -> Any:
     root = {"service": "Gen", "policy": "manage", "min_bytes": 1}
     a = sa.Agent({
         "state_dir": str(hdd / "sm"), "disks": {"ssd": str(ssd), "hdd": str(hdd)},
-        "require_two_disks": False, "docker": False, "request_uids": [os.getuid()],
+        "require_two_disks": False, "inventory_dir": str(hdd / "inventory"),
+        "request_uids": [os.getuid()],
         "hdd_keep_gb": 0, "copy_mb_per_s": 1000,
         "trash_dirs": {"ssd": str(ssd / "trash"), "hdd": str(hdd / "sm/trash")},
         "roots": [
@@ -171,3 +172,26 @@ async def test_blocked_plan_config_and_missing_agent(
         (agent.state / "overview.json").unlink()
         assert (await env.get("admin", f"{S}/overview")).json()["agent"]["state"] == "missing"
         assert (await env.send("admin", "PUT", f"{S}/config", json=c)).status_code == 503
+
+
+async def test_folders_and_ssd_preview(make_env: EnvFactory, agent: Any) -> None:  # noqa: F811
+    agent.listen()
+    agent.serve_previews()
+    async with make_env() as env:
+        use(env, agent)
+        assert (await env.get("a", f"{S}/folders")).status_code == 403
+        top = (await env.get("admin", f"{S}/folders")).json()
+        assert {f["root"] for f in top["folders"]} == {"reel", "gen", "db"} and not top["items"]
+        d = (await env.get("admin", f"{S}/folders?root=reel")).json()
+        assert [f["folder"] for f in d["folders"]] == ["out"] and d["total"] == 0
+        d = (await env.get("admin", f"{S}/folders?root=reel&path=out")).json()
+        assert [i["name"] for i in d["items"]] == ["a.mp4"] and d["current"]["files"] == 1
+        assert d["label"] == "reel"
+        for bad in ("root=reel&path=../gen", "root=nope", "root=reel&path=/etc"):
+            assert (await env.get("admin", f"{S}/folders?{bad}")).status_code == 404
+        r = await env.get("admin", f"{S}/items/{d['items'][0]['id']}/preview")
+        want = (Path(agent.disks["ssd"]) / "reel/out/a.mp4").read_bytes()
+        assert r.status_code == 200 and r.content == want
+        agent.cfg["request_uids"] = [os.getuid() + 1]  # any other account gets nothing
+        r = await env.get("admin", f"{S}/items/{d['items'][0]['id']}/preview")
+        assert r.status_code == 409

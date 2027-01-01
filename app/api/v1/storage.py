@@ -29,7 +29,7 @@ from app.storage_settings import StorageSettingsDep
 UI_MODULE = ui_module("storage", label="Storage", group="admin", icon="hard-drive", order=80)
 router = APIRouter(prefix="/v1/storage", tags=["storage"])
 
-Action = Literal["trash", "move", "remove_image", "restore", "purge"]
+Action = Literal["trash", "move", "restore", "purge"]
 ItemId = Annotated[str, Field(pattern=r"^[0-9a-f]{24,32}$")]
 PREVIEW_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -105,6 +105,22 @@ async def items(
         "order": order, "limit": limit, "offset": offset,
     }  # fmt: skip
     return await asyncio.to_thread(svc.items, cfg, f)
+
+
+@router.get("/folders")
+async def folders(
+    _: AdminRequired,
+    cfg: StorageSettingsDep,
+    root: Annotated[str | None, Query(max_length=200)] = None,
+    path: Annotated[str, Query(max_length=2000)] = "",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """One folder of the last scan, or the libraries when no root is given."""
+    try:
+        return await asyncio.to_thread(svc.folder, cfg, root, path, limit, offset)
+    except svc.StorageError as exc:
+        raise http_error(exc) from None
 
 
 @router.get("/items/{item_id}/preview", response_class=Response)

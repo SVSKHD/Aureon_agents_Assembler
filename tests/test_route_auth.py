@@ -188,6 +188,7 @@ ADMIN = {
     ("PUT", "/api/v1/studio/brands/{brand}/retention"),
     # Storage Manager (docs/52-storage.md)
     ("GET", "/api/v1/storage/overview"),
+    ("GET", "/api/v1/storage/folders"),
     ("GET", "/api/v1/storage/items"),
     ("GET", "/api/v1/storage/items/{item_id}/preview"),
     ("GET", "/api/v1/storage/duplicates"),

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import stat
 import time
 import uuid
@@ -29,7 +30,7 @@ CATEGORY_LABELS = {
 }  # fmt: skip
 PUBLIC = (
     "id", "name", "path", "root", "disk", "category", "service", "kind", "bytes", "modified_at",
-    "media_type", "preview", "protected", "protect_reason", "actions", "detail",
+    "media_type", "preview", "protected", "protect_reason", "actions", "detail", "folder", "files",
 )  # fmt: skip
 TEXT_PREVIEW_BYTES = 64 << 10
 _cache: dict[str, tuple[int, int, Any]] = {}
@@ -132,19 +133,61 @@ def find(cfg: StorageSettings, iid: str) -> dict[str, Any] | None:
     return next((i for i in inventory(cfg)["items"] if i["id"] == iid), None)
 
 
-def open_preview(cfg: StorageSettings, iid: str) -> tuple[int, os.stat_result, dict[str, Any]]:
-    """An open descriptor of an inventoried file. Every path component is opened with
-    O_NOFOLLOW from the HDD root, so a link or a swapped folder is refused, not followed."""
-    item = find(cfg, iid)
-    if item is None:
-        raise StorageError(404, "not_found", "no such item")
-    unavailable = StorageError(409, "preview_unavailable", "this file cannot be previewed here")
+def folder(
+    cfg: StorageSettings, root: str | None, path: str, limit: int, offset: int
+) -> dict[str, Any]:
+    """One level of the scanned tree. Without a root: the libraries themselves."""
+    inv = inventory(cfg)
+    every = inv.get("folders", [])
+    if root is None:
+        tops = sorted((f for f in every if f["rel"] == ""), key=lambda f: f["name"].lower())
+        return {
+            "root": None, "label": None, "path": "", "current": None,
+            "folders": [public(f) for f in tops],
+            "items": [], "total": 0, "shortcuts": inv.get("shortcuts", []),
+            "truncated": bool(inv["truncated"]),
+        }  # fmt: skip
+    current = next((f for f in every if f["root"] == root and f["rel"] == path), None)
+    if current is None:
+        raise StorageError(404, "not_found", "no such folder in the last scan")
+
+    label = next((f["name"] for f in every if f["root"] == root and f["rel"] == ""), root)
+
+    def here(i: dict[str, Any]) -> bool:
+        return bool(i["root"] == root and i["rel"] and i["rel"].rpartition("/")[0] == path)
+
+    subs = sorted((f for f in every if here(f)), key=lambda f: f["name"].lower())
+    rows = sorted((i for i in inv["items"] if here(i)), key=lambda i: i["name"].lower())
+    return {
+        "root": root, "label": label, "path": path, "current": public(current),
+        "folders": [public(f) for f in subs],
+        "items": [public(i) for i in rows[offset : offset + limit]], "total": len(rows),
+        "shortcuts": [], "truncated": bool(inv["truncated"]),
+    }  # fmt: skip
+
+
+def agent_descriptor(cfg: StorageSettings, iid: str) -> int | None:
+    """A read-only descriptor of a file the API has no view of (the SSD), opened by the agent."""
     try:
-        rel = Path(item["path"]).relative_to(cfg.STORAGE_PREVIEW_ROOT)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(10)
+            c.connect(str(cfg.STORAGE_MANAGER_DIR / "preview.sock"))
+            c.sendall(iid.encode())
+            _, fds, _, _ = socket.recv_fds(c, 16, 1)
+    except OSError:
+        return None
+    return fds[0] if fds else None
+
+
+def open_direct(cfg: StorageSettings, path: str) -> int | None:
+    """The file below the HDD root, or None. Every path component is opened with O_NOFOLLOW,
+    so a link or a swapped folder is refused, not followed."""
+    try:
+        rel = Path(path).relative_to(cfg.STORAGE_PREVIEW_ROOT)
     except ValueError:
-        raise unavailable from None
-    if not item["preview"] or not rel.parts or ".." in rel.parts:
-        raise unavailable
+        return None
+    if not rel.parts or ".." in rel.parts:
+        return None
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
     fd = -1
     try:
@@ -153,12 +196,27 @@ def open_preview(cfg: StorageSettings, iid: str) -> tuple[int, os.stat_result, d
             nxt = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = nxt
-        out = os.open(rel.parts[-1], flags | os.O_NONBLOCK, dir_fd=fd)
+        return os.open(rel.parts[-1], flags | os.O_NONBLOCK, dir_fd=fd)
     except OSError:
-        raise unavailable from None
+        return None
     finally:
         if fd >= 0:
             os.close(fd)
+
+
+def open_preview(cfg: StorageSettings, iid: str) -> tuple[int, os.stat_result, dict[str, Any]]:
+    """An open descriptor of an inventoried file: directly, or from the agent (SSD files)."""
+    item = find(cfg, iid)
+    if item is None:
+        raise StorageError(404, "not_found", "no such item")
+    unavailable = StorageError(409, "preview_unavailable", "this file cannot be previewed here")
+    if not item["preview"]:
+        raise unavailable
+    out = open_direct(cfg, item["path"])
+    if out is None:
+        out = agent_descriptor(cfg, iid)
+    if out is None:
+        raise unavailable
     st = os.fstat(out)
     if not stat.S_ISREG(st.st_mode):
         os.close(out)
@@ -226,7 +284,8 @@ def build_plan(cfg: StorageSettings, action: str, ids: list[str]) -> dict[str, A
             if any(r and not r["expired"] for r in (rows.get(i) for i in ids)):
                 warnings.append("Some of these are still within the retention period.")
     else:
-        inv = {i["id"]: i for i in inventory(cfg)["items"]}
+        d = inventory(cfg)
+        inv = {i["id"]: i for i in [*d["items"], *d.get("folders", [])]}
         for i in ids:
             it = inv.get(i)
             why = None
@@ -246,10 +305,11 @@ def build_plan(cfg: StorageSettings, action: str, ids: list[str]) -> dict[str, A
                     disk = "ssd"
         if action == "trash":
             warnings.append("Space is freed only when the trash is purged.")
-        elif action == "move":
-            warnings.append("The file is copied to the HDD, checked, and replaced by a link.")
+            inside = sum(i.get("files") or 0 for i in (inv.get(k) for k in ids) if i)
+            if inside:
+                warnings.append(f"This includes {inside} files inside the selected folders.")
         else:
-            warnings.append("Removed images cannot be restored. Shared layers can free less space.")
+            warnings.append("The file is copied to the HDD, checked, and replaced by a link.")
     ok = sum(r["ok"] for r in out)
     if any(r["ok"] and r["bytes"] is None for r in out):
         warnings.append("Some sizes are unknown, so the estimate is too low.")

@@ -1,10 +1,12 @@
 {
   "state_dir": "/mnt/spasta-data/ai-storage/storage-manager",
+  "inventory_dir": "/mnt/spasta-data/ai-storage/storage-inventory",
   "disks": {"ssd": "/", "hdd": "/mnt/spasta-data"},
   "drives": {"ssd": "Seagate_BarraCud_7TQ02W23", "hdd": "ST2000DM005_2U91_WFM35ETG"},
   "hdd_marker": "/mnt/spasta-data/.spasta-data-mounted",
   "hdd_keep_gb": 50,
-  "copy_mb_per_s": 10,
+  "copy_mb_per_s": 2,
+  "busy_locks": ["/mnt/spasta-data/ai-storage/aquakart/reels/temp/produce.lock"],
   "scan_hours": 6,
   "request_uids": [10001],
   "trash_dirs": {
@@ -12,31 +14,31 @@
     "hdd": "/mnt/spasta-data/ai-storage/storage-manager/trash"
   },
   "link_dirs": ["/home/svskhd8", "/home/svskhd8/work", "/home/svskhd8/.cache", "/mnt/spasta-data/ai-storage"],
-  "image_records": [
-    "/mnt/spasta-data/backups/predeploy-*/config/images.txt",
-    "/mnt/spasta-data/backups/predeploy-*/images-before.txt"
-  ],
   "container_dirs": [
     {"container": "private-ai-postgres-1", "path": "/var/lib/postgresql/data", "label": "PostgreSQL (Aureon)", "service": "PostgreSQL", "disk": "hdd"},
     {"container": "kratos-postgres", "path": "/var/lib/postgresql/data", "label": "PostgreSQL (KRATOS)", "service": "KRATOS", "disk": "hdd"},
     {"container": "aureon-redis", "path": "/data", "label": "Redis (Aureon)", "service": "Redis", "disk": "hdd"},
-    {"container": "openseo-standalone-storage-1", "path": "/data", "label": "OpenSEO storage", "service": "OpenSEO", "disk": "hdd"},
-    {"container": "private-ai-ollama-1", "path": "/root/.ollama", "label": "Ollama models", "service": "Ollama", "disk": "ssd"}
+    {"container": "openseo-standalone-storage-1", "path": "/data", "label": "OpenSEO storage", "service": "OpenSEO", "disk": "hdd"}
+  ],
+  "shortcuts": [
+    {"label": "Aquakart pronunciation library", "root": "aquakart-hdd", "path": "reels/source-assets/work/aquakart-voice-comparison/pronunciation-test"},
+    {"label": "Aquakart narration recordings", "root": "aquakart-hdd", "path": "reels/source-assets/work/aquakart-christmas-reel/audio/raw"},
+    {"label": "Finished Aquakart reels", "root": "aquakart-hdd", "path": "reels/exports"}
   ],
   "roots": [
-    {"id": "aquakart", "path": "/home/svskhd8/work/aquakart-*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "manage", "project": true, "min_age_days": 2},
-    {"id": "aquakart-hdd", "label": "Aquakart reel production", "path": "/mnt/spasta-data/ai-storage/aquakart", "service": "Aquakart reels", "disk": "hdd", "category": "aquakart", "policy": "protected", "reason": "Reel production is active here"},
+    {"id": "aquakart-live", "path": "/home/svskhd8/work/aquakart-christmas-luxury*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "protected", "reason": "Used by the daily reel production", "min_bytes": 1},
+    {"id": "aquakart-template", "path": "/home/svskhd8/work/aquakart-reel-v2", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "protected", "reason": "Used by the reel templates", "min_bytes": 1},
+    {"id": "aquakart", "path": "/home/svskhd8/work/aquakart-*", "service": "Aquakart reels", "disk": "ssd", "category": "aquakart", "policy": "manage", "project": true, "min_age_days": 2, "min_bytes": 1},
+    {"id": "aquakart-hdd", "label": "Aquakart reel production", "path": "/mnt/spasta-data/ai-storage/aquakart", "service": "Aquakart reels", "disk": "hdd", "category": "aquakart", "policy": "protected", "reason": "Reel production is active here", "min_bytes": 1},
     {"id": "motiondozze", "path": "/home/svskhd8/work/motiondozze-*", "service": "MotionDozze reels", "disk": "ssd", "category": "ai_assets", "policy": "protected", "reason": "Awaiting your review of Reel 001"},
-    {"id": "scratch", "label": "Assistant scratch files", "path": "/tmp/claude-1000", "service": "Claude Code", "disk": "ssd", "category": "temp", "policy": "manage", "min_age_days": 7, "use_ctime": true},
-    {"id": "caches", "label": "User caches", "path": "/home/svskhd8/.cache", "service": "Developer tools", "disk": "ssd", "category": "temp", "policy": "manage", "listing": "children", "min_age_days": 7},
-    {"id": "generated", "label": "Generated media", "path": "/mnt/spasta-data/ai-storage/generated-media", "service": "AI tools", "disk": "hdd", "category": "ai_assets", "policy": "manage"},
+    {"id": "scratch", "label": "Assistant scratch files", "path": "/tmp/claude-1000", "service": "Claude Code", "disk": "ssd", "category": "temp", "policy": "protected", "reason": "Scripts and tools here are in use"},
+    {"id": "caches", "label": "User caches", "path": "/home/svskhd8/.cache", "service": "Developer tools", "disk": "ssd", "category": "temp", "policy": "protected", "reason": "Programs run from here", "listing": "children"},
+    {"id": "generated", "label": "Generated media", "path": "/mnt/spasta-data/ai-storage/generated-media", "service": "AI tools", "disk": "hdd", "category": "ai_assets", "policy": "manage", "min_bytes": 1},
     {"id": "higgsfield", "label": "Higgsfield data", "path": "/mnt/spasta-data/ai-storage/higgsfield", "service": "Open Higgsfield", "disk": "hdd", "category": "ai_assets", "policy": "protected", "reason": "Used by Open Higgsfield"},
-    {"id": "spasta-studio", "label": "Spasta Studio", "path": "/mnt/spasta-data/ai-storage/spasta-studio", "service": "Spasta Studio", "disk": "hdd", "category": "spasta_studio", "policy": "protected", "reason": "Managed by Spasta Studio"},
+    {"id": "spasta-studio", "label": "Spasta Studio", "path": "/mnt/spasta-data/ai-storage/spasta-studio", "service": "Spasta Studio", "disk": "hdd", "category": "spasta_studio", "policy": "manage", "min_age_days": 2, "min_bytes": 1},
     {"id": "moved", "label": "Moved from the SSD", "path": "/mnt/spasta-data/ai-storage/storage-manager/moved", "service": "Storage Manager", "disk": "hdd", "policy": "protected", "reason": "A link on the SSD points here"},
     {"id": "archives", "label": "Archives", "path": "/mnt/spasta-data/ai-storage/archives/ssd-offload/home", "service": "Offloaded projects", "disk": "hdd", "category": "backups", "policy": "manage", "listing": "children"},
-    {"id": "ai-models", "label": "AI models", "path": "/mnt/spasta-data/ai-storage/models", "service": "Ollama and Hugging Face", "disk": "hdd", "category": "models", "policy": "protected", "reason": "Model store used by AI services", "listing": "children"},
-    {"id": "image-models", "label": "Image models", "path": "/mnt/spasta-data/models", "service": "Aureon Imaging", "disk": "hdd", "category": "models", "policy": "protected", "reason": "Used by Aureon Imaging"},
-    {"id": "images", "label": "Generated images", "path": "/mnt/spasta-data/images", "service": "Aureon Imaging", "disk": "hdd", "policy": "protected", "reason": "Recorded in Aureon; delete it in the image library", "min_bytes": 1000},
+    {"id": "images", "label": "Generated images", "path": "/mnt/spasta-data/images", "service": "Generated images", "disk": "hdd", "policy": "protected", "reason": "Kept from the retired image generator", "min_bytes": 1000},
     {"id": "music", "label": "Music library", "path": "/mnt/spasta-data/music", "service": "Aureon Music", "disk": "hdd", "policy": "protected", "reason": "Recorded in Aureon; delete it in the music library", "min_bytes": 1000},
     {"id": "backups", "label": "Backups", "path": "/mnt/spasta-data/backups", "service": "Aureon backups", "disk": "hdd", "category": "backups", "policy": "protected", "reason": "Backup", "listing": "children"},
     {"id": "kratos", "label": "KRATOS", "path": "/mnt/spasta-data/kratos", "service": "KRATOS", "disk": "hdd", "category": "other", "policy": "protected", "reason": "Research data", "listing": "none"}
